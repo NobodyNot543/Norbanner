@@ -6,6 +6,24 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.40]
+
+### English
+
+- Apps can be pinned to the bar: right-click an app in the bar or the
+  launcher and choose "Pin to bar" or "Unpin from bar". The bar starts
+  with Windows' taskbar pins and keeps its own list from the first change.
+- The same menu opens a new window of an open app or closes its windows.
+
+### Español
+
+- Las apps se pueden fijar en la barra: clic derecho sobre una app de la
+  barra o del lanzador y elige "Fijar en la barra" o "Desfijar de la
+  barra". La barra empieza con los fijados de la barra de Windows y lleva
+  su propia lista desde el primer cambio.
+- El mismo menú abre una ventana nueva de una app abierta o cierra sus
+  ventanas.
+
 ## [0.1.39]
 
 ### English
