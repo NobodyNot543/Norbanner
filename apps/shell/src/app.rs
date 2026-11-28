@@ -129,6 +129,10 @@ enum Work {
     /// The apps running in the background, for the tray bubble.
     Tray(Vec<norbanner_shell::tray_apps::TrayApp>),
     Brightness(isize, f32),
+    /// The bar's pins, rebuilt after `bar.pins` changed.
+    Pins(Vec<norbanner_shell::pins::Pin>),
+    /// An app to add to the bar's pins (asked for from its menu).
+    Pinned(norbanner_shell::pins::Pin),
 }
 
 unsafe extern "system" fn control_proc(
@@ -746,6 +750,7 @@ impl App {
         // Apps, the account picture and the logo, once.
         let tx = self.work_tx.clone();
         let logo_path = self.config.bar.logo.clone();
+        let own_pins = self.config.bar.pins.clone();
         let _ = thread::Builder::new()
             .name("catalogue".into())
             .spawn(move || {
@@ -761,7 +766,11 @@ impl App {
                 }
                 notify();
                 let apps = norbanner_shell::apps::list();
-                let pins = norbanner_shell::pins::taskbar(&apps);
+                // The bar's own pins once it has them, else the taskbar's.
+                let pins = match &own_pins {
+                    Some(ids) => norbanner_shell::pins::configured(ids),
+                    None => norbanner_shell::pins::taskbar(&apps),
+                };
                 let used = norbanner_shell::userassist::scores(&apps);
                 let _ = tx.send(Work::Apps(apps, pins, used));
                 notify();
@@ -882,11 +891,7 @@ impl App {
 
     /// Rebuilds the colour scheme from the configured source.
     fn recompute_theme(&mut self) {
-        let dark = match self.config.theme.mode {
-            Mode::Dark => true,
-            Mode::Light => false,
-            Mode::System => !system::uses_light_theme(),
-        };
+        let dark = self.is_dark();
         let variant = Variant::ALL
             .into_iter()
             .find(|v| v.id() == self.config.theme.variant)
@@ -1228,6 +1233,9 @@ impl App {
                 }
             });
         }
+        if config.bar.pins != self.config.bar.pins {
+            self.rebuild_pins(config.bar.pins.clone());
+        }
         self.config = config;
         self.config_stamp = std::fs::metadata(&self.config_path)
             .and_then(|m| m.modified())
@@ -1262,21 +1270,168 @@ impl App {
         match norbanner_config::update(&self.config_path, |mut saved| {
             saved.theme = config.theme.clone();
             saved.dashboard.lyrics = config.dashboard.lyrics;
+            saved.bar.pins.clone_from(&config.bar.pins);
             saved
         }) {
             Ok(saved) => {
                 self.config.theme = saved.theme;
                 self.config.dashboard.lyrics = saved.dashboard.lyrics;
+                self.config.bar.pins = saved.bar.pins;
             }
             Err(error) => {
                 norbanner_shell::log::line(&format!("could not save the configuration: {error}"));
                 self.config.theme = config.theme;
                 self.config.dashboard.lyrics = config.dashboard.lyrics;
+                self.config.bar.pins = config.bar.pins;
             }
         }
         self.config_stamp = std::fs::metadata(&self.config_path)
             .and_then(|m| m.modified())
             .ok();
+    }
+
+    /// Uses `pins` as the bar's pins: they lead the bar and the launcher.
+    fn set_pins(&mut self, pins: Vec<norbanner_shell::pins::Pin>) {
+        self.launcher.taskbar = pins.iter().map(|p| p.id.clone()).collect();
+        self.pins = pins;
+        self.refresh_desktops();
+        self.launcher.refresh(&self.state.apps, &self.config);
+        self.mark_all_dirty();
+    }
+
+    /// Saves `pins` as the bar's own list.
+    fn store_pins(&mut self, pins: &[norbanner_shell::pins::Pin]) {
+        let ids: Vec<String> = pins.iter().map(|p| p.id.clone()).collect();
+        self.save_config(|c| c.bar.pins = Some(ids));
+    }
+
+    /// Rebuilds the pins for `bar.pins` off the UI thread (they resolve
+    /// shortcuts).
+    fn rebuild_pins(&self, ids: Option<Vec<String>>) {
+        let tx = self.work_tx.clone();
+        let apps = Arc::clone(&self.state.apps);
+        let control = self.control.0 as isize;
+        let _ = thread::Builder::new().name("pins".into()).spawn(move || {
+            // SAFETY: COM for this worker thread only.
+            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            let pins = match &ids {
+                Some(ids) => norbanner_shell::pins::configured(ids),
+                None => norbanner_shell::pins::taskbar(&apps),
+            };
+            let _ = tx.send(Work::Pins(pins));
+            wake(control);
+        });
+    }
+
+    /// Pins the app `app_id` (an app's id or a window's) to the bar, or
+    /// unpins it. The first change starts the bar's own list from the pins
+    /// it showed, which were the Windows taskbar's.
+    fn toggle_pin(&mut self, app_id: &str) {
+        if let Some(i) = self
+            .pins
+            .iter()
+            .position(|p| p.id.eq_ignore_ascii_case(app_id) || p.owns(app_id))
+        {
+            let mut pins = self.pins.clone();
+            pins.remove(i);
+            self.store_pins(&pins);
+            self.set_pins(pins);
+            return;
+        }
+        let tx = self.work_tx.clone();
+        let apps = Arc::clone(&self.state.apps);
+        let app_id = app_id.to_string();
+        let control = self.control.0 as isize;
+        let _ = thread::Builder::new().name("pin".into()).spawn(move || {
+            // SAFETY: COM for this worker thread only.
+            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            let id = norbanner_shell::pins::app_for_window(&apps, &app_id);
+            let _ = tx.send(Work::Pinned(norbanner_shell::pins::Pin::new(&id)));
+            wake(control);
+        });
+    }
+
+    /// The right-click menu of the app under the pointer, in the bar or the
+    /// launcher: pin or unpin it, open another window, close its windows.
+    /// (`lx`, `ly`) is the pointer in logical pixels, (`x`, `y`) in the
+    /// screen window's pixels.
+    fn app_menu(&mut self, i: usize, lx: f32, ly: f32, x: i32, y: i32) {
+        use crate::modules::launcher::Kind;
+        const PIN: u32 = 1;
+        const NEW: u32 = 2;
+        const CLOSE: u32 = 3;
+        let screen = &self.screens[i];
+        let tile = screen
+            .bar_state
+            .app_tiles
+            .iter()
+            .find(|(rect, _)| rect.contains(lx, ly))
+            .map(|(_, app)| (app.app_id.clone(), app.windows.clone()));
+        let (app_id, windows) = match tile {
+            Some(found) => found,
+            None => {
+                let action = screen
+                    .hit_at(lx, ly, |k| matches!(k, HitKind::Click(_)))
+                    .and_then(|h| match &h.kind {
+                        HitKind::Click(action) => Some(action.clone()),
+                        _ => None,
+                    });
+                match action {
+                    Some(Action::Launch(id)) => (id, Vec::new()),
+                    Some(Action::LauncherRun(n)) => match self.launcher.items.get(n) {
+                        Some(item) => match &item.kind {
+                            Kind::App(id) => (id.clone(), Vec::new()),
+                            _ => return,
+                        },
+                        None => return,
+                    },
+                    _ => return,
+                }
+            }
+        };
+        let pinned = self
+            .pins
+            .iter()
+            .any(|p| p.id.eq_ignore_ascii_case(&app_id) || p.owns(&app_id));
+        let s = strings::text();
+        let mut items: Vec<crate::menu::Item> = vec![Some((
+            PIN,
+            if pinned {
+                s.unpin_from_bar
+            } else {
+                s.pin_to_bar
+            },
+        ))];
+        if !windows.is_empty() {
+            items.push(Some((NEW, s.new_window)));
+            items.push(None);
+            items.push(Some((
+                CLOSE,
+                if windows.len() > 1 {
+                    s.close_windows
+                } else {
+                    s.close_window
+                },
+            )));
+        }
+        let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
+        let chosen = crate::menu::show(owner, left + x, top + y, &items, self.is_dark());
+        match chosen {
+            Some(PIN) => self.perform(Action::TogglePin(app_id)),
+            Some(NEW) => self.perform(Action::Launch(app_id)),
+            Some(CLOSE) => shell_launcher::close(&windows),
+            _ => {}
+        }
+        self.mark_all_dirty();
+    }
+
+    /// Whether the shell is in its dark mode.
+    fn is_dark(&self) -> bool {
+        match self.config.theme.mode {
+            Mode::Dark => true,
+            Mode::Light => false,
+            Mode::System => !system::uses_light_theme(),
+        }
     }
 
     /// Brings the lyrics island up to date with the playing song: looks the
@@ -1843,6 +1998,7 @@ impl App {
             }
             Action::FocusWindow(hwnd) => shell_launcher::activate(&[hwnd]),
             Action::CloseWindow(hwnd) => shell_launcher::close(&[hwnd]),
+            Action::TogglePin(app_id) => self.toggle_pin(&app_id),
             Action::CalendarMonth(delta) => {
                 for screen in &mut self.screens {
                     if screen.dashboard.wanted {
@@ -2023,6 +2179,7 @@ impl App {
                 let pressed = screen.pressed.take();
                 screen.dirty = true;
                 if right {
+                    self.app_menu(i, lx, ly, x, y);
                     return;
                 }
                 let released = screen
@@ -2303,11 +2460,17 @@ impl App {
                 }
                 Work::Apps(apps, pins, used) => {
                     self.state.apps = Arc::new(apps);
-                    self.launcher.taskbar = pins.iter().map(|p| p.id.clone()).collect();
-                    self.pins = pins;
-                    self.refresh_desktops();
                     self.launcher.windows_usage = used;
-                    self.launcher.refresh(&self.state.apps, &self.config);
+                    self.set_pins(pins);
+                }
+                Work::Pins(pins) => self.set_pins(pins),
+                Work::Pinned(pin) => {
+                    if !self.pins.iter().any(|p| p.id.eq_ignore_ascii_case(&pin.id)) {
+                        let mut pins = self.pins.clone();
+                        pins.push(pin);
+                        self.store_pins(&pins);
+                        self.set_pins(pins);
+                    }
                 }
                 Work::Avatar(image) => self.state.avatar = Some(Arc::new(image)),
                 Work::Logo(image) => self.state.logo = Some(Arc::new(image)),
@@ -2723,6 +2886,19 @@ impl Drop for App {
         }
         // SAFETY: Ends the message loop if it is still running.
         unsafe { PostQuitMessage(0) };
+    }
+}
+
+/// Wakes the main loop from a worker that sent its work.
+fn wake(control: isize) {
+    // SAFETY: Posting to a possibly destroyed window is harmless.
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+            Some(HWND(control as *mut _)),
+            WM_WORKER,
+            WPARAM(0),
+            LPARAM(0),
+        );
     }
 }
 

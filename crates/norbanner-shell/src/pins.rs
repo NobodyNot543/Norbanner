@@ -1,11 +1,11 @@
-//! The apps pinned to the Windows taskbar, so the launcher can show the
-//! same ones first.
+//! The apps pinned to the bar: Windows' taskbar pins until the bar has a
+//! list of its own (see `bar.pins`), then that list.
 //!
 //! Desktop pins are shortcuts in `%APPDATA%\Microsoft\Internet Explorer\
 //! Quick Launch\User Pinned\TaskBar`; Store app pins only appear, by their
 //! AppUserModelID, inside the `Favorites` value of the `Taskband` key.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use windows::{
     Win32::{
@@ -32,6 +32,40 @@ pub struct Pin {
 }
 
 impl Pin {
+    /// A pin for the app `id`: a `shell:AppsFolder\…` id or a program's
+    /// path. Its windows are found by the app's AppUserModelID and the
+    /// program its shortcut starts. Requires COM.
+    #[must_use]
+    pub fn new(id: &str) -> Self {
+        let mut keys = vec![id.to_lowercase()];
+        if let Some(rest) = id.strip_prefix(APPS_FOLDER) {
+            let aumid = shortcut_property(id, &PKEY_AppUserModel_ID);
+            if aumid
+                .as_deref()
+                .unwrap_or(rest)
+                .eq_ignore_ascii_case("Microsoft.Windows.Explorer")
+            {
+                keys.extend(explorer());
+            }
+            if let Some(aumid) = aumid {
+                keys.push(format!("{APPS_FOLDER}{aumid}").to_lowercase());
+            }
+            if let Some(target) = shortcut_property(id, &PKEY_Link_TargetParsingPath) {
+                keys.push(target.to_lowercase());
+            }
+        }
+        let mut unique: Vec<String> = Vec::new();
+        for key in keys {
+            if !unique.contains(&key) {
+                unique.push(key);
+            }
+        }
+        Self {
+            id: id.to_string(),
+            keys: unique,
+        }
+    }
+
     /// Whether a window's app id (from the tracker) is this pin's app.
     #[must_use]
     pub fn owns(&self, window_app: &str) -> bool {
@@ -59,8 +93,9 @@ pub fn taskbar(apps: &[App]) -> Vec<Pin> {
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_default();
-        let aumid = shortcut_property(&shortcut, &PKEY_AppUserModel_ID);
-        let target = shortcut_property(&shortcut, &PKEY_Link_TargetParsingPath);
+        let path = shortcut.to_string_lossy();
+        let aumid = shortcut_property(&path, &PKEY_AppUserModel_ID);
+        let target = shortcut_property(&path, &PKEY_Link_TargetParsingPath);
         let found = aumid
             .as_deref()
             .and_then(|aumid| by_aumid(apps, aumid))
@@ -71,14 +106,8 @@ pub fn taskbar(apps: &[App]) -> Vec<Pin> {
         if aumid
             .as_deref()
             .is_some_and(|a| a.eq_ignore_ascii_case("Microsoft.Windows.Explorer"))
-            && let Some(windir) = std::env::var_os("WINDIR")
         {
-            keys.push(
-                PathBuf::from(windir)
-                    .join("explorer.exe")
-                    .to_string_lossy()
-                    .to_lowercase(),
-            );
+            keys.extend(explorer());
         }
         if let Some(aumid) = aumid {
             keys.push(format!("{APPS_FOLDER}{aumid}").to_lowercase());
@@ -93,6 +122,44 @@ pub fn taskbar(apps: &[App]) -> Vec<Pin> {
         push(by_aumid(apps, &aumid), vec![key]);
     }
     pins
+}
+
+/// The bar's own pins, `ids` in order. Requires COM.
+#[must_use]
+pub fn configured(ids: &[String]) -> Vec<Pin> {
+    let mut pins: Vec<Pin> = Vec::new();
+    for id in ids {
+        if !id.is_empty() && !pins.iter().any(|p| p.id.eq_ignore_ascii_case(id)) {
+            pins.push(Pin::new(id));
+        }
+    }
+    pins
+}
+
+/// What to pin for a window of the app `window_app` (an id from the
+/// tracker): its entry among `apps` when it has one, so the pin is named
+/// and opens as in Start, else the id itself. Requires COM; resolves
+/// shortcuts, so call it off the UI thread.
+#[must_use]
+pub fn app_for_window(apps: &[App], window_app: &str) -> String {
+    if let Some(app) = apps.iter().find(|a| a.id.eq_ignore_ascii_case(window_app)) {
+        return app.id.clone();
+    }
+    apps.iter()
+        .find(|app| Pin::new(&app.id).owns(window_app))
+        .map_or_else(|| window_app.to_string(), |app| app.id.clone())
+}
+
+/// File Explorer's windows belong to explorer.exe, while its pin points at
+/// a shell item.
+fn explorer() -> Option<String> {
+    let windir = std::env::var_os("WINDIR")?;
+    Some(
+        PathBuf::from(windir)
+            .join("explorer.exe")
+            .to_string_lossy()
+            .to_lowercase(),
+    )
 }
 
 fn by_aumid(apps: &[App], aumid: &str) -> Option<String> {
@@ -134,13 +201,13 @@ fn shortcuts() -> Vec<PathBuf> {
     list
 }
 
-/// A text property of a shortcut (its AppUserModelID, its target).
-fn shortcut_property(path: &Path, key: &windows::Win32::Foundation::PROPERTYKEY) -> Option<String> {
+/// A text property of a shortcut or an app (its AppUserModelID, its
+/// target), by parsing name.
+fn shortcut_property(path: &str, key: &windows::Win32::Foundation::PROPERTYKEY) -> Option<String> {
     // SAFETY: COM call with a path string alive for its duration.
     let value = unsafe {
         let store: IPropertyStore =
-            SHGetPropertyStoreFromParsingName(&HSTRING::from(path.as_os_str()), None, GPS_DEFAULT)
-                .ok()?;
+            SHGetPropertyStoreFromParsingName(&HSTRING::from(path), None, GPS_DEFAULT).ok()?;
         store.GetValue(key).ok()?
     };
     let text = value.to_string();

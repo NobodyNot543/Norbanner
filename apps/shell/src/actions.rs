@@ -66,6 +66,8 @@ pub enum Action {
     FocusWindow(isize),
     /// Asks a window to close, as its own close button does.
     CloseWindow(isize),
+    /// Pins an app to the bar, or unpins it (an app's id or a window's).
+    TogglePin(String),
     CalendarMonth(i32),
     SetWallpaper(std::path::PathBuf),
     SetVariant(String),

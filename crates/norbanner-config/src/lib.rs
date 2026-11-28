@@ -246,6 +246,11 @@ section!(
         clock: BarClock = BarClock::default(),
         scroll_actions: ScrollActions = ScrollActions::default(),
         popouts: BarPopouts = BarPopouts::default(),
+        /// Apps pinned to the bar, in order (`shell:AppsFolder\…` ids or
+        /// program paths). Unset, the bar shows Windows' taskbar pins; the
+        /// first pin or unpin in the bar starts this list from them.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pins: Option<Vec<String>> = None,
     }
 );
 

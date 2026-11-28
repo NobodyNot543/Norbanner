@@ -29,6 +29,7 @@ mod hotkeys;
 mod icons;
 mod lyrics;
 mod media;
+mod menu;
 mod modules;
 mod previews;
 mod render;
