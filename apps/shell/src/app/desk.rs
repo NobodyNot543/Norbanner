@@ -170,24 +170,24 @@ impl App {
         let work = desk.work_area();
         let cols = (work.w / CELL.0).floor().max(1.0) as u32;
         let rows = (work.h / CELL.1).floor().max(1.0) as u32;
-        let mut taken = vec![false; (cols * rows) as usize];
-        let mut cells: Vec<Option<(u32, u32)>> = vec![None; self.desk_items.len()];
-        for (i, item) in self.desk_items.iter().enumerate() {
-            if let Some([c, r]) = self.config.desktop.icon_cells.get(&item.id.to_lowercase())
-                && *c < cols
-                && *r < rows
-                && !taken[(c * rows + r) as usize]
-            {
-                taken[(c * rows + r) as usize] = true;
-                cells[i] = Some((*c, *r));
-            }
-        }
-        let mut free = (0..cols * rows).filter(|&n| !taken[n as usize]);
+        let blocked = self.widget_cells(desk, work, cols, rows);
+        let saved: Vec<Option<(u32, u32)>> = self
+            .desk_items
+            .iter()
+            .map(|item| {
+                self.config
+                    .desktop
+                    .icon_cells
+                    .get(&item.id.to_lowercase())
+                    .map(|[c, r]| (*c, *r))
+            })
+            .collect();
+        let cells = widgets::place_icons(cols, rows, &blocked, &saved);
         self.desk_items
             .iter()
             .zip(cells)
             .filter_map(|(item, cell)| {
-                let (c, r) = cell.or_else(|| free.next().map(|n| (n / rows, n % rows)))?;
+                let (c, r) = cell?;
                 Some(DeskIcon {
                     id: item.id.clone(),
                     name: item.name.clone(),
@@ -201,6 +201,20 @@ impl App {
                 })
             })
             .collect()
+    }
+
+    /// Which cells of the main screen's icon grid widgets cover.
+    fn widget_cells(&self, desk: &DesktopLayer, work: Rect, cols: u32, rows: u32) -> Vec<bool> {
+        let bounds = desk.bounds();
+        let rects: Vec<Rect> = self
+            .config
+            .desktop
+            .widgets
+            .iter()
+            .filter(|w| w.screen == 0)
+            .map(|w| widgets::rect_of(w, bounds))
+            .collect();
+        widgets::blocked_cells((work.x, work.y), cols, rows, &rects)
     }
 
     fn save_icon_cells(&mut self) {
@@ -892,6 +906,15 @@ impl App {
         let rows = (work.h / CELL.1).floor().max(1.0) as u32;
         let col = (((lx - work.x) / CELL.0).floor().max(0.0) as u32).min(cols - 1);
         let row = (((ly - work.y) / CELL.1).floor().max(0.0) as u32).min(rows - 1);
+        // Never behind a widget: the nearest cell beside it instead.
+        let open: Vec<bool> = self
+            .widget_cells(&self.desks[i], work, cols, rows)
+            .iter()
+            .map(|b| !b)
+            .collect();
+        let Some((col, row)) = widgets::nearest_free((col, row), rows, &open) else {
+            return;
+        };
         // Every item keeps the cell it shows in now, so nothing else moves.
         let current: Vec<(String, Rect)> = self.desks[i].icons.clone();
         let cell_of = |r: &Rect| {

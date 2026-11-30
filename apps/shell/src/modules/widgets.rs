@@ -940,9 +940,109 @@ pub fn next_of(list: &[&str], current: &str) -> String {
     list[(at + 1) % list.len()].to_string()
 }
 
+/// Cells of a `cols`×`rows` icon grid that widgets cover: icons never sit
+/// behind a widget. Cells are numbered column by column.
+pub fn blocked_cells(origin: (f32, f32), cols: u32, rows: u32, widgets: &[Rect]) -> Vec<bool> {
+    let mut blocked = vec![false; (cols * rows) as usize];
+    for c in 0..cols {
+        for r in 0..rows {
+            let cell = Rect::new(
+                origin.0 + c as f32 * CELL.0,
+                origin.1 + r as f32 * CELL.1,
+                CELL.0,
+                CELL.1,
+            )
+            .inset(6.0);
+            blocked[(c * rows + r) as usize] = widgets.iter().any(|w| {
+                cell.x < w.right()
+                    && cell.right() > w.x
+                    && cell.y < w.bottom()
+                    && cell.bottom() > w.y
+            });
+        }
+    }
+    blocked
+}
+
+/// The free cell nearest `want` (column, row), if any.
+pub fn nearest_free(want: (u32, u32), rows: u32, free: &[bool]) -> Option<(u32, u32)> {
+    (0..free.len() as u32)
+        .filter(|&n| free[n as usize])
+        .map(|n| (n / rows, n % rows))
+        .min_by_key(|&(c, r)| {
+            let dc = i64::from(c) - i64::from(want.0);
+            let dr = i64::from(r) - i64::from(want.1);
+            // Prefer staying in the same column, as a list would.
+            dc * dc * 4 + dr * dr
+        })
+}
+
+/// Where each icon goes: its saved cell when free; else, if it had one,
+/// the free cell nearest it (a widget took its place); else the first free
+/// cell, column by column as Windows fills them.
+pub fn place_icons(
+    cols: u32,
+    rows: u32,
+    blocked: &[bool],
+    saved: &[Option<(u32, u32)>],
+) -> Vec<Option<(u32, u32)>> {
+    let mut free: Vec<bool> = blocked.iter().map(|b| !b).collect();
+    let mut cells: Vec<Option<(u32, u32)>> = vec![None; saved.len()];
+    let fits = |c: u32, r: u32| c < cols && r < rows;
+    for (i, cell) in saved.iter().enumerate() {
+        if let Some((c, r)) = *cell
+            && fits(c, r)
+            && free[(c * rows + r) as usize]
+        {
+            free[(c * rows + r) as usize] = false;
+            cells[i] = Some((c, r));
+        }
+    }
+    for (i, cell) in saved.iter().enumerate() {
+        if cells[i].is_some() {
+            continue;
+        }
+        let spot = match *cell {
+            Some((c, r)) => nearest_free((c.min(cols - 1), r.min(rows - 1)), rows, &free),
+            None => (0..free.len() as u32)
+                .find(|&n| free[n as usize])
+                .map(|n| (n / rows, n % rows)),
+        };
+        if let Some((c, r)) = spot {
+            free[(c * rows + r) as usize] = false;
+            cells[i] = Some((c, r));
+        }
+    }
+    cells
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icons_keep_out_of_widgets() {
+        // A 3×3 grid; a widget covers the middle column.
+        let widget = Rect::new(CELL.0, 0.0, CELL.0, CELL.1 * 3.0);
+        let blocked = blocked_cells((0.0, 0.0), 3, 3, &[widget]);
+        assert_eq!(
+            blocked,
+            [false, false, false, true, true, true, false, false, false]
+        );
+        // One icon saved in the middle column moves next to it; one saved
+        // freely stays; a new one takes the first free cell.
+        let cells = place_icons(3, 3, &blocked, &[Some((1, 1)), Some((2, 2)), None]);
+        assert_eq!(cells[1], Some((2, 2)));
+        assert!(matches!(cells[0], Some((c, 1)) if c != 1));
+        assert_eq!(cells[2], Some((0, 0)));
+    }
+
+    #[test]
+    fn widgets_touching_cells_do_not_block_them() {
+        let widget = Rect::new(CELL.0, 0.0, CELL.0, CELL.1);
+        let blocked = blocked_cells((0.0, 0.0), 3, 1, &[widget]);
+        assert_eq!(blocked, [false, true, false]);
+    }
 
     #[test]
     fn widgets_stay_on_screen() {
