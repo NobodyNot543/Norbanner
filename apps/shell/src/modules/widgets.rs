@@ -495,6 +495,7 @@ fn card(ui: &mut Ui, widget: &Widget, r: Rect, bounds: Rect) {
     let p = *ui.pal;
     match widget.background.as_str() {
         "none" => {}
+        "liquid" => liquid_glass(ui, r, radius, bounds),
         "solid" => ui.p.rect(r, radius, p.surface_container.with_alpha(0.92)),
         _ => {
             match ui.state.backdrop.clone() {
@@ -508,6 +509,69 @@ fn card(ui: &mut Ui, widget: &Widget, r: Rect, bounds: Rect) {
             ui.p.rect(r, radius, p.on_surface.with_alpha(0.03));
         }
     }
+}
+
+/// Liquid glass: the wallpaper seen through the card slightly magnified,
+/// as through a lens, a little frost, light caught along the top edge and
+/// rim, a shade at the bottom and a shadow under it.
+fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
+    let white = |a: f32| Color::rgba(1.0, 1.0, 1.0, a);
+    let black = |a: f32| Color::rgba(0.0, 0.0, 0.0, a);
+    ui.p.glow(
+        Rect::new(r.x + 6.0, r.y + 10.0, r.w - 12.0, r.h - 6.0),
+        radius,
+        black(0.3),
+        14.0,
+    );
+    // The wallpaper behind, magnified about the card's middle.
+    let (cx, cy) = r.center();
+    let zoom = 1.07;
+    let lens = Rect::new(
+        cx - (cx - bounds.x) * zoom,
+        cy - (cy - bounds.y) * zoom,
+        bounds.w * zoom,
+        bounds.h * zoom,
+    );
+    match ui.state.wallpaper.clone() {
+        Some((generation, image)) => {
+            let key = state::image_key(&format!("desk-wallpaper:{generation}"));
+            ui.p.image_window(key, &image, lens, r, radius);
+        }
+        None => {
+            ui.p.rect(r, radius, ui.pal.surface_container.with_alpha(0.5))
+        }
+    }
+    // A little frost and the glass's own faint tint.
+    if let Some((generation, image)) = ui.state.backdrop.clone() {
+        let key = state::image_key(&format!("desk-glass:{generation}"));
+        ui.p.faded(0.35, |painter| {
+            painter.image_window(key, &image, bounds, r, radius)
+        });
+    }
+    ui.p.rect(r, radius, white(0.06));
+    // Light caught on the top and a shade towards the bottom.
+    ui.p.rect_gradient(
+        Rect::new(r.x, r.y, r.w, r.h * 0.45),
+        radius,
+        white(0.22),
+        white(0.0),
+    );
+    ui.p.rect_gradient(
+        Rect::new(r.x, r.bottom() - r.h * 0.3, r.w, r.h * 0.3),
+        radius,
+        black(0.0),
+        black(0.14),
+    );
+    // The rim: bright, with a darker line just inside it for thickness.
+    ui.p.outline(r.inset(0.5), radius, 1.3, white(0.55));
+    ui.p.outline(r.inset(2.0), radius - 1.5, 1.0, black(0.12));
+    // A sheen along the top-left edge.
+    ui.p.rect_gradient(
+        Rect::new(r.x + radius * 0.6, r.y + 2.0, r.w * 0.5, 2.0),
+        1.0,
+        white(0.7),
+        white(0.0),
+    );
 }
 
 // ---- clock ---------------------------------------------------------------
@@ -1167,7 +1231,14 @@ fn lyrics(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     let p = *ui.pal;
     let (main, _, _) = accent(ui, widget);
     if widget.style == "beautiful"
-        && super::lyric_fx::widget(ui, card, r, t.rounding.extra_large, &widget.font)
+        && super::lyric_fx::widget(
+            ui,
+            card,
+            r,
+            t.rounding.extra_large,
+            &widget.font,
+            &widget.background,
+        )
     {
         return;
     }

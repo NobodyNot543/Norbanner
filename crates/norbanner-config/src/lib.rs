@@ -641,7 +641,7 @@ impl Config {
             if !matches!(w.color.as_str(), "primary" | "secondary" | "tertiary") {
                 w.color = "primary".into();
             }
-            if !matches!(w.background.as_str(), "glass" | "solid" | "none") {
+            if !matches!(w.background.as_str(), "glass" | "liquid" | "solid" | "none") {
                 w.background = "glass".into();
             }
             let (min_w, min_h) = widget_min_size(&w.kind, &w.style);

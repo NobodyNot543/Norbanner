@@ -35,6 +35,45 @@ struct Placed {
     w: f32,
 }
 
+/// How the letters are inked: like glass (lit from the top, with depth),
+/// and with a soft shadow to read over a bare wallpaper.
+#[derive(Clone, Copy, Default)]
+pub struct Ink {
+    pub glass: bool,
+    pub shadow: bool,
+}
+
+impl Ink {
+    /// The ink for a widget's background: glass letters on liquid glass, a
+    /// shadow when there is no card behind them.
+    pub fn for_background(background: &str) -> Self {
+        Self {
+            glass: background == "liquid",
+            shadow: matches!(background, "none" | "liquid"),
+        }
+    }
+}
+
+/// Text in `colour`, inked as `ink` says.
+fn ink_text(ui: &mut Ui, text: &str, rect: Rect, style: TextStyle, colour: Color, ink: Ink) {
+    if ink.shadow {
+        let drop = style.size * 0.05;
+        let shade = Rect::new(rect.x, rect.y + drop, rect.w, rect.h);
+        ui.p.text(
+            text,
+            shade,
+            style,
+            Color::rgba(0.0, 0.0, 0.0, 0.38 * colour.a),
+        );
+    }
+    if ink.glass {
+        // Lit from the top, clearer towards the bottom, as glass is.
+        ui.p.text_gradient(text, rect, style, colour, colour.with_alpha(colour.a * 0.6));
+    } else {
+        ui.p.text(text, rect, style, colour);
+    }
+}
+
 /// Words held at least this long are emphasised (more lift and glow).
 const EMPHASIS: f32 = 1.0;
 /// How much lines around the sung one shrink.
@@ -174,6 +213,7 @@ fn draw_line(
     active: bool,
     alpha: f32,
     centred: bool,
+    ink: Ink,
 ) {
     let p = *ui.pal;
     let line_h = style.size * 1.25;
@@ -198,7 +238,7 @@ fn draw_line(
                 let r = Rect::new(rect.x + dx, rect.y + dy, rect.w, rect.h);
                 ui.p.text(&word.text, r, style, c.with_alpha(c.a * 0.28));
             }
-            ui.p.text(&word.text, rect, style, c.with_alpha(c.a * 0.45));
+            ink_text(ui, &word.text, rect, style, c.with_alpha(c.a * 0.45), ink);
             continue;
         }
         let (lift, glow) = motion(word, now);
@@ -214,10 +254,15 @@ fn draw_line(
             );
         }
         if now >= word.end {
-            ui.p.text(&word.text, rect, style, lit);
+            ink_text(ui, &word.text, rect, style, lit, ink);
         } else if now < word.begin {
-            ui.p.text(&word.text, rect, style, dim);
+            ink_text(ui, &word.text, rect, style, dim, ink);
         } else {
+            if ink.shadow {
+                let drop = style.size * 0.05;
+                let shade = Rect::new(rect.x, rect.y + drop, rect.w, rect.h);
+                ui.p.text(&word.text, shade, style, Color::rgba(0.0, 0.0, 0.0, 0.3));
+            }
             // Light fills the word evenly, its edge soft.
             let p = (now - word.begin) / (word.end - word.begin);
             let feather = (rect.w * 0.3).max(style.size * 0.6);
@@ -283,9 +328,21 @@ fn clock(ui: &Ui) -> f32 {
 
 /// The lyrics widget in the Beautiful style: the lines gliding past, the
 /// one being sung alive, over the cover's turning colours.
-pub fn widget(ui: &mut Ui, card: Rect, area: Rect, radius: f32, font: &str) -> bool {
+pub fn widget(
+    ui: &mut Ui,
+    card: Rect,
+    area: Rect,
+    radius: f32,
+    font: &str,
+    background: &str,
+) -> bool {
     let time = clock(ui);
-    backdrop(ui, card, radius, time);
+    // The cover's turning colours over the widget's card; nothing at all
+    // when the widget has no background, nor over liquid glass.
+    if !matches!(background, "none" | "liquid") {
+        backdrop(ui, card, radius, time);
+    }
+    let ink = Ink::for_background(background);
     let Some((now, lines)) = now_and_lines(ui) else {
         return false;
     };
@@ -389,6 +446,7 @@ pub fn widget(ui: &mut Ui, card: Rect, area: Rect, radius: f32, font: &str) -> b
                 active && focus > 0.5,
                 alpha,
                 false,
+                ink,
             );
         });
     }
@@ -449,7 +507,19 @@ pub fn island(ui: &mut Ui, inner: Rect) -> bool {
     );
     let before = ui.p.opacity;
     ui.p.opacity = before * glide;
-    draw_line(ui, &words, &placed, &widths, r, style, now, true, 1.0, true);
+    draw_line(
+        ui,
+        &words,
+        &placed,
+        &widths,
+        r,
+        style,
+        now,
+        true,
+        1.0,
+        true,
+        Ink::default(),
+    );
     ui.p.opacity = before;
     true
 }

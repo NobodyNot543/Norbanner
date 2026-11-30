@@ -445,6 +445,15 @@ pub fn word(key: &str) -> &str {
 /// English, Spanish, French, Portuguese.
 const WORDS: &[(&str, [&str; 4])] = &[
     (
+        "liquid",
+        [
+            "Liquid glass",
+            "Vidrio líquido",
+            "Verre liquide",
+            "Vidro líquido",
+        ],
+    ),
+    (
         "beautiful",
         ["Beautiful", "Beautiful", "Beautiful", "Beautiful"],
     ),

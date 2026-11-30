@@ -27,7 +27,7 @@ use crate::{
 };
 
 const COLORS: [&str; 3] = ["primary", "secondary", "tertiary"];
-const BACKGROUNDS: [&str; 3] = ["glass", "solid", "none"];
+const BACKGROUNDS: [&str; 4] = ["glass", "liquid", "solid", "none"];
 /// Icons of the widget kinds, in `widgets::KINDS` order.
 const WIDGET_GLYPHS: [char; 7] = [
     crate::icons::SCHEDULE,
