@@ -10,9 +10,7 @@ use norbanner_shell::desktop_items::{self, DesktopItem};
 use windows::Win32::{
     Foundation::POINT,
     UI::{
-        Input::KeyboardAndMouse::{
-            GetDoubleClickTime, VIRTUAL_KEY, VK_BACK, VK_ESCAPE, VK_RETURN, VK_V,
-        },
+        Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_BACK, VK_ESCAPE, VK_RETURN, VK_V},
         WindowsAndMessaging::{GetCursorPos, SetForegroundWindow},
     },
 };
@@ -49,17 +47,6 @@ const TILTS: [(f32, &str); 5] = [
     (-14.0, "tilt_right"),
     (-26.0, "tilt_right_strong"),
 ];
-
-/// A desktop item held by the pointer.
-#[derive(Clone, Debug)]
-pub struct IconDrag {
-    pub id: String,
-    /// The layer it was picked on, and where.
-    pub layer: usize,
-    pub from: (f32, f32),
-    /// It has moved far enough to be a drag rather than a click.
-    pub moved: bool,
-}
 
 impl App {
     /// Creates, moves or removes desktop layers to match the screens (none
@@ -172,50 +159,14 @@ impl App {
         self.mark_desks_dirty();
     }
 
-    /// Where each item goes on the main screen: saved cells first, then
-    /// the first free cells, column by column as Windows fills them.
-    fn icon_layout(&self, desk: &DesktopLayer) -> Vec<DeskIcon> {
-        if !self.config.desktop.icons {
-            return Vec::new();
-        }
-        let work = desk.work_area();
-        let cols = (work.w / CELL.0).floor().max(1.0) as u32;
-        let rows = (work.h / CELL.1).floor().max(1.0) as u32;
-        let blocked = self.widget_cells(desk, work, cols, rows);
-        let saved: Vec<Option<(u32, u32)>> = self
-            .desk_items
-            .iter()
-            .map(|item| {
-                self.config
-                    .desktop
-                    .icon_cells
-                    .get(&item.id.to_lowercase())
-                    .map(|[c, r]| (*c, *r))
-            })
-            .collect();
-        let cells = widgets::place_icons(cols, rows, &blocked, &saved);
-        self.desk_items
-            .iter()
-            .zip(cells)
-            .filter_map(|(item, cell)| {
-                let (c, r) = cell?;
-                Some(DeskIcon {
-                    id: item.id.clone(),
-                    name: item.name.clone(),
-                    rect: Rect::new(
-                        work.x + c as f32 * CELL.0,
-                        work.y + r as f32 * CELL.1,
-                        CELL.0,
-                        CELL.1,
-                    ),
-                    selected: self.desk_selected.as_deref() == Some(item.id.as_str()),
-                })
-            })
-            .collect()
-    }
-
     /// Which cells of the main screen's icon grid widgets cover.
-    fn widget_cells(&self, desk: &DesktopLayer, work: Rect, cols: u32, rows: u32) -> Vec<bool> {
+    pub(super) fn widget_cells(
+        &self,
+        desk: &DesktopLayer,
+        work: Rect,
+        cols: u32,
+        rows: u32,
+    ) -> Vec<bool> {
         let bounds = desk.bounds();
         let rects: Vec<Rect> = self
             .config
@@ -228,7 +179,7 @@ impl App {
         widgets::blocked_cells((work.x, work.y), cols, rows, &rects)
     }
 
-    fn save_icon_cells(&mut self) {
+    pub(super) fn save_icon_cells(&mut self) {
         let cells = self.config.desktop.icon_cells.clone();
         self.save_config(|c| c.desktop.icon_cells = cells);
     }
@@ -300,7 +251,7 @@ impl App {
 
     /// Which screen number (0 = main, then left to right) a layer shows,
     /// the number widgets are stored with.
-    fn desk_number(&self, index: usize) -> u32 {
+    pub(super) fn desk_number(&self, index: usize) -> u32 {
         let main = |d: &DesktopLayer| {
             d.rect.left <= 0 && d.rect.top <= 0 && d.rect.right > 0 && d.rect.bottom > 0
         };
@@ -400,7 +351,7 @@ impl App {
         };
         let numbers: Vec<u32> = (0..self.desks.len()).map(|i| self.desk_number(i)).collect();
         let palette = self.theme.palette;
-        let icon_sets: Vec<Vec<DeskIcon>> = self
+        let icon_sets: Vec<(Vec<DeskIcon>, Vec<widgets::Fence>)> = self
             .desks
             .iter()
             .enumerate()
@@ -408,19 +359,28 @@ impl App {
                 if numbers[i] == 0 {
                     self.icon_layout(desk)
                 } else {
-                    Vec::new()
+                    (Vec::new(), Vec::new())
                 }
             })
             .collect();
+        let bands: Vec<Option<Rect>> = (0..self.desks.len()).map(|i| self.band_on(i)).collect();
         let dragged_icon = self.desk_icon_drag.clone().filter(|d| d.moved);
         for (i, desk) in self.desks.iter_mut().enumerate() {
             if !desk.dirty || (desk.covered && !desk.raised()) {
                 continue;
             }
-            let icons = &icon_sets[i];
+            let (icons, fences) = &icon_sets[i];
+            let band = bands[i];
+            // Dragged items follow the pointer together.
             let dragged = dragged_icon.as_ref().and_then(|drag| {
-                let at = icons.iter().position(|icon| icon.id == drag.id)?;
-                Some((at, desk.pointer?))
+                let (px, py) = desk.pointer?;
+                let moving: Vec<usize> = icons
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, icon)| drag.ids.contains(&icon.id))
+                    .map(|(n, _)| n)
+                    .collect();
+                Some((moving, (px - drag.from.0, py - drag.from.1)))
             });
             desk.dirty = false;
             let tokens = Tokens::for_scale(&self.config, desk.scale);
@@ -454,13 +414,21 @@ impl App {
                     bounds,
                     &config.desktop.widgets,
                     view,
-                    icons,
-                    dragged,
+                    widgets::DeskExtras {
+                        icons,
+                        fences,
+                        band,
+                        dragged,
+                    },
                 );
             });
             desk.icons = icons
                 .iter()
                 .map(|icon| (icon.id.clone(), icon.rect))
+                .collect();
+            desk.fences = fences
+                .iter()
+                .map(|fence| (fence.key.to_string(), fence.rect))
                 .collect();
             if let Err(error) = drawn {
                 norbanner_shell::log::line(&format!("could not draw the desktop: {error:#}"));
@@ -523,6 +491,9 @@ impl App {
     pub(super) fn desk_mouse_move(&mut self, i: usize, x: i32, y: i32) {
         let (lx, ly) = self.desks[i].to_logical(x, y);
         self.desks[i].pointer = Some((lx, ly));
+        if self.drag_band(i, (lx, ly)) {
+            return;
+        }
         if let Some(drag) = &mut self.desk_icon_drag
             && drag.layer == i
         {
@@ -595,27 +566,14 @@ impl App {
                 });
                 return;
             }
-            let on_widget = false;
-            let icon = if on_widget {
-                None
-            } else {
-                self.desks[i]
-                    .icons
-                    .iter()
-                    .find(|(_, r)| r.contains(lx, ly))
-                    .map(|(id, _)| id.clone())
-            };
-            if icon != self.desk_selected && !on_widget {
-                self.desk_selected.clone_from(&icon);
-                self.desks[i].dirty = true;
-            }
-            if let Some(id) = icon {
-                self.desk_icon_drag = Some(IconDrag {
-                    id,
-                    layer: i,
-                    from: (lx, ly),
-                    moved: false,
-                });
+            let icon = self.desks[i]
+                .icons
+                .iter()
+                .find(|(_, r)| r.contains(lx, ly))
+                .map(|(id, _)| id.clone());
+            match icon {
+                Some(id) => self.press_icon(i, id, (lx, ly)),
+                None => self.press_empty(i, (lx, ly)),
             }
             return;
         }
@@ -654,11 +612,15 @@ impl App {
             }
             return;
         }
+        if self.desk_band.take().is_some() {
+            self.mark_desks_dirty();
+            return;
+        }
         if let Some(drag) = self.desk_icon_drag.take() {
             if drag.moved {
-                self.drop_icon(i, &drag.id, lx, ly);
+                self.drop_icons(i, &drag, (lx, ly));
             } else {
-                self.click_icon(&drag.id);
+                self.click_icon(&drag.anchor);
             }
             return;
         }
@@ -696,9 +658,11 @@ impl App {
             .find(|(_, r)| r.contains(lx, ly))
             .map(|(id, _)| id.clone());
         if let Some(id) = icon {
-            self.desk_selected = Some(id.clone());
-            self.mark_desks_dirty();
-            return self.icon_menu(i, &id, at);
+            if !self.desk_selected.contains(&id) {
+                self.desk_selected = vec![id];
+                self.mark_desks_dirty();
+            }
+            return self.icon_menu(i, at);
         }
         self.desktop_menu(i, at);
     }
@@ -842,25 +806,6 @@ impl App {
         }
     }
 
-    /// A desktop item's menu: Windows' own (Open with, Send to, Copy,
-    /// Delete, Properties…), as Explorer shows it.
-    fn icon_menu(&mut self, i: usize, id: &str, at: (i32, i32)) {
-        let choice = crate::menu::show_shell(
-            self.menu_ctx(),
-            self.desks[i].hwnd,
-            at.0,
-            at.1,
-            &crate::menu::ShellTarget::Item(id),
-            &[],
-        );
-        if choice == crate::menu::ShellChoice::Rename {
-            // The name is changed in the item's Properties window.
-            desktop_items::properties(id);
-        }
-        // A copy, delete or rename shows in the folder within a moment.
-        self.request_desk_items();
-    }
-
     /// The desktop's own menu: widgets, icons, the wallpaper and settings
     /// first, then Windows' (New, Paste, Display settings, Personalize…).
     fn desktop_menu(&mut self, i: usize, at: (i32, i32)) {
@@ -896,6 +841,7 @@ impl App {
                 crate::icons::BRUSH,
             ),
             Entry::Check(5, word("show_icons").into(), self.config.desktop.icons),
+            self.organize_entry(),
             Entry::Separator,
             Entry::Icon(3, word("refresh").into(), crate::icons::CACHED),
             Entry::Icon(4, word("open_desktop_folder").into(), crate::icons::FOLDER),
@@ -916,6 +862,9 @@ impl App {
             self.request_desk_items();
             return;
         };
+        if self.organize(chosen) {
+            return;
+        }
         match chosen {
             n if (600..607).contains(&n) => {
                 let kind = widgets::KINDS[(n - 600) as usize].to_string();
@@ -982,70 +931,6 @@ impl App {
             }
         }
         self.desks[i].dirty = true;
-    }
-
-    /// A click on a desktop item: a second one soon after opens it.
-    fn click_icon(&mut self, id: &str) {
-        let now = Instant::now();
-        // SAFETY: Reads a system setting.
-        let window = std::time::Duration::from_millis(u64::from(unsafe { GetDoubleClickTime() }));
-        let double = self
-            .desk_click
-            .as_ref()
-            .is_some_and(|(at, last)| last == id && now.duration_since(*at) <= window);
-        if double {
-            self.desk_click = None;
-            open_item(id.to_string());
-        } else {
-            self.desk_click = Some((now, id.to_string()));
-        }
-    }
-
-    /// Drops a dragged item on the cell under the pointer, trading places
-    /// with an item already there.
-    fn drop_icon(&mut self, i: usize, id: &str, lx: f32, ly: f32) {
-        let work = self.desks[i].work_area();
-        let cols = (work.w / CELL.0).floor().max(1.0) as u32;
-        let rows = (work.h / CELL.1).floor().max(1.0) as u32;
-        let col = (((lx - work.x) / CELL.0).floor().max(0.0) as u32).min(cols - 1);
-        let row = (((ly - work.y) / CELL.1).floor().max(0.0) as u32).min(rows - 1);
-        // Never behind a widget: the nearest cell beside it instead.
-        let open: Vec<bool> = self
-            .widget_cells(&self.desks[i], work, cols, rows)
-            .iter()
-            .map(|b| !b)
-            .collect();
-        let Some((col, row)) = widgets::nearest_free((col, row), rows, &open) else {
-            return;
-        };
-        // Every item keeps the cell it shows in now, so nothing else moves.
-        let current: Vec<(String, Rect)> = self.desks[i].icons.clone();
-        let cell_of = |r: &Rect| {
-            [
-                ((r.x - work.x) / CELL.0).round().max(0.0) as u32,
-                ((r.y - work.y) / CELL.1).round().max(0.0) as u32,
-            ]
-        };
-        let from = current
-            .iter()
-            .find(|(other, _)| other == id)
-            .map(|(_, r)| cell_of(r));
-        for (other, r) in &current {
-            let cell = cell_of(r);
-            let cell = if other == id {
-                [col, row]
-            } else if cell == [col, row] {
-                from.unwrap_or(cell)
-            } else {
-                cell
-            };
-            self.config
-                .desktop
-                .icon_cells
-                .insert(other.to_lowercase(), cell);
-        }
-        self.save_icon_cells();
-        self.mark_desks_dirty();
     }
 
     pub(super) fn desk_perform(&mut self, action: Desk) {
@@ -1240,7 +1125,7 @@ impl App {
 
 /// Opens a desktop item (or a folder, or a settings page) as Explorer
 /// would, off the UI thread: some take a moment to start.
-fn open_item(id: String) {
+pub(super) fn open_item(id: String) {
     let _ = thread::Builder::new().name("open".into()).spawn(move || {
         // SAFETY: COM for this worker thread only.
         let _ = unsafe {

@@ -71,6 +71,8 @@ pub struct DesktopLayer {
     pub placed: Vec<(usize, Rect)>,
     /// Where each desktop item was drawn: its id and rectangle.
     pub icons: Vec<(String, Rect)>,
+    /// Where each category box was drawn: its category and rectangle.
+    pub fences: Vec<(String, Rect)>,
     pub pointer: Option<(f32, f32)>,
     pub pressed: Option<crate::actions::Action>,
     pub drag: Option<Drag>,
@@ -124,6 +126,7 @@ impl DesktopLayer {
             hits: Vec::new(),
             placed: Vec::new(),
             icons: Vec::new(),
+            fences: Vec::new(),
             pointer: None,
             pressed: None,
             drag: None,

@@ -463,6 +463,12 @@ section!(
         /// cell (column, row). Unknown items fill the first free cells; at
         /// first the layout comes from Windows' desktop.
         icon_cells: std::collections::BTreeMap<String, [u32; 2]> = std::collections::BTreeMap::new(),
+        /// How icons are laid out: `free` (where the user puts them) or
+        /// `categories` (grouped in a box per category, placed by the shell).
+        arrange: String = "free".into(),
+        /// Categories the user gave items (id, lowercase → category key),
+        /// over the ones guessed from their names.
+        icon_categories: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new(),
         widgets: Vec<Widget> = vec![
             widget("clock", 0.05, 0.08, 330.0, 170.0),
             widget("music", 0.05, 0.3, 360.0, 150.0),
@@ -517,6 +523,9 @@ impl Config {
             "sweep" | "word" | "line" | "fade"
         ) {
             self.dashboard.lyrics_animation = "sweep".into();
+        }
+        if !matches!(self.desktop.arrange.as_str(), "free" | "categories") {
+            self.desktop.arrange = "free".into();
         }
         for w in &mut self.desktop.widgets {
             let styles = WIDGET_STYLES

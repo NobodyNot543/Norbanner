@@ -79,6 +79,7 @@ use crate::{
 };
 
 mod desk;
+mod desk_icons;
 
 pub const HEALTH_CHECK: u32 = WM_APP + 1;
 pub const WM_AUDIO: u32 = WM_APP + 10;
@@ -570,9 +571,12 @@ pub struct App {
     desk_items_stamp: Vec<Option<SystemTime>>,
     /// The selected desktop item, the last click on one (for double
     /// clicks) and an item being dragged.
-    desk_selected: Option<String>,
+    desk_selected: Vec<String>,
+    /// A selection rectangle being drawn: its layer, corners, and what was
+    /// selected before it.
+    desk_band: Option<desk_icons::Band>,
     desk_click: Option<(Instant, String)>,
-    desk_icon_drag: Option<desk::IconDrag>,
+    desk_icon_drag: Option<desk_icons::IconDrag>,
     /// Follows Claude Code's logs between refreshes, on a worker.
     claude: Arc<std::sync::Mutex<norbanner_shell::claude_usage::Tracker>>,
     claude_busy: Arc<std::sync::atomic::AtomicBool>,
@@ -693,7 +697,8 @@ impl App {
             desk_note: None,
             desk_items: Vec::new(),
             desk_items_stamp: Vec::new(),
-            desk_selected: None,
+            desk_selected: Vec::new(),
+            desk_band: None,
             desk_click: None,
             desk_icon_drag: None,
             claude: Arc::default(),
@@ -1366,6 +1371,11 @@ impl App {
             // The desktop is the shell's to keep (widgets, icon places).
             saved.desktop.widgets.clone_from(&config.desktop.widgets);
             saved.desktop.icons = config.desktop.icons;
+            saved.desktop.arrange.clone_from(&config.desktop.arrange);
+            saved
+                .desktop
+                .icon_categories
+                .clone_from(&config.desktop.icon_categories);
             saved
                 .desktop
                 .icon_cells
@@ -1375,6 +1385,8 @@ impl App {
             Ok(saved) => {
                 self.config.desktop.widgets = saved.desktop.widgets;
                 self.config.desktop.icons = saved.desktop.icons;
+                self.config.desktop.arrange = saved.desktop.arrange;
+                self.config.desktop.icon_categories = saved.desktop.icon_categories;
                 self.config.desktop.icon_cells = saved.desktop.icon_cells;
                 self.config.theme = saved.theme;
                 self.config.dashboard.lyrics = saved.dashboard.lyrics;

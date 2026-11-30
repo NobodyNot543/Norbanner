@@ -444,6 +444,70 @@ pub fn word(key: &str) -> &str {
 
 /// English, Spanish, French, Portuguese.
 const WORDS: &[(&str, [&str; 4])] = &[
+    (
+        "group_folders",
+        ["Folders", "Carpetas", "Dossiers", "Pastas"],
+    ),
+    ("group_files", ["Files", "Archivos", "Fichiers", "Arquivos"]),
+    ("group_system", ["System", "Sistema", "Système", "Sistema"]),
+    (
+        "organize",
+        ["Organize", "Organizar", "Organiser", "Organizar"],
+    ),
+    (
+        "arrange_free",
+        [
+            "Free (as I place them)",
+            "Libre (como los pongo)",
+            "Libre (comme je les place)",
+            "Livre (como eu coloco)",
+        ],
+    ),
+    (
+        "arrange_categories",
+        [
+            "Group by category",
+            "Agrupar por categorías",
+            "Grouper par catégorie",
+            "Agrupar por categoria",
+        ],
+    ),
+    (
+        "sort_name",
+        [
+            "Sort by name",
+            "Ordenar por nombre",
+            "Trier par nom",
+            "Ordenar por nome",
+        ],
+    ),
+    (
+        "sort_type",
+        [
+            "Sort by type",
+            "Ordenar por tipo",
+            "Trier par type",
+            "Ordenar por tipo",
+        ],
+    ),
+    (
+        "move_to_category",
+        [
+            "Move to category",
+            "Mover a categoría",
+            "Déplacer vers la catégorie",
+            "Mover para categoria",
+        ],
+    ),
+    (
+        "guess_category",
+        [
+            "Automatic category",
+            "Categoría automática",
+            "Catégorie automatique",
+            "Categoria automática",
+        ],
+    ),
     ("crystal", ["Glass", "Cristal", "Verre", "Vidro"]),
     ("wave", ["Wave", "Onda", "Onde", "Onda"]),
     ("vinyl", ["Vinyl", "Vinilo", "Vinyle", "Vinil"]),

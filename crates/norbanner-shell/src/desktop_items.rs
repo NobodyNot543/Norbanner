@@ -45,6 +45,85 @@ pub struct DesktopItem {
     pub name: String,
     /// The file itself, for items that are files or folders.
     pub path: Option<PathBuf>,
+    pub kind: Kind,
+    /// Where a shortcut leads (a program's path, a `steam://` link…),
+    /// lowercase; empty for other items. It tells games and apps apart.
+    pub target: String,
+}
+
+/// What a desktop item is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// A shortcut or program: something to start.
+    #[default]
+    App,
+    Folder,
+    /// A document, picture, archive…
+    File,
+    /// The Recycle Bin and other shell places.
+    System,
+}
+
+/// What a file on the desktop is, and where it leads if it is a shortcut.
+fn kind_of(path: &Path) -> (Kind, String) {
+    if path.is_dir() {
+        return (Kind::Folder, String::new());
+    }
+    let extension = path
+        .extension()
+        .map(|x| x.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "lnk" => {
+            let target = shortcut_target(path).unwrap_or_default().to_lowercase();
+            // A shortcut to a folder is a folder; to a document, a file.
+            let kind = if target.is_empty() || target.ends_with(".exe") || target.starts_with("::")
+            {
+                Kind::App
+            } else if Path::new(&target).is_dir() {
+                Kind::Folder
+            } else {
+                Kind::App
+            };
+            (kind, target)
+        }
+        "url" => (
+            Kind::App,
+            internet_shortcut(path).unwrap_or_default().to_lowercase(),
+        ),
+        "exe" | "appref-ms" | "bat" | "cmd" | "ps1" => {
+            (Kind::App, path.to_string_lossy().to_lowercase())
+        }
+        _ => (Kind::File, String::new()),
+    }
+}
+
+/// The target of a `.lnk` shortcut.
+fn shortcut_target(path: &Path) -> Option<String> {
+    use windows::Win32::{
+        Storage::EnhancedStorage::PKEY_Link_TargetParsingPath,
+        UI::Shell::PropertiesSystem::{
+            GPS_DEFAULT, IPropertyStore, SHGetPropertyStoreFromParsingName,
+        },
+    };
+    // SAFETY: COM call with a path string alive for its duration.
+    let value = unsafe {
+        let store: IPropertyStore =
+            SHGetPropertyStoreFromParsingName(&HSTRING::from(path.as_os_str()), None, GPS_DEFAULT)
+                .ok()?;
+        store.GetValue(&PKEY_Link_TargetParsingPath).ok()?
+    };
+    let text = value.to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// The address in an Internet shortcut (`.url`, as Steam and Epic write
+/// for games).
+fn internet_shortcut(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines()
+        .find_map(|line| line.trim().strip_prefix("URL="))
+        .map(str::to_string)
 }
 
 /// The user's and the public Desktop folders.
@@ -81,6 +160,8 @@ pub fn list() -> Vec<DesktopItem> {
         id: RECYCLE_BIN.to_string(),
         name: display_name(RECYCLE_BIN).unwrap_or_else(|| "Recycle Bin".into()),
         path: None,
+        kind: Kind::System,
+        target: String::new(),
     }];
     let mut files: Vec<DesktopItem> = Vec::new();
     for folder in folders() {
@@ -101,10 +182,13 @@ pub fn list() -> Vec<DesktopItem> {
             if files.iter().any(|f| f.id.eq_ignore_ascii_case(&id)) {
                 continue;
             }
+            let (kind, target) = kind_of(&path);
             files.push(DesktopItem {
                 id,
                 name,
                 path: Some(path),
+                kind,
+                target,
             });
         }
     }

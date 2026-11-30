@@ -108,6 +108,8 @@ fn nodes(entries: &[Entry], offset: u32) -> Vec<Node> {
 pub enum ShellTarget<'a> {
     /// A file, folder or shell item, by parsing name.
     Item(&'a str),
+    /// Several files or folders at once.
+    Items(&'a [String]),
     /// The Desktop folder's background (New, Paste, Display settings…).
     Background,
 }
@@ -183,6 +185,7 @@ pub fn show_shell(
                     .and_then(|item| item.BindToHandler(None, &BHID_SFUIObject))
                     .ok()
             }
+            ShellTarget::Items(ids) => several(ids),
             ShellTarget::Background => SHGetDesktopFolder()
                 .and_then(|folder| folder.CreateViewObject(owner))
                 .ok(),
@@ -228,6 +231,32 @@ pub fn show_shell(
             let _ = DestroyMenu(menu);
         }
         result
+    }
+}
+
+/// The shell's menu for several items together.
+unsafe fn several(ids: &[String]) -> Option<IContextMenu> {
+    use windows::Win32::UI::Shell::{
+        Common::ITEMIDLIST, ILFree, IShellItemArray, SHCreateShellItemArrayFromIDLists,
+        SHParseDisplayName,
+    };
+    // SAFETY: Each ID list comes from the shell and is freed once the
+    // array (which copies them) is made.
+    unsafe {
+        let mut lists: Vec<*const ITEMIDLIST> = Vec::new();
+        for id in ids {
+            let mut list: *mut ITEMIDLIST = std::ptr::null_mut();
+            if SHParseDisplayName(&HSTRING::from(id.as_str()), None, &mut list, 0, None).is_ok()
+                && !list.is_null()
+            {
+                lists.push(list);
+            }
+        }
+        let array: Option<IShellItemArray> = SHCreateShellItemArrayFromIDLists(&lists).ok();
+        for list in lists {
+            ILFree(Some(list));
+        }
+        array?.BindToHandler(None, &BHID_SFUIObject).ok()
     }
 }
 

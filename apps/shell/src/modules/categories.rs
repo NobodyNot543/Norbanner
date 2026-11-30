@@ -327,6 +327,114 @@ const RULES: [(Category, &[&str]); 7] = [
     ),
 ];
 
+/// A group of the desktop: an app category, or folders, files and the
+/// system's places.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DeskGroup {
+    App(Category),
+    Folders,
+    Files,
+    System,
+}
+
+/// Desktop groups in the order the desktop shows them.
+pub const DESK_GROUPS: [DeskGroup; 11] = [
+    DeskGroup::System,
+    DeskGroup::App(Category::Games),
+    DeskGroup::App(Category::Entertainment),
+    DeskGroup::App(Category::Social),
+    DeskGroup::App(Category::Productivity),
+    DeskGroup::App(Category::Creativity),
+    DeskGroup::App(Category::Development),
+    DeskGroup::App(Category::Utilities),
+    DeskGroup::App(Category::Other),
+    DeskGroup::Folders,
+    DeskGroup::Files,
+];
+
+impl DeskGroup {
+    /// The key saved in the configuration.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::App(Category::Social) => "social",
+            Self::App(Category::Productivity) => "productivity",
+            Self::App(Category::Creativity) => "creativity",
+            Self::App(Category::Entertainment) => "entertainment",
+            Self::App(Category::Games) => "games",
+            Self::App(Category::Development) => "development",
+            Self::App(Category::Utilities) => "utilities",
+            Self::App(Category::Other) => "other",
+            Self::Folders => "folders",
+            Self::Files => "files",
+            Self::System => "system",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        DESK_GROUPS.into_iter().find(|g| g.key() == key)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::App(category) => category.label(),
+            Self::Folders => crate::strings::word("group_folders"),
+            Self::Files => crate::strings::word("group_files"),
+            Self::System => crate::strings::word("group_system"),
+        }
+    }
+
+    pub fn glyph(self) -> char {
+        match self {
+            Self::App(category) => category.glyph(),
+            Self::Folders => icons::FOLDER,
+            Self::Files => icons::CONTENT_PASTE,
+            Self::System => icons::SETTINGS,
+        }
+    }
+}
+
+/// Where a desktop item belongs: the user's choice, or a guess from what
+/// it is, its name and where it leads (Steam and Epic links are games).
+pub fn desk_group(
+    item: &norbanner_shell::desktop_items::DesktopItem,
+    chosen: &std::collections::BTreeMap<String, String>,
+) -> DeskGroup {
+    use norbanner_shell::desktop_items::Kind;
+    if let Some(group) = chosen
+        .get(&item.id.to_lowercase())
+        .and_then(|key| DeskGroup::from_key(key))
+    {
+        return group;
+    }
+    match item.kind {
+        Kind::System => DeskGroup::System,
+        Kind::Folder => DeskGroup::Folders,
+        Kind::File => DeskGroup::Files,
+        Kind::App => {
+            const GAMES: [&str; 10] = [
+                "steam://",
+                "steamapps",
+                "com.epicgames",
+                "epic games",
+                "riotclient",
+                "battle.net",
+                "ubisoft",
+                "xboxgames",
+                "gog galaxy",
+                "roblox",
+            ];
+            if GAMES.iter().any(|word| item.target.contains(word)) {
+                DeskGroup::App(Category::Games)
+            } else {
+                // Only the program's own name: a path through "OneDrive" or
+                // "Program Files" says nothing about what it is.
+                let program = item.target.rsplit(['\\', '/']).next().unwrap_or_default();
+                DeskGroup::App(classify(&item.name, program))
+            }
+        }
+    }
+}
+
 /// The category of the app named `name` with id `id`.
 #[must_use]
 pub fn classify(name: &str, id: &str) -> Category {

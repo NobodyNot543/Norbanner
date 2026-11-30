@@ -32,6 +32,26 @@ pub const KINDS: [&str; 7] = [
 /// Size of an icon's cell on the desktop, in logical pixels.
 pub const CELL: (f32, f32) = (84.0, 96.0);
 
+/// A box grouping a category's items on the desktop.
+pub struct Fence {
+    pub rect: Rect,
+    pub title: String,
+    pub glyph: char,
+    /// The category's key (see `DeskGroup::key`).
+    pub key: &'static str,
+    pub count: usize,
+}
+
+/// What the desktop draws under its widgets: the items, their category
+/// boxes, a selection rectangle, and items being dragged (their indices
+/// and how far they moved).
+pub struct DeskExtras<'a> {
+    pub icons: &'a [DeskIcon],
+    pub fences: &'a [Fence],
+    pub band: Option<Rect>,
+    pub dragged: Option<(Vec<usize>, (f32, f32))>,
+}
+
 /// One item of the Desktop folder as the desktop draws it.
 pub struct DeskIcon {
     pub id: String,
@@ -82,25 +102,50 @@ pub fn draw(
     bounds: Rect,
     widgets: &[Widget],
     view: DeskView,
-    desk_icons: &[DeskIcon],
-    dragged: Option<(usize, (f32, f32))>,
+    extras: DeskExtras,
 ) -> Vec<(usize, Rect)> {
     let mut placed = Vec::new();
     wallpaper(ui, bounds);
+    for fence in extras.fences {
+        draw_fence(ui, fence, bounds);
+    }
+    let desk_icons = extras.icons;
+    let (moving, shift) = extras.dragged.unwrap_or_default();
+    // Items staying put first, then the dragged ones above them.
     for (i, icon) in desk_icons.iter().enumerate() {
-        match dragged {
-            // A dragged icon follows the pointer.
-            Some((d, (x, y))) if d == i => {
-                let moved = Rect::new(
-                    x - icon.rect.w / 2.0,
-                    y - icon.rect.h / 3.0,
-                    icon.rect.w,
-                    icon.rect.h,
-                );
-                desk_icon(ui, icon, moved);
-            }
-            _ => desk_icon(ui, icon, icon.rect),
+        if !moving.contains(&i) {
+            desk_icon(ui, icon, icon.rect);
         }
+    }
+    for &i in &moving {
+        let icon = &desk_icons[i];
+        let moved = Rect::new(
+            icon.rect.x + shift.0,
+            icon.rect.y + shift.1,
+            icon.rect.w,
+            icon.rect.h,
+        );
+        ui.p.faded(0.85, |_| {});
+        desk_icon(ui, icon, moved);
+    }
+    if let Some(band) = extras.band {
+        ui.p.rect(band, 4.0, ui.pal.primary.with_alpha(0.18));
+        ui.p.rect(band.inset(-1.0), 5.0, ui.pal.primary.with_alpha(0.0));
+        let edge = ui.pal.primary.with_alpha(0.7);
+        ui.p.line((band.x, band.y), (band.right(), band.y), 1.0, edge);
+        ui.p.line(
+            (band.x, band.bottom()),
+            (band.right(), band.bottom()),
+            1.0,
+            edge,
+        );
+        ui.p.line((band.x, band.y), (band.x, band.bottom()), 1.0, edge);
+        ui.p.line(
+            (band.right(), band.y),
+            (band.right(), band.bottom()),
+            1.0,
+            edge,
+        );
     }
     if view.editing {
         ui.p.rect(bounds, 0.0, ui.pal.scrim.with_alpha(0.5));
@@ -148,6 +193,51 @@ fn wallpaper(ui: &mut Ui, bounds: Rect) {
         }
         None => ui.p.rect(bounds, 0.0, ui.pal.surface_dim),
     }
+}
+
+/// A category box: frosted glass with the category's icon, name and count.
+fn draw_fence(ui: &mut Ui, fence: &Fence, bounds: Rect) {
+    let p = *ui.pal;
+    let r = fence.rect;
+    let radius = 18.0;
+    match ui.state.backdrop.clone() {
+        Some((generation, image)) => {
+            let key = state::image_key(&format!("desk-glass:{generation}"));
+            ui.p.image_window(key, &image, bounds, r, radius);
+            ui.p.rect(r, radius, p.surface.with_alpha(0.42));
+        }
+        None => ui.p.rect(r, radius, p.surface_container.with_alpha(0.7)),
+    }
+    ui.p.rect_gradient(
+        r,
+        radius,
+        p.on_surface.with_alpha(0.06),
+        p.on_surface.with_alpha(0.0),
+    );
+    let head = Rect::new(r.x + 12.0, r.y + 4.0, r.w - 24.0, 28.0);
+    ui.p.icon(
+        fence.glyph,
+        head.x + 9.0,
+        head.y + head.h / 2.0,
+        17.0,
+        1.0,
+        p.primary,
+    );
+    let style = TextStyle::new(13.0).weight(650.0);
+    let count = fence.count.to_string();
+    let (cw, _) = ui.p.measure(&count, style);
+    ui.p.text(
+        &fence.title,
+        Rect::new(head.x + 24.0, head.y, head.w - 24.0 - cw - 8.0, head.h),
+        style,
+        p.on_surface,
+    );
+    ui.p.text(
+        &count,
+        Rect::new(head.right() - cw, head.y, cw, head.h),
+        style.weight(500.0),
+        p.on_surface_variant,
+    );
 }
 
 /// An item of the Desktop folder: its icon and name, highlighted when
