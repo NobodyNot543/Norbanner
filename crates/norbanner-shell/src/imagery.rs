@@ -14,7 +14,24 @@ use windows::Win32::{
 /// downscaled BGRA buffer is retained. No URI fetching or shell extensions.
 #[must_use]
 pub fn decode(bytes: &[u8], side: u32, max_pixels: u64) -> Option<IconImage> {
-    if bytes.is_empty() || bytes.len() > 32 * 1024 * 1024 || !(1..=512).contains(&side) {
+    if !(1..=512).contains(&side) {
+        return None;
+    }
+    decode_sized(bytes, side, max_pixels)
+}
+
+/// As `decode`, for a picture shown full screen (the desktop's wallpaper):
+/// up to 8192 pixels on its longer side.
+#[must_use]
+pub fn decode_large(bytes: &[u8], side: u32, max_pixels: u64) -> Option<IconImage> {
+    if !(1..=8192).contains(&side) {
+        return None;
+    }
+    decode_sized(bytes, side, max_pixels)
+}
+
+fn decode_sized(bytes: &[u8], side: u32, max_pixels: u64) -> Option<IconImage> {
+    if bytes.is_empty() || bytes.len() > 32 * 1024 * 1024 {
         return None;
     }
     // SAFETY: Input bytes and all WIC objects remain alive until CopyPixels

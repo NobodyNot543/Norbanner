@@ -60,6 +60,13 @@ pub fn thumbnail(path: &Path, side: u32) -> Option<IconImage> {
     crate::imagery::decode(&read_limited(path)?, side, 200_000_000)
 }
 
+/// The image scaled to fit `side`×`side` (up to 8192), for showing it full
+/// screen. Requires COM on the thread.
+#[must_use]
+pub fn full(path: &Path, side: u32) -> Option<IconImage> {
+    crate::imagery::decode_large(&read_limited(path)?, side, 200_000_000)
+}
+
 /// The image's pixels as 0xRRGGBB, scaled to fit 128×128, for picking the
 /// Material You source colour. Requires COM on the thread.
 #[must_use]

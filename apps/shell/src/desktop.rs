@@ -50,6 +50,8 @@ pub struct Drag {
     /// Pointer and widget rectangle when the drag began (logical pixels).
     pub from: (f32, f32),
     pub start: Rect,
+    /// The pointer has moved far enough for this to be a drag, not a click.
+    pub moved: bool,
 }
 
 pub struct DesktopLayer {

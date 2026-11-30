@@ -918,7 +918,8 @@ impl<'a> Painter<'a> {
                     bottom: r.h,
                 }),
                 self.opacity,
-                windows::Win32::Graphics::Direct2D::D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                // Perspective draws refuse the cubic filters (E_INVALIDARG).
+                windows::Win32::Graphics::Direct2D::D2D1_INTERPOLATION_MODE_LINEAR,
                 None,
                 Some(&turn),
             );

@@ -3,15 +3,23 @@
 
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
         System::LibraryLoader::{GetProcAddress, LoadLibraryW},
-        UI::WindowsAndMessaging::{
-            AppendMenuW, CreatePopupMenu, DestroyMenu, HMENU, MF_CHECKED, MF_POPUP, MF_SEPARATOR,
-            MF_STRING, PostMessageW, SetForegroundWindow, TPM_LEFTALIGN, TPM_NONOTIFY,
-            TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_NULL,
+        UI::{
+            Shell::{
+                BHID_SFUIObject, CMF_CANRENAME, CMF_NORMAL, CMIC_MASK_PTINVOKE,
+                CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu, IContextMenu2, IContextMenu3,
+                IShellItem, SHCreateItemFromParsingName, SHGetDesktopFolder,
+            },
+            WindowsAndMessaging::{
+                AppendMenuW, CreatePopupMenu, DestroyMenu, GetMenuItemCount, HMENU, MF_CHECKED,
+                MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW, SW_SHOWNORMAL,
+                SetForegroundWindow, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+                TrackPopupMenuEx, WM_NULL,
+            },
         },
     },
-    core::{HSTRING, PCSTR, PCWSTR, w},
+    core::{HSTRING, Interface, PCSTR, PCWSTR, PSTR, w},
 };
 
 /// One line of the menu; `None` draws a separator.
@@ -115,5 +123,165 @@ fn set_dark(dark: bool) {
             let flush: FlushMenuThemes = std::mem::transmute(flush);
             flush();
         }
+    }
+}
+
+/// What Windows' own menu is for.
+pub enum ShellTarget<'a> {
+    /// A file, folder or shell item, by parsing name.
+    Item(&'a str),
+    /// The Desktop folder's background (New, Paste, Display settings…).
+    Background,
+}
+
+/// What came of a menu with Windows' own commands.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ShellChoice {
+    /// Dismissed, or a Windows command that ran by itself.
+    Done,
+    /// One of our own entries.
+    Ours(u32),
+    /// "Rename": the caller handles it.
+    Rename,
+}
+
+thread_local! {
+    /// The Windows menu being shown: its submenus ("Open with", "Send to")
+    /// fill in as they open, from the owner window's messages.
+    static ACTIVE: std::cell::RefCell<Option<IContextMenu2>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Hands the menu messages a Windows context menu needs to it, while one
+/// is shown. Called first by the shell's window procedure.
+pub fn forward(msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+    const WM_DRAWITEM: u32 = 0x002B;
+    const WM_MEASUREITEM: u32 = 0x002C;
+    const WM_INITMENUPOPUP: u32 = 0x0117;
+    const WM_MENUCHAR: u32 = 0x0120;
+    if !matches!(
+        msg,
+        WM_DRAWITEM | WM_MEASUREITEM | WM_INITMENUPOPUP | WM_MENUCHAR
+    ) {
+        return None;
+    }
+    ACTIVE.with(|active| {
+        let active = active.borrow();
+        let menu = active.as_ref()?;
+        let mut result = LRESULT(0);
+        // SAFETY: Forwards a menu message to the menu that owns it.
+        unsafe {
+            if let Ok(menu3) = menu.cast::<IContextMenu3>() {
+                menu3
+                    .HandleMenuMsg2(msg, wparam, lparam, Some(&mut result))
+                    .ok()?;
+            } else {
+                menu.HandleMenuMsg(msg, wparam, lparam).ok()?;
+            }
+        }
+        Some(result)
+    })
+}
+
+/// Shows Windows' own menu for `target` (as Explorer does), with `ours` on
+/// top, and runs the Windows command chosen.
+pub fn show_shell(
+    owner: HWND,
+    x: i32,
+    y: i32,
+    target: &ShellTarget,
+    ours: &[Entry],
+    dark: bool,
+) -> ShellChoice {
+    const OURS: u32 = 0x8000;
+    set_dark(dark);
+    // SAFETY: Documented shell calls; the menu and the shell's menu object
+    // live until the end of this function.
+    unsafe {
+        let shell: Option<IContextMenu> = match target {
+            ShellTarget::Item(id) => {
+                SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(*id), None)
+                    .and_then(|item| item.BindToHandler(None, &BHID_SFUIObject))
+                    .ok()
+            }
+            ShellTarget::Background => SHGetDesktopFolder()
+                .and_then(|folder| folder.CreateViewObject(owner))
+                .ok(),
+        };
+        let shifted: Vec<Entry> = ours.iter().map(|entry| offset(entry, OURS)).collect();
+        let Some(menu) = build(&shifted) else {
+            return ShellChoice::Done;
+        };
+        if let Some(shell) = &shell {
+            if !shifted.is_empty() {
+                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            }
+            let count = GetMenuItemCount(Some(menu)).max(0) as u32;
+            let _ = shell.QueryContextMenu(menu, count, 1, OURS - 1, CMF_NORMAL | CMF_CANRENAME);
+            ACTIVE.with(|active| *active.borrow_mut() = shell.cast::<IContextMenu2>().ok());
+        }
+        let _ = SetForegroundWindow(owner);
+        let chosen = TrackPopupMenuEx(
+            menu,
+            (TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_LEFTALIGN).0,
+            x,
+            y,
+            owner,
+            None,
+        )
+        .0 as u32;
+        ACTIVE.with(|active| *active.borrow_mut() = None);
+        let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(menu);
+        if chosen == 0 {
+            return ShellChoice::Done;
+        }
+        if chosen >= OURS {
+            return ShellChoice::Ours(chosen - OURS);
+        }
+        let Some(shell) = shell else {
+            return ShellChoice::Done;
+        };
+        let command = (chosen - 1) as usize;
+        let mut verb = [0u16; 64];
+        let named = shell
+            .GetCommandString(
+                command,
+                GCS_VERBW,
+                None,
+                PSTR(verb.as_mut_ptr().cast()),
+                verb.len() as u32,
+            )
+            .is_ok();
+        let verb =
+            String::from_utf16_lossy(&verb[..verb.iter().position(|&c| c == 0).unwrap_or(0)]);
+        if named && verb.eq_ignore_ascii_case("rename") {
+            return ShellChoice::Rename;
+        }
+        let info = CMINVOKECOMMANDINFOEX {
+            cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,
+            // CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE
+            fMask: 0x4000 | CMIC_MASK_PTINVOKE,
+            hwnd: owner,
+            lpVerb: PCSTR(command as *const u8),
+            lpVerbW: PCWSTR(command as *const u16),
+            nShow: SW_SHOWNORMAL.0,
+            ptInvoke: POINT { x, y },
+            ..Default::default()
+        };
+        let _ = shell.InvokeCommand((&raw const info).cast());
+        ShellChoice::Done
+    }
+}
+
+/// `entry` with its ids moved up by `by`.
+fn offset(entry: &Entry, by: u32) -> Entry {
+    match entry {
+        Entry::Item(id, label) => Entry::Item(id + by, label.clone()),
+        Entry::Check(id, label, on) => Entry::Check(id + by, label.clone(), *on),
+        Entry::Separator => Entry::Separator,
+        Entry::Sub(label, children) => Entry::Sub(
+            label.clone(),
+            children.iter().map(|c| offset(c, by)).collect(),
+        ),
     }
 }

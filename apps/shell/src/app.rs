@@ -917,7 +917,7 @@ impl App {
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
                 if let Some(side) = full_side
                     && let Some(full) = norbanner_shell::wallpaper::current()
-                        .and_then(|path| norbanner_shell::wallpaper::thumbnail(&path, side))
+                        .and_then(|path| norbanner_shell::wallpaper::full(&path, side))
                 {
                     let _ = tx.send(Work::Wallpaper(full));
                     wake(control);
@@ -1356,11 +1356,19 @@ impl App {
             saved.theme = config.theme.clone();
             saved.dashboard.lyrics = config.dashboard.lyrics;
             saved.bar.pins.clone_from(&config.bar.pins);
+            // The desktop is the shell's to keep (widgets, icon places).
             saved.desktop.widgets.clone_from(&config.desktop.widgets);
+            saved.desktop.icons = config.desktop.icons;
+            saved
+                .desktop
+                .icon_cells
+                .clone_from(&config.desktop.icon_cells);
             saved
         }) {
             Ok(saved) => {
                 self.config.desktop.widgets = saved.desktop.widgets;
+                self.config.desktop.icons = saved.desktop.icons;
+                self.config.desktop.icon_cells = saved.desktop.icon_cells;
                 self.config.theme = saved.theme;
                 self.config.dashboard.lyrics = saved.dashboard.lyrics;
                 self.config.bar.pins = saved.bar.pins;
@@ -1371,6 +1379,8 @@ impl App {
                 self.config.dashboard.lyrics = config.dashboard.lyrics;
                 self.config.bar.pins = config.bar.pins;
                 self.config.desktop.widgets = config.desktop.widgets;
+                self.config.desktop.icons = config.desktop.icons;
+                self.config.desktop.icon_cells = config.desktop.icon_cells;
             }
         }
         self.config_stamp = std::fs::metadata(&self.config_path)

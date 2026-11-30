@@ -400,31 +400,55 @@ fn music(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     } else {
         None
     };
-    let button = (r.h * 0.26).clamp(26.0, 44.0);
-    let play = button * 1.25;
     let title_h = if widget.shows("title") {
         t.font.large * 1.45
     } else {
         0.0
     };
-    let artist_h = if widget.shows("artist") {
+    let mut artist_h = if widget.shows("artist") {
         t.font.normal * 1.4
     } else {
         0.0
     };
-    let lyric_h = if lyric.is_some() {
+    let mut lyric_h = if lyric.is_some() {
         t.font.normal * 1.5
     } else {
         0.0
     };
     let bar_h = if widget.shows("progress") { 5.0 } else { 0.0 };
-    let time_h = if widget.shows("time") {
+    let mut time_h = if widget.shows("time") {
         t.font.smaller * 1.5
     } else {
         0.0
     };
-    let controls_h = if widget.shows("controls") { play } else { 0.0 };
-    let total = title_h + artist_h + lyric_h + bar_h + time_h + controls_h + t.spacing.small * 3.0;
+    let gaps = t.spacing.small * 3.0;
+    // Everything must fit the card: drop the times, then the lyric line,
+    // then the artist, and shrink the buttons to what is left.
+    let text_h = |time_h: f32, lyric_h: f32, artist_h: f32| {
+        title_h + artist_h + lyric_h + bar_h + time_h + gaps
+    };
+    let wanted_play = (r.h * 0.33).clamp(30.0, 56.0);
+    let controls_on = widget.shows("controls");
+    let needs = |text: f32| text + if controls_on { 30.0 } else { 0.0 };
+    if needs(text_h(time_h, lyric_h, artist_h)) > r.h {
+        time_h = 0.0;
+    }
+    if needs(text_h(time_h, lyric_h, artist_h)) > r.h {
+        lyric_h = 0.0;
+    }
+    if needs(text_h(time_h, lyric_h, artist_h)) > r.h {
+        artist_h = 0.0;
+    }
+    let lyric = if lyric_h > 0.0 { lyric } else { None };
+    let room = r.h - text_h(time_h, lyric_h, artist_h);
+    let play = if controls_on {
+        wanted_play.min(room).max(0.0)
+    } else {
+        0.0
+    };
+    let controls_h = if play >= 24.0 { play } else { 0.0 };
+    let button = play * 0.8;
+    let total = text_h(time_h, lyric_h, artist_h) + controls_h;
     let mut y = if style == "cover" {
         (r.bottom() - total).max(r.y)
     } else {
@@ -940,6 +964,59 @@ pub fn next_of(list: &[&str], current: &str) -> String {
     list[(at + 1) % list.len()].to_string()
 }
 
+/// Whether `r` comes closer than a small gap to any of `others`: widgets
+/// never sit on top of each other.
+pub fn overlaps(r: Rect, others: &[Rect]) -> bool {
+    let gap = GRID / 2.0;
+    others.iter().any(|o| {
+        r.x < o.right() + gap
+            && r.right() + gap > o.x
+            && r.y < o.bottom() + gap
+            && r.bottom() + gap > o.y
+    })
+}
+
+/// The place nearest `want` (same size, inside `bounds`) that touches none
+/// of `others`, searched outwards on the grid.
+pub fn free_spot(want: Rect, bounds: Rect, others: &[Rect]) -> Option<Rect> {
+    let fit = |x: f32, y: f32| {
+        Rect::new(
+            x.clamp(bounds.x, (bounds.right() - want.w).max(bounds.x)),
+            y.clamp(bounds.y, (bounds.bottom() - want.h).max(bounds.y)),
+            want.w,
+            want.h,
+        )
+    };
+    let first = fit(want.x, want.y);
+    if !overlaps(first, others) {
+        return Some(first);
+    }
+    let step = GRID * 2.0;
+    let rings = (bounds.w.max(bounds.h) / step).ceil() as i32;
+    for k in 1..=rings {
+        let mut best: Option<(f32, Rect)> = None;
+        for dx in -k..=k {
+            for dy in -k..=k {
+                if dx.abs() != k && dy.abs() != k {
+                    continue;
+                }
+                let r = fit(want.x + dx as f32 * step, want.y + dy as f32 * step);
+                if overlaps(r, others) {
+                    continue;
+                }
+                let d = (r.x - want.x).powi(2) + (r.y - want.y).powi(2);
+                if best.is_none_or(|(bd, _)| d < bd) {
+                    best = Some((d, r));
+                }
+            }
+        }
+        if let Some((_, r)) = best {
+            return Some(r);
+        }
+    }
+    None
+}
+
 /// Cells of a `cols`×`rows` icon grid that widgets cover: icons never sit
 /// behind a widget. Cells are numbered column by column.
 pub fn blocked_cells(origin: (f32, f32), cols: u32, rows: u32, widgets: &[Rect]) -> Vec<bool> {
@@ -1035,6 +1112,21 @@ mod tests {
         assert_eq!(cells[1], Some((2, 2)));
         assert!(matches!(cells[0], Some((c, 1)) if c != 1));
         assert_eq!(cells[2], Some((0, 0)));
+    }
+
+    #[test]
+    fn widgets_find_room_beside_each_other() {
+        let bounds = Rect::new(0.0, 0.0, 1000.0, 600.0);
+        let other = Rect::new(100.0, 100.0, 300.0, 150.0);
+        let want = Rect::new(150.0, 120.0, 200.0, 100.0);
+        assert!(overlaps(want, &[other]));
+        let spot = free_spot(want, bounds, &[other]);
+        assert!(spot.is_some_and(|spot| !overlaps(spot, &[other])
+            && spot.right() <= bounds.right()
+            && spot.bottom() <= bounds.bottom()));
+        // Already free: it stays.
+        let free = Rect::new(600.0, 300.0, 100.0, 100.0);
+        assert_eq!(free_spot(free, bounds, &[other]), Some(free));
     }
 
     #[test]

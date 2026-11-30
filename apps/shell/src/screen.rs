@@ -75,6 +75,11 @@ fn hi(lparam: LPARAM) -> i32 {
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let id = hwnd.0 as isize;
+    // Windows' own context menus (Open with, Send to) fill their submenus
+    // from messages to their owner.
+    if let Some(result) = crate::menu::forward(msg, wparam, lparam) {
+        return result;
+    }
     match msg {
         WM_MOUSEMOVE => {
             let mut track = TRACKMOUSEEVENT {

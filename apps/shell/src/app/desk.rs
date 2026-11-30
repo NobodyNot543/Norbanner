@@ -478,9 +478,17 @@ impl App {
             }
             return;
         }
-        let Some(drag) = self.desks[i].drag else {
+        let Some(mut drag) = self.desks[i].drag else {
             return;
         };
+        if !drag.moved {
+            let (dx, dy) = (lx - drag.from.0, ly - drag.from.1);
+            if dx * dx + dy * dy < 25.0 {
+                return;
+            }
+            drag.moved = true;
+            self.desks[i].drag = Some(drag);
+        }
         let bounds = self.desks[i].bounds();
         let Some(widget) = self.config.desktop.widgets.get_mut(drag.widget) else {
             return;
@@ -515,7 +523,24 @@ impl App {
             return;
         }
         if !self.desk_editing {
-            let on_widget = self.desks[i].placed.iter().any(|(_, r)| r.contains(lx, ly));
+            // A widget moves by dragging it, without editing the desktop.
+            if let Some((widget, r)) = self.desks[i]
+                .placed
+                .iter()
+                .rev()
+                .find(|(_, r)| r.contains(lx, ly))
+                .copied()
+            {
+                self.desks[i].drag = Some(Drag {
+                    widget,
+                    grab: Grab::Move,
+                    from: (lx, ly),
+                    start: r,
+                    moved: false,
+                });
+                return;
+            }
+            let on_widget = false;
             let icon = if on_widget {
                 None
             } else {
@@ -556,6 +581,7 @@ impl App {
                 grab,
                 from: (lx, ly),
                 start: r,
+                moved: false,
             });
         }
     }
@@ -564,8 +590,13 @@ impl App {
         let (lx, ly) = self.desks[i].to_logical(x, y);
         let pressed = self.desks[i].pressed.take();
         self.desks[i].dirty = true;
-        if self.desks[i].drag.take().is_some() {
-            self.save_desktop();
+        if let Some(drag) = self.desks[i].drag.take() {
+            if drag.moved {
+                self.settle_widget(i, drag);
+                self.save_desktop();
+            } else if self.desk_note.is_some() {
+                self.finish_note();
+            }
             return;
         }
         if let Some(drag) = self.desk_icon_drag.take() {
@@ -750,57 +781,27 @@ impl App {
         }
     }
 
-    /// A desktop item's menu: open it, show it in its folder, delete it,
-    /// its properties.
+    /// A desktop item's menu: Windows' own (Open with, Send to, Copy,
+    /// Delete, Properties…), as Explorer shows it.
     fn icon_menu(&mut self, i: usize, id: &str, at: (i32, i32)) {
-        let path = self
-            .desk_items
-            .iter()
-            .find(|item| item.id == id)
-            .and_then(|item| item.path.clone());
-        let mut entries = vec![Entry::Item(1, word("open").into())];
-        if path.is_some() {
-            entries.push(Entry::Item(2, word("reveal").into()));
-            entries.push(Entry::Separator);
-            entries.push(Entry::Item(3, word("delete").into()));
+        let choice = crate::menu::show_shell(
+            self.desks[i].hwnd,
+            at.0,
+            at.1,
+            &crate::menu::ShellTarget::Item(id),
+            &[],
+            self.is_dark(),
+        );
+        if choice == crate::menu::ShellChoice::Rename {
+            // The name is changed in the item's Properties window.
+            desktop_items::properties(id);
         }
-        entries.push(Entry::Separator);
-        entries.push(Entry::Item(4, word("properties").into()));
-        let chosen = self.show_menu(i, at, &entries);
-        let id = id.to_string();
-        match chosen {
-            Some(1) => open_item(id),
-            Some(2) => {
-                if let Some(path) = path {
-                    desktop_items::reveal(&path);
-                }
-            }
-            Some(3) => {
-                if let Some(path) = path {
-                    // Explorer's own confirmation and progress, off the UI
-                    // thread; the folder's change brings the list up to date.
-                    let _ = thread::Builder::new()
-                        .name("recycle".into())
-                        .spawn(move || {
-                            // SAFETY: COM for this worker thread only.
-                            let _ = unsafe {
-                                windows::Win32::System::Com::CoInitializeEx(
-                                    None,
-                                    windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
-                                )
-                            };
-                            desktop_items::recycle(0, &path);
-                        });
-                }
-            }
-            Some(4) => desktop_items::properties(&id),
-            _ => {}
-        }
+        // A copy, delete or rename shows in the folder within a moment.
+        self.request_desk_items();
     }
 
-    /// The desktop's own menu: add a widget, edit the desktop, a new
-    /// folder, refresh, the Desktop folder, icons on or off, wallpaper and
-    /// settings.
+    /// The desktop's own menu: widgets, icons, the wallpaper and settings
+    /// first, then Windows' (New, Paste, Display settings, Personalize…).
     fn desktop_menu(&mut self, i: usize, at: (i32, i32)) {
         let s = strings::text();
         let names = [
@@ -829,56 +830,93 @@ impl App {
                 })
                 .into(),
             ),
-            Entry::Separator,
-            Entry::Item(2, word("new_folder").into()),
-            Entry::Item(3, word("refresh").into()),
-            Entry::Item(4, word("open_desktop_folder").into()),
             Entry::Check(5, word("show_icons").into(), self.config.desktop.icons),
             Entry::Separator,
+            Entry::Item(3, word("refresh").into()),
+            Entry::Item(4, word("open_desktop_folder").into()),
             Entry::Item(6, word("wallpapers").into()),
-            Entry::Item(7, word("display_settings").into()),
             Entry::Item(8, word("norbanner_settings").into()),
         ];
         let number = self.desk_number(i);
-        match self.show_menu(i, at, &entries) {
-            Some(n) if (600..606).contains(&n) => {
+        let choice = crate::menu::show_shell(
+            self.desks[i].hwnd,
+            at.0,
+            at.1,
+            &crate::menu::ShellTarget::Background,
+            &entries,
+            self.is_dark(),
+        );
+        let crate::menu::ShellChoice::Ours(chosen) = choice else {
+            // A new file or a paste shows in the folder within a moment.
+            self.request_desk_items();
+            return;
+        };
+        match chosen {
+            n if (600..606).contains(&n) => {
                 let kind = widgets::KINDS[(n - 600) as usize].to_string();
                 self.perform(Action::Desk(Desk::Add(kind, number)));
             }
-            Some(1) => self.perform(Action::Desk(Desk::Edit(!self.desk_editing))),
-            Some(2) => {
-                let name = word("new_folder").to_string();
-                if let Some(path) = desktop_items::new_folder(&name) {
-                    self.desk_selected = Some(path.to_string_lossy().to_string());
-                }
-                self.request_desk_items();
-            }
-            Some(3) => {
+            1 => self.perform(Action::Desk(Desk::Edit(!self.desk_editing))),
+            3 => {
                 self.request_desk_items();
                 self.wallpaper_changed(true);
             }
-            Some(4) => {
+            4 => {
                 if let Some(folder) = desktop_items::folders().into_iter().next() {
                     open_item(folder.to_string_lossy().to_string());
                 }
             }
-            Some(5) => {
+            5 => {
                 let on = !self.config.desktop.icons;
                 self.config.desktop.icons = on;
                 self.save_config(|c| c.desktop.icons = on);
                 self.request_desk_items();
                 self.mark_desks_dirty();
             }
-            Some(6) => {
+            6 => {
                 self.perform(Action::ToggleLauncher);
                 self.launcher.query = format!("{}wallpaper ", self.config.launcher.action_prefix);
                 self.launcher.refresh(&self.state.apps, &self.config);
                 self.mark_all_dirty();
             }
-            Some(7) => open_item("ms-settings:display".into()),
-            Some(8) => self.perform(Action::OpenSettings),
+            8 => self.perform(Action::OpenSettings),
             _ => {}
         }
+    }
+
+    /// After a move or resize: a widget that ended up on another moves to
+    /// the nearest free place (or, resized, goes back to its size).
+    fn settle_widget(&mut self, i: usize, drag: Drag) {
+        let bounds = self.desks[i].bounds();
+        let number = self.desk_number(i);
+        let others: Vec<Rect> = self
+            .config
+            .desktop
+            .widgets
+            .iter()
+            .enumerate()
+            .filter(|(n, w)| *n != drag.widget && w.screen == number)
+            .map(|(_, w)| widgets::rect_of(w, bounds))
+            .collect();
+        let Some(widget) = self.config.desktop.widgets.get_mut(drag.widget) else {
+            return;
+        };
+        let r = widgets::rect_of(widget, bounds);
+        if !widgets::overlaps(r, &others) {
+            return;
+        }
+        match drag.grab {
+            Grab::Move => {
+                let spot = widgets::free_spot(r, bounds, &others).unwrap_or(drag.start);
+                widget.x = spot.x / bounds.w;
+                widget.y = spot.y / bounds.h;
+            }
+            Grab::Resize => {
+                widget.width = drag.start.w;
+                widget.height = drag.start.h;
+            }
+        }
+        self.desks[i].dirty = true;
     }
 
     /// A click on a desktop item: a second one soon after opens it.
@@ -980,7 +1018,7 @@ impl App {
                     .filter(|w| w.screen == screen)
                     .count() as f32;
                 let offset = (n % 6.0) * 0.03;
-                self.config.desktop.widgets.push(Widget {
+                let mut widget = Widget {
                     kind,
                     style: style.to_string(),
                     screen,
@@ -989,7 +1027,26 @@ impl App {
                     width: (min_w * 1.3).round(),
                     height: (min_h * 1.3).round(),
                     ..Widget::default()
-                });
+                };
+                // Never on top of another widget.
+                if let Some(i) = (0..self.desks.len()).find(|&i| self.desk_number(i) == screen) {
+                    let bounds = self.desks[i].bounds();
+                    let others: Vec<Rect> = self
+                        .config
+                        .desktop
+                        .widgets
+                        .iter()
+                        .filter(|w| w.screen == screen)
+                        .map(|w| widgets::rect_of(w, bounds))
+                        .collect();
+                    if let Some(spot) =
+                        widgets::free_spot(widgets::rect_of(&widget, bounds), bounds, &others)
+                    {
+                        widget.x = spot.x / bounds.w;
+                        widget.y = spot.y / bounds.h;
+                    }
+                }
+                self.config.desktop.widgets.push(widget);
                 self.save_desktop();
             }
             Desk::Remove(index) => {
