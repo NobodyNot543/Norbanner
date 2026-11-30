@@ -6,6 +6,53 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.41]
+
+### English
+
+- Norbanner now has its own desktop, in place of Windows': it shows the
+  wallpaper, the Desktop folder's files and shortcuts (placed at first
+  where Windows had them) and widgets. It draws nothing while windows
+  cover the screen. It can be turned off in Settings > Panels > Desktop.
+- Widgets: clocks (digital, analog, stacked), music in five styles
+  (Glass, Wave, Vinyl, Poster, Pill) with shuffle and repeat, synced
+  lyrics, calendar, notes, system load and Claude Code's tokens (read
+  from its local logs). Drag them anywhere; they never overlap, icons
+  stay out from under them, and each one picks its style, the parts it
+  shows, its colour, background and a 3D tilt from its menu. Edit mode
+  adds them from a toolbar.
+- Desktop icons: select several with a rectangle or Ctrl+click and move
+  them together; sort them by name or type; or group them in boxes by
+  category (guessed from what each item is, Steam and Epic games
+  included), which can be moved, folded and given more columns.
+- Right-click menus are drawn by Norbanner (rounded, in the theme's
+  colours, with icons and submenus) and include Windows' own commands
+  for files and the desktop: Open with, Send to, New, Paste...
+- Some icons no longer show a white frame.
+
+### Español
+
+- Norbanner tiene ahora su propio escritorio en lugar del de Windows:
+  muestra el fondo, los archivos y accesos directos de la carpeta
+  Escritorio (al principio donde Windows los tenía) y widgets. No dibuja
+  nada mientras las ventanas tapan la pantalla. Se puede desactivar en
+  Ajustes > Paneles > Escritorio.
+- Widgets: relojes (digital, analógico, apilado), música en cinco estilos
+  (Cristal, Onda, Vinilo, Póster, Cápsula) con aleatorio y repetir, letra
+  sincronizada, calendario, notas, uso del sistema y los tokens de Claude
+  Code (leídos de sus registros locales). Se arrastran a cualquier lugar,
+  nunca se encima uno sobre otro, los iconos no quedan debajo, y cada uno
+  elige desde su menú estilo, partes que muestra, color, fondo e
+  inclinación 3D. El modo edición los añade desde una barra.
+- Iconos del escritorio: selección múltiple con un rectángulo o
+  Ctrl+clic y moverlos juntos; ordenar por nombre o tipo; o agruparlos en
+  cajas por categoría (deducida de qué es cada uno, juegos de Steam y Epic
+  incluidos), que se pueden mover, contraer y ensanchar.
+- Los menús de clic derecho los dibuja Norbanner (redondeados, con los
+  colores del tema, iconos y submenús) e incluyen las opciones de Windows
+  para archivos y el escritorio: Abrir con, Enviar a, Nuevo, Pegar...
+- Algunos iconos ya no muestran un marco blanco.
+
 ## [0.1.40]
 
 ### English
