@@ -5,12 +5,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   checkUpdate, defaultConfig, forgetWallpaperPreview, getAutostart, installUpdate, loadConfig, loadWallpaperPreview, logoPreview, merge,
   editDesktop, openReleaseNotes, openRepository, pickLogo, saveConfig, schemePreview, setAutostart,
-  LYRICS_ANIMATIONS, VARIANTS, type Config, type LyricsAnimation, type Palette, type Patch, type UpdateInfo,
+  HOVER_EFFECTS, LYRICS_ANIMATIONS, VARIANTS, type Config, type HoverEffect, type LyricsAnimation, type Palette, type Patch, type UpdateInfo,
 } from "./config";
 import { Card, ColourInput, ListEditor, Row, Segmented, Select, Slider, Stepper, SubRow, Toggle } from "./controls";
 import { LANGUAGE_OPTIONS, resolveLanguage, textsFor, type Texts } from "./i18n";
 import { UpdateBanner } from "./UpdateBanner";
 import { WallpaperGallery } from "./WallpaperGallery";
+import { DesktopThemes } from "./DesktopThemes";
 import norbannerLogo from "./assets/norbanner-logo.png";
 
 export type Section = "style" | "bar" | "panels" | "look" | "general" | "about";
@@ -52,6 +53,10 @@ function isLightPalette(palette: Palette | null): boolean {
   if (!hex || hex.length !== 6) return false;
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5;
+}
+
+function hoverLabel(t: Texts, value: HoverEffect): string {
+  return { lift: t.hoverLift, glow: t.hoverGlow, tile: t.hoverTile, none: t.hoverNone }[value];
 }
 
 function lyricsAnimationLabel(t: Texts, value: LyricsAnimation): string {
@@ -323,7 +328,19 @@ export function App() {
         <SubRow open={config.desktop?.enabled ?? true} label={t.editDesktop}>
           <button type="button" className="tonal-button" onClick={() => void editDesktop()}>{t.editDesktop}</button>
         </SubRow>
+        <SubRow open={config.desktop?.enabled ?? true} label={t.hoverEffect}>
+          <Select label={t.hoverEffect} value={config.desktop?.hoverEffect ?? "lift"}
+            options={HOVER_EFFECTS.map((value) => ({ value, label: hoverLabel(t, value) }))}
+            onChange={(hoverEffect) => change({ desktop: { hoverEffect } })} />
+        </SubRow>
       </Card>
+      {(config.desktop?.enabled ?? true) && (
+        <Card title={t.desktopThemes}>
+          <Row label={t.desktopThemes} hint={t.desktopThemesHint} stacked>
+            <DesktopThemes t={t} config={config} change={change} />
+          </Row>
+        </Card>
+      )}
       <Card title={t.dashboard}>
         <Row label={t.enabled} hint={t.dashboardHint}>
           <Toggle label={t.dashboard} checked={config.dashboard.enabled}

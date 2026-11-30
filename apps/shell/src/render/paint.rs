@@ -54,6 +54,9 @@ pub struct TextStyle {
     pub size: f32,
     pub weight: f32,
     pub mono: bool,
+    /// A font from `norbanner_config::WIDGET_FONTS` (its index + 1); 0 is
+    /// the theme's.
+    pub face: u8,
     pub align: Align,
     pub wrap: bool,
 }
@@ -65,6 +68,7 @@ impl TextStyle {
             size,
             weight: 400.0,
             mono: false,
+            face: 0,
             align: Align::Start,
             wrap: false,
         }
@@ -90,6 +94,17 @@ impl TextStyle {
         self
     }
 
+    /// In the font named `name` (one of `WIDGET_FONTS`); the theme's
+    /// otherwise.
+    #[must_use]
+    pub fn face(mut self, name: &str) -> Self {
+        self.face = norbanner_config::WIDGET_FONTS
+            .iter()
+            .position(|f| *f == name)
+            .map_or(0, |i| i as u8 + 1);
+        self
+    }
+
     #[must_use]
     pub const fn mono(mut self) -> Self {
         self.mono = true;
@@ -102,6 +117,8 @@ enum Family {
     Sans,
     Mono,
     Icon,
+    /// A font of `WIDGET_FONTS`, by index + 1.
+    Face(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -372,6 +389,9 @@ impl<'a> Painter<'a> {
                 Family::Sans => cache.sans.clone(),
                 Family::Mono => cache.mono.clone(),
                 Family::Icon => fonts::ICON_FAMILY.to_string(),
+                Family::Face(n) => norbanner_config::WIDGET_FONTS
+                    .get(usize::from(n.saturating_sub(1)))
+                    .map_or_else(|| cache.sans.clone(), |f| (*f).to_string()),
             };
             let mut axes = vec![DWRITE_FONT_AXIS_VALUE {
                 axisTag: fonts::WEIGHT,
@@ -402,7 +422,9 @@ impl<'a> Painter<'a> {
         max_w: f32,
         max_h: f32,
     ) -> Option<IDWriteTextLayout> {
-        let family = if style.mono {
+        let family = if style.face > 0 {
+            Family::Face(style.face)
+        } else if style.mono {
             Family::Mono
         } else {
             Family::Sans

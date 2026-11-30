@@ -215,6 +215,81 @@ impl App {
         }
     }
 
+    /// Keeps the wash of colour of the playing song's cover up to date.
+    pub(super) fn update_ambient(&mut self) {
+        let art = self.state.media.as_ref().and_then(|t| t.artwork.clone());
+        let id = art.as_ref().map_or(0, |a| Arc::as_ptr(a) as usize);
+        if self.state.ambient.as_ref().map(|(k, _)| *k) == Some(id)
+            || (id == 0 && self.state.ambient.is_none())
+        {
+            return;
+        }
+        self.state.ambient = art.map(|art| (id, Arc::new(crate::backdrop::ambient(&art))));
+        self.mark_desks_dirty();
+    }
+
+    /// Whether something on a shown layer moves on its own now: a music
+    /// widget while a song plays, or a hover or drop effect fading.
+    fn desk_moving(&self, now: Instant) -> bool {
+        let playing = self.state.media.as_ref().is_some_and(|t| t.playing);
+        let shown = self.desks.iter().any(|d| !d.covered || d.raised());
+        if !shown {
+            return false;
+        }
+        let music = playing
+            && self.config.desktop.widgets.iter().any(|w| {
+                (w.kind == "music"
+                    && matches!(w.style.as_str(), "crystal" | "wave" | "vinyl" | "pill"))
+                    || w.kind == "lyrics"
+            });
+        let fading = self
+            .desk_hover
+            .as_ref()
+            .is_some_and(|(_, since)| now.duration_since(*since) < widgets::HOVER_TIME)
+            || self
+                .desk_hover_left
+                .as_ref()
+                .is_some_and(|(_, since)| now.duration_since(*since) < widgets::HOVER_TIME);
+        let dragging = self.desk_icon_drag.as_ref().is_some_and(|d| d.moved)
+            || self.desk_fence_drag.as_ref().is_some_and(|d| d.moved);
+        music || fading || dragging
+    }
+
+    /// Starts or stops the desktop's animation timer (about 30 frames a
+    /// second, only while something moves).
+    pub(super) fn keep_desk_animating(&mut self, now: Instant) {
+        let want = self.desk_moving(now);
+        if want == self.desk_anim {
+            return;
+        }
+        self.desk_anim = want;
+        // SAFETY: Starts or stops a timer on our own window.
+        unsafe {
+            if want {
+                windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                    Some(self.control),
+                    super::TIMER_DESK_ANIM,
+                    33,
+                    None,
+                );
+            } else {
+                let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
+                    Some(self.control),
+                    super::TIMER_DESK_ANIM,
+                );
+            }
+        }
+    }
+
+    /// A frame of the desktop's animation: redraw the layers that show.
+    pub(super) fn desk_anim_tick(&mut self) {
+        for desk in &mut self.desks {
+            if !desk.covered || desk.raised() {
+                desk.dirty = true;
+            }
+        }
+    }
+
     /// Whether a widget on the desktop shows what is playing.
     pub(super) fn desk_shows_media(&self) -> bool {
         !self.desks.is_empty()
@@ -364,6 +439,19 @@ impl App {
             })
             .collect();
         let bands: Vec<Option<Rect>> = (0..self.desks.len()).map(|i| self.band_on(i)).collect();
+        let places: Vec<_> = (0..self.desks.len()).map(|i| self.drop_places(i)).collect();
+        let fade = |since: &Instant| {
+            (now.duration_since(*since).as_secs_f32() / widgets::HOVER_TIME.as_secs_f32())
+                .clamp(0.0, 1.0)
+        };
+        let hover = self
+            .desk_hover
+            .as_ref()
+            .map(|(id, since)| (id.clone(), fade(since)));
+        let hover_left = self
+            .desk_hover_left
+            .as_ref()
+            .map(|(id, since)| (id.clone(), 1.0 - fade(since)));
         let dragged_icon = self.desk_icon_drag.clone().filter(|d| d.moved);
         for (i, desk) in self.desks.iter_mut().enumerate() {
             if !desk.dirty || (desk.covered && !desk.raised()) {
@@ -419,6 +507,12 @@ impl App {
                         fences,
                         band,
                         dragged,
+                        hover: hover.clone(),
+                        hover_left: hover_left.clone(),
+                        slots: &places[i].0,
+                        targets: &places[i].1,
+                        drop_fence: places[i].2.as_deref(),
+                        drop_fade: places[i].3,
                     },
                 );
             });
@@ -474,6 +568,28 @@ impl App {
             desk.pointer = logical;
             desk.update_transparency(logical, point);
         }
+        // Which item the pointer rests on, for the hover effect.
+        let dragging = self.desk_icon_drag.is_some() || self.desk_band.is_some();
+        let under = (!dragging)
+            .then(|| {
+                self.desks.iter().find_map(|desk| {
+                    let (x, y) = desk.pointer?;
+                    if desk.placed.iter().any(|(_, r)| r.contains(x, y)) {
+                        return None;
+                    }
+                    desk.icons
+                        .iter()
+                        .find(|(_, r)| r.contains(x, y))
+                        .map(|(id, _)| id.clone())
+                })
+            })
+            .flatten();
+        if under.as_deref() != self.desk_hover.as_ref().map(|(id, _)| id.as_str()) {
+            let now = Instant::now();
+            self.desk_hover_left = self.desk_hover.take().map(|(id, _)| (id, now));
+            self.desk_hover = under.map(|id| (id, now));
+            self.mark_desks_dirty();
+        }
     }
 
     fn desk_action_at(&self, i: usize, x: f32, y: f32) -> Option<Action> {
@@ -499,6 +615,9 @@ impl App {
         {
             let (dx, dy) = (lx - drag.from.0, ly - drag.from.1);
             if drag.moved || dx * dx + dy * dy > 36.0 {
+                if !drag.moved {
+                    drag.since = Some(Instant::now());
+                }
                 drag.moved = true;
                 self.desks[i].dirty = true;
             }
@@ -743,6 +862,26 @@ impl App {
                 .map(|(n, b)| Entry::Check(400 + n as u32, word(b).into(), widget.background == *b))
                 .collect(),
         ));
+        if matches!(widget.kind.as_str(), "clock" | "lyrics") {
+            let mut fonts = vec![Entry::Check(
+                600,
+                word("font_theme").into(),
+                widget.font.is_empty(),
+            )];
+            fonts.extend(
+                norbanner_config::WIDGET_FONTS
+                    .iter()
+                    .enumerate()
+                    .map(|(n, f)| {
+                        Entry::Check(601 + n as u32, (*f).to_string(), widget.font == *f)
+                    }),
+            );
+            entries.push(Entry::SubIcon(
+                word("menu_font").into(),
+                crate::icons::SORT_BY_ALPHA,
+                fonts,
+            ));
+        }
         entries.push(Entry::SubIcon(
             word("menu_tilt").into(),
             crate::icons::DEPLOYED_CODE,
@@ -807,6 +946,15 @@ impl App {
                         if let Some((deg, _)) = TILTS.get(k) {
                             w.tilt = *deg;
                         }
+                    }
+                    6 => {
+                        w.font = match k {
+                            0 => String::new(),
+                            k => norbanner_config::WIDGET_FONTS
+                                .get(k - 1)
+                                .map(|f| (*f).to_string())
+                                .unwrap_or_default(),
+                        };
                     }
                     _ => return,
                 }

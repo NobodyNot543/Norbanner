@@ -444,6 +444,16 @@ pub fn word(key: &str) -> &str {
 
 /// English, Spanish, French, Portuguese.
 const WORDS: &[(&str, [&str; 4])] = &[
+    ("menu_font", ["Font", "Fuente", "Police", "Fonte"]),
+    (
+        "font_theme",
+        [
+            "Theme's (Rubik)",
+            "La del tema (Rubik)",
+            "Celle du thème (Rubik)",
+            "A do tema (Rubik)",
+        ],
+    ),
     ("columns", ["Columns", "Columnas", "Colonnes", "Colunas"]),
     (
         "columns_auto",

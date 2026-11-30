@@ -107,6 +107,9 @@ const TIMER_WALLPAPER: usize = 5;
 const TIMER_LYRICS: usize = 6;
 /// Moves the lyrics island's wave while a song plays.
 const TIMER_WAVE: usize = 7;
+/// Moves what animates on the desktop (a turning record, waves, hover
+/// effects, drop places), only while something does.
+pub(crate) const TIMER_DESK_ANIM: usize = 8;
 /// Lines show this much early, so their slide is under way as they are
 /// sung (the word sweep itself follows the exact position).
 const LYRICS_LEAD: Duration = Duration::from_millis(80);
@@ -578,6 +581,12 @@ pub struct App {
     desk_click: Option<(Instant, String)>,
     desk_icon_drag: Option<desk_icons::IconDrag>,
     desk_fence_drag: Option<desk_icons::FenceDrag>,
+    /// The item under the pointer and since when, and the one it left
+    /// (for the hover effect to fade in and out).
+    desk_hover: Option<(String, Instant)>,
+    desk_hover_left: Option<(String, Instant)>,
+    /// The desktop's animation timer runs.
+    desk_anim: bool,
     /// Follows Claude Code's logs between refreshes, on a worker.
     claude: Arc<std::sync::Mutex<norbanner_shell::claude_usage::Tracker>>,
     claude_busy: Arc<std::sync::atomic::AtomicBool>,
@@ -703,6 +712,9 @@ impl App {
             desk_click: None,
             desk_icon_drag: None,
             desk_fence_drag: None,
+            desk_hover: None,
+            desk_hover_left: None,
+            desk_anim: false,
             claude: Arc::default(),
             claude_busy: Arc::default(),
             tokens,
@@ -1075,6 +1087,7 @@ impl App {
         self.state.bluetooth = self.bluetooth.as_ref().map(bluetooth::Monitor::is_on);
         self.state.volume = self.audio.as_mut().and_then(AudioWatch::volume);
         self.state.media = self.media.as_ref().and_then(media::Watch::snapshot);
+        self.update_ambient();
         self.state.kb_layout = system::input_language();
         self.refresh_lock_keys();
         self.refresh_desktops();
@@ -2443,6 +2456,7 @@ impl App {
                 self.wallpaper_changed(false);
             }
             Event::Timer(TIMER_LYRICS) => self.sync_lyrics(),
+            Event::Timer(TIMER_DESK_ANIM) => self.desk_anim_tick(),
             Event::Timer(TIMER_WAVE) => {
                 for screen in &mut self.screens {
                     screen.dirty |= screen.lyrics.wanted;
@@ -2571,6 +2585,7 @@ impl App {
             }
             WM_MEDIA => {
                 self.state.media = self.media.as_ref().and_then(media::Watch::snapshot);
+                self.update_ambient();
                 self.sync_lyrics();
             }
             WM_LYRICS => {
@@ -2988,6 +3003,7 @@ impl App {
             }
         }
         self.draw_desks(now);
+        self.keep_desk_animating(now);
         let mut animating = false;
         let playing = self
             .state

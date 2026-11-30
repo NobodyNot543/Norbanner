@@ -347,3 +347,34 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* Desktop themes: a card per arrangement with the screen in miniature. */
+.theme-section { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.theme-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px;
+  background: color-mix(in srgb, var(--m3-on-surface) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--m3-outline-variant) 70%, transparent);
+}
+.theme-card.mine { border-color: color-mix(in srgb, var(--m3-primary) 55%, transparent); }
+.theme-preview {
+  position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--m3-primary) 35%, var(--m3-surface)), color-mix(in srgb, var(--m3-tertiary) 30%, var(--m3-surface)));
+}
+.theme-block {
+  position: absolute; border-radius: 4px;
+  background: color-mix(in srgb, var(--m3-on-surface) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--m3-on-surface) 30%, transparent);
+}
+.theme-block.theme-music, .theme-block.theme-lyrics { background: color-mix(in srgb, var(--m3-primary) 55%, transparent); }
+.theme-block.theme-clock { background: color-mix(in srgb, var(--m3-secondary) 50%, transparent); }
+.theme-text { display: flex; flex-direction: column; gap: 2px; }
+.theme-text strong { font-size: 14px; }
+.theme-text span { font-size: 12px; color: var(--m3-on-surface-variant); }
+.theme-actions { display: flex; align-items: center; gap: 10px; }
+.theme-save { display: flex; gap: 8px; }
+.theme-save input {
+  flex: 1; min-width: 0; padding: 8px 12px; border-radius: 999px; font: inherit; color: inherit;
+  background: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
+  border: 1px solid var(--m3-outline-variant);
+}

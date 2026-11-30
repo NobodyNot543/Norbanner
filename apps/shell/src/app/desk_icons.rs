@@ -31,6 +31,8 @@ pub struct IconDrag {
     pub from: (f32, f32),
     /// It has moved far enough to be a drag rather than a click.
     pub moved: bool,
+    /// When it became a drag (the drop places fade in from then).
+    pub since: Option<Instant>,
 }
 
 /// A category box held by the pointer.
@@ -330,6 +332,79 @@ impl App {
         self.save_config(|c| c.desktop.fences = fences);
     }
 
+    /// Where dragged items could land on layer `i` (free cells, as boxes)
+    /// and where they will (the cells under them), or the category box
+    /// under the pointer when grouped.
+    pub(super) fn drop_places(&self, i: usize) -> (Vec<Rect>, Vec<Rect>, Option<String>, f32) {
+        let Some(drag) = self
+            .desk_icon_drag
+            .as_ref()
+            .filter(|d| d.moved && d.layer == i)
+        else {
+            return (Vec::new(), Vec::new(), None, 0.0);
+        };
+        let fade = drag.since.map_or(1.0, |since| {
+            (since.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0)
+        });
+        let Some(pointer) = self.desks[i].pointer else {
+            return (Vec::new(), Vec::new(), None, fade);
+        };
+        if self.grouped() {
+            let fence = self.desks[i]
+                .fences
+                .iter()
+                .find(|(_, r)| r.contains(pointer.0, pointer.1))
+                .map(|(key, _)| key.clone());
+            return (Vec::new(), Vec::new(), fence, fade);
+        }
+        let work = self.desks[i].work_area();
+        let cols = (work.w / CELL.0).floor().max(1.0) as u32;
+        let rows = (work.h / CELL.1).floor().max(1.0) as u32;
+        let mut free: Vec<bool> = self
+            .widget_cells(&self.desks[i], work, cols, rows)
+            .iter()
+            .map(|b| !b)
+            .collect();
+        let cell_of = |r: &Rect| {
+            (
+                ((r.x - work.x) / CELL.0).round().max(0.0) as i64,
+                ((r.y - work.y) / CELL.1).round().max(0.0) as i64,
+            )
+        };
+        let icons = &self.desks[i].icons;
+        for (id, r) in icons {
+            let (c, row) = cell_of(r);
+            if !drag.ids.contains(id) && c < i64::from(cols) && row < i64::from(rows) {
+                free[(c as u32 * rows + row as u32) as usize] = false;
+            }
+        }
+        let slots = (0..cols * rows)
+            .filter(|&n| free[n as usize])
+            .map(|n| cell_rect(work, n / rows, n % rows))
+            .collect();
+        let anchor = icons
+            .iter()
+            .find(|(id, _)| *id == drag.anchor)
+            .map(|(_, r)| cell_of(r));
+        let mut targets = Vec::new();
+        if let Some(anchor) = anchor {
+            let at = (
+                (((pointer.0 - work.x) / CELL.0).floor() as i64).clamp(0, i64::from(cols) - 1),
+                (((pointer.1 - work.y) / CELL.1).floor() as i64).clamp(0, i64::from(rows) - 1),
+            );
+            let delta = (at.0 - anchor.0, at.1 - anchor.1);
+            for (id, r) in icons {
+                if drag.ids.contains(id) {
+                    let (c, row) = cell_of(r);
+                    let c = (c + delta.0).clamp(0, i64::from(cols) - 1) as u32;
+                    let row = (row + delta.1).clamp(0, i64::from(rows) - 1) as u32;
+                    targets.push(cell_rect(work, c, row));
+                }
+            }
+        }
+        (slots, targets, None, fade)
+    }
+
     /// A box's menu: its columns, folding it, letting the shell place it
     /// again, and how the desktop is organized.
     pub(super) fn fence_menu(&mut self, i: usize, key: &str, at: (i32, i32)) {
@@ -408,6 +483,7 @@ impl App {
                 layer: i,
                 from: at,
                 moved: false,
+                since: None,
             });
         }
     }

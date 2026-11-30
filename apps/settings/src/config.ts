@@ -13,6 +13,18 @@ export const LYRICS_ANIMATIONS = ["sweep", "word", "line", "fade"] as const;
 export type LyricsAnimation = typeof LYRICS_ANIMATIONS[number];
 
 export interface Entry { id: string; enabled: boolean }
+export const HOVER_EFFECTS = ["lift", "glow", "tile", "none"] as const;
+export type HoverEffect = typeof HOVER_EFFECTS[number];
+/** A widget on the desktop, as `shell.json` keeps it. */
+export interface DeskWidget {
+  kind: string; style: string; color: string; background: string; screen: number;
+  x: number; y: number; width: number; height: number;
+  text: string; parts: string[]; font: string; tilt: number;
+}
+/** An arrangement of the desktop saved as a theme. */
+export interface DeskTheme {
+  name: string; widgets: DeskWidget[]; arrange: "free" | "categories"; hoverEffect: HoverEffect;
+}
 export interface Scale { scale: number }
 
 /** Mirrors `norbanner_config::Config` (`shell.json`). */
@@ -65,7 +77,14 @@ export interface Config {
   };
   paths: { wallpaperDir: string };
   /** Norbanner's own desktop; its widgets are arranged on the desktop itself. */
-  desktop: { enabled: boolean };
+  desktop: {
+    enabled: boolean;
+    /** What an icon does under the pointer. */
+    hoverEffect?: HoverEffect;
+    arrange?: "free" | "categories";
+    widgets?: DeskWidget[];
+    themes?: DeskTheme[];
+  };
 }
 
 /** A nested partial: only what changes is sent; objects merge on save. */

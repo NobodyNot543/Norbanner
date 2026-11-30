@@ -3,6 +3,45 @@
 
 use norbanner_shell::icons::IconImage;
 
+/// A soft wash of a picture's colours (an album cover behind its music
+/// widget): shrunk to a few pixels by averaging, then blurred, so nothing
+/// of its shapes or letters shows, only its light.
+pub fn ambient(image: &IconImage) -> IconImage {
+    const SIDE: usize = 18;
+    let (w, h) = (image.width as usize, image.height as usize);
+    let mut small = IconImage {
+        width: SIDE as u32,
+        height: SIDE as u32,
+        bgra: vec![0; SIDE * SIDE * 4],
+    };
+    if w == 0 || h == 0 || image.bgra.len() < w * h * 4 {
+        return small;
+    }
+    for sy in 0..SIDE {
+        for sx in 0..SIDE {
+            let (x0, x1) = (sx * w / SIDE, ((sx + 1) * w / SIDE).max(sx * w / SIDE + 1));
+            let (y0, y1) = (sy * h / SIDE, ((sy + 1) * h / SIDE).max(sy * h / SIDE + 1));
+            let mut sum = [0u32; 4];
+            let mut n = 0u32;
+            for y in y0..y1.min(h) {
+                for x in x0..x1.min(w) {
+                    let p = (y * w + x) * 4;
+                    for c in 0..4 {
+                        sum[c] += u32::from(image.bgra[p + c]);
+                    }
+                    n += 1;
+                }
+            }
+            let o = (sy * SIDE + sx) * 4;
+            for c in 0..4 {
+                small.bgra[o + c] = (sum[c] / n.max(1)) as u8;
+            }
+        }
+    }
+    blur(&mut small, 3);
+    small
+}
+
 /// Blurs `image` in place with three box passes each way (close to a
 /// Gaussian of the same radius). Edges repeat their last pixel.
 pub fn blur(image: &mut IconImage, radius: usize) {

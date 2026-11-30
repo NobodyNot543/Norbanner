@@ -52,7 +52,20 @@ pub struct DeskExtras<'a> {
     pub fences: &'a [Fence],
     pub band: Option<Rect>,
     pub dragged: Option<(Vec<usize>, (f32, f32))>,
+    /// The item under the pointer and how far its hover effect has come
+    /// (0–1), and the one it left, fading out.
+    pub hover: Option<(String, f32)>,
+    pub hover_left: Option<(String, f32)>,
+    /// While items are dragged: the free cells, the cells they will take,
+    /// the category box under the pointer, and how far they have faded in.
+    pub slots: &'a [Rect],
+    pub targets: &'a [Rect],
+    pub drop_fence: Option<&'a str>,
+    pub drop_fade: f32,
 }
+
+/// How long an icon's hover effect takes to come in or go.
+pub const HOVER_TIME: std::time::Duration = std::time::Duration::from_millis(160);
 
 /// One item of the Desktop folder as the desktop draws it.
 pub struct DeskIcon {
@@ -108,15 +121,38 @@ pub fn draw(
 ) -> Vec<(usize, Rect)> {
     let mut placed = Vec::new();
     wallpaper(ui, bounds);
+    let dragging = extras.dragged.is_some();
     for fence in extras.fences {
         draw_fence(ui, fence, bounds);
+        if dragging {
+            // Every box takes items; the one under the pointer glows.
+            let target = extras.drop_fence == Some(fence.key);
+            let f = extras.drop_fade;
+            let (glow, fill) = if target { (0.65, 0.16) } else { (0.22, 0.04) };
+            ui.p.glow(
+                fence.rect,
+                18.0,
+                ui.pal.primary.with_alpha(glow * f),
+                if target { 16.0 } else { 8.0 },
+            );
+            ui.p.rect(fence.rect, 18.0, ui.pal.primary.with_alpha(fill * f));
+        }
     }
+    drop_places(ui, extras.slots, extras.targets, extras.drop_fade);
     let desk_icons = extras.icons;
+    let amount = |id: &str| {
+        let ease = |t: f32| 1.0 - (1.0 - t).powi(3);
+        match (&extras.hover, &extras.hover_left) {
+            (Some((h, t)), _) if h == id => ease(*t),
+            (_, Some((h, t))) if h == id => ease(*t),
+            _ => 0.0,
+        }
+    };
     let (moving, shift) = extras.dragged.unwrap_or_default();
     // Items staying put first, then the dragged ones above them.
     for (i, icon) in desk_icons.iter().enumerate() {
         if !moving.contains(&i) {
-            desk_icon(ui, icon, icon.rect);
+            desk_icon(ui, icon, icon.rect, amount(&icon.id));
         }
     }
     for &i in &moving {
@@ -127,8 +163,7 @@ pub fn draw(
             icon.rect.w,
             icon.rect.h,
         );
-        ui.p.faded(0.85, |_| {});
-        desk_icon(ui, icon, moved);
+        desk_icon(ui, icon, moved, 0.0);
     }
     if let Some(band) = extras.band {
         ui.p.rect(band, 4.0, ui.pal.primary.with_alpha(0.18));
@@ -262,17 +297,94 @@ fn draw_fence(ui: &mut Ui, fence: &Fence, bounds: Rect) {
     );
 }
 
-/// An item of the Desktop folder: its icon and name, highlighted when
-/// selected or under the pointer.
-fn desk_icon(ui: &mut Ui, icon: &DeskIcon, r: Rect) {
+/// Where dragged items can land: a soft glass slot in every free cell, and
+/// the cells they will take lit in the accent.
+fn drop_places(ui: &mut Ui, slots: &[Rect], targets: &[Rect], fade: f32) {
+    if fade <= 0.0 || (slots.is_empty() && targets.is_empty()) {
+        return;
+    }
     let p = *ui.pal;
+    for slot in slots {
+        let r = slot.inset(9.0);
+        ui.p.rect(r, 14.0, p.on_surface.with_alpha(0.07 * fade));
+        ui.p.rect_gradient(
+            r,
+            14.0,
+            p.on_surface.with_alpha(0.08 * fade),
+            p.on_surface.with_alpha(0.0),
+        );
+    }
+    for target in targets {
+        let r = target.inset(6.0);
+        ui.p.glow(r, 16.0, p.primary.with_alpha(0.55 * fade), 14.0);
+        ui.p.rect(r, 16.0, p.primary.with_alpha(0.28 * fade));
+        let (cx, cy) = r.center();
+        ui.p.circle(cx, cy - 8.0, 3.0, p.primary.with_alpha(0.9 * fade));
+    }
+}
+
+/// An item of the Desktop folder: its icon and name, highlighted when
+/// selected, and the hover effect chosen in the settings (`amount` 0–1).
+fn desk_icon(ui: &mut Ui, icon: &DeskIcon, r: Rect, amount: f32) {
+    let p = *ui.pal;
+    let effect = ui.config.desktop.hover_effect.as_str();
     if icon.selected {
         ui.p.rect(r.inset(2.0), 10.0, p.primary.with_alpha(0.35));
-    } else if ui.hovered(r) {
-        ui.p.rect(r.inset(2.0), 10.0, p.on_surface.with_alpha(0.14));
     }
-    let side = 46.0;
-    let image_rect = Rect::new(r.x + (r.w - side) / 2.0, r.y + 6.0, side, side);
+    let a = amount.clamp(0.0, 1.0);
+    let (grow, rise) = match effect {
+        "lift" => (0.12 * a, -5.0 * a),
+        "tile" => (0.05 * a, 0.0),
+        _ => (0.0, 0.0),
+    };
+    if a > 0.0 {
+        match effect {
+            "tile" => {
+                let tile = r.inset(3.0);
+                ui.p.rect(tile, 14.0, p.surface_container_high.with_alpha(0.55 * a));
+                ui.p.rect_gradient(
+                    tile,
+                    14.0,
+                    p.on_surface.with_alpha(0.12 * a),
+                    p.on_surface.with_alpha(0.0),
+                );
+            }
+            "none" if !icon.selected => {
+                ui.p.rect(r.inset(2.0), 10.0, p.on_surface.with_alpha(0.14 * a))
+            }
+            _ => {}
+        }
+    }
+    let side = 46.0 * (1.0 + grow);
+    let image_rect = Rect::new(
+        r.x + (r.w - side) / 2.0,
+        r.y + 6.0 + rise - (side - 46.0) / 2.0,
+        side,
+        side,
+    );
+    if a > 0.0 {
+        match effect {
+            "lift" => {
+                // A shadow that stays on the desk as the icon rises.
+                let shadow = Rect::new(
+                    image_rect.x + 6.0,
+                    r.y + 6.0 + 46.0 - 6.0,
+                    image_rect.w - 12.0,
+                    8.0,
+                );
+                ui.p.glow(shadow, 4.0, Color::rgba(0.0, 0.0, 0.0, 0.45 * a), 8.0);
+            }
+            "glow" => {
+                ui.p.glow(
+                    image_rect.inset(4.0),
+                    side / 2.0,
+                    p.primary.with_alpha(0.7 * a),
+                    16.0 * a,
+                );
+            }
+            _ => {}
+        }
+    }
     match ui.state.icons.get(&icon.id) {
         Some(image) => {
             ui.p.image_fit(state::image_key(&icon.id), &image, image_rect)
@@ -364,7 +476,10 @@ fn clock(ui: &mut Ui, widget: &Widget, r: Rect) {
         }
         "stacked" => {
             let line = (r.h / 2.3).min(r.w / 1.6);
-            let style = TextStyle::new(line * 0.95).weight(700.0).center();
+            let style = TextStyle::new(line * 0.95)
+                .weight(700.0)
+                .center()
+                .face(&widget.font);
             let top = r.y + (r.h - line * 2.0 - line * 0.3) / 2.0;
             ui.p.text_gradient(
                 &c.hour_text(twelve),
@@ -406,7 +521,10 @@ fn clock(ui: &mut Ui, widget: &Widget, r: Rect) {
             ui.p.text_gradient(
                 &time,
                 Rect::new(r.x, top, r.w, size * 1.15),
-                TextStyle::new(size).weight(650.0).center(),
+                TextStyle::new(size)
+                    .weight(650.0)
+                    .center()
+                    .face(&widget.font),
                 main,
                 p.secondary,
             );
@@ -540,13 +658,7 @@ fn music_vinyl(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     let (main, _, _) = accent(ui, widget);
     let track = ui.state.media.clone();
     let track = track.as_ref();
-    if let Some(art) = track.and_then(|t| t.artwork.clone())
-        && widget.background != "none"
-    {
-        ui.p.faded(0.18, |painter| {
-            painter.image(art_key(track), &art, card, t.rounding.extra_large)
-        });
-    }
+    ambient_wash(ui, widget, card, 0.55);
     let side = r.h.min(r.w * 0.42);
     let cover = Rect::new(r.x, r.y + (r.h - side) / 2.0, side, side);
     // The record: grooves, a sheen, and the cover as its label, turned
@@ -554,7 +666,7 @@ fn music_vinyl(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     let radius = side * 0.48;
     let (dcx, dcy) = (cover.x + side * 0.62, cover.y + side / 2.0);
     let (position, _) = position_of(track);
-    let turn = position * 14.0;
+    let turn = position * 40.0;
     ui.p.circle(dcx, dcy, radius, Color::rgba(0.06, 0.06, 0.07, 1.0));
     for k in 1..7 {
         let g = radius * (0.42 + k as f32 * 0.085);
@@ -765,7 +877,7 @@ fn music_pill(ui: &mut Ui, widget: &Widget, r: Rect) {
     let (ccx, ccy) = (r.x + side / 2.0, r.y + r.h / 2.0);
     let (position, duration) = position_of(track);
     // The cover, round, turning slowly.
-    ui.p.rotated(position * 14.0, ccx, ccy, |painter| {
+    ui.p.rotated(position * 40.0, ccx, ccy, |painter| {
         let rect = Rect::new(ccx - side / 2.0, ccy - side / 2.0, side, side);
         match track.and_then(|t| t.artwork.clone()) {
             Some(art) => painter.image(art_key(track), &art, rect, side / 2.0),
@@ -879,7 +991,10 @@ fn lyrics(ui: &mut Ui, widget: &Widget, r: Rect) {
         return;
     };
     let size = (area.h * 0.3).clamp(14.0, 34.0);
-    let strong = TextStyle::new(size).weight(650.0).center();
+    let strong = TextStyle::new(size)
+        .weight(650.0)
+        .center()
+        .face(&widget.font);
     match next {
         Some(next) if widget.style != "single" => {
             let first = Rect::new(area.x, area.y, area.w, area.h * 0.58);
@@ -953,10 +1068,11 @@ fn toggle_button(
     }
 }
 
-/// Little bars that dance with the music (a step per second while it
-/// plays, so it costs nothing between).
+/// Little bars that dance with the music (smoothly, from the song's
+/// position, while it plays).
 fn equalizer(ui: &mut Ui, right: f32, top: f32, h: f32, playing: bool, c: Color) {
-    let second = ui.state.clock.second as f32;
+    let (position, _) = position_of(ui.state.media.as_ref());
+    let second = position * 2.2;
     let (bar, gap) = (3.0, 3.0);
     for i in 0..4 {
         let level = if playing {
@@ -1073,6 +1189,21 @@ fn transport(
     }
 }
 
+/// The song's cover as a soft wash of colour over the card (never its
+/// shapes or letters), then the theme's surface over it so text reads.
+fn ambient_wash(ui: &mut Ui, widget: &Widget, card: Rect, amount: f32) {
+    if widget.background == "none" {
+        return;
+    }
+    let Some((id, wash)) = ui.state.ambient.clone() else {
+        return;
+    };
+    let radius = ui.t.rounding.extra_large;
+    let key = state::image_key(&format!("ambient:{id}"));
+    ui.p.faded(amount, |painter| painter.image(key, &wash, card, radius));
+    ui.p.rect(card, radius, ui.pal.surface.with_alpha(0.28));
+}
+
 fn position_of(track: Option<&crate::media::Track>) -> (f32, f32) {
     track
         .and_then(|t| t.timeline)
@@ -1118,13 +1249,8 @@ fn music_glass(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     let track = ui.state.media.clone();
     let track = track.as_ref();
     let radius = t.rounding.extra_large;
-    if let Some(art) = track.and_then(|t| t.artwork.clone())
-        && widget.background != "none"
-    {
-        ui.p.faded(0.22, |painter| {
-            painter.image(art_key(track), &art, card, radius)
-        });
-    }
+    let _ = radius;
+    ambient_wash(ui, widget, card, 0.6);
     let (title, artist) = title_and_artist(track);
     let playing = track.is_some_and(|t| t.playing);
     // Rows: header (cover + names), times and bar, controls.
@@ -1217,14 +1343,8 @@ fn music_wave(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     let track = ui.state.media.clone();
     let track = track.as_ref();
     let radius = t.rounding.extra_large;
-    if let Some(art) = track.and_then(|t| t.artwork.clone())
-        && widget.background != "none"
-    {
-        ui.p.faded(0.55, |painter| {
-            painter.image(art_key(track), &art, card, radius)
-        });
-        ui.p.rect(card, radius, p.surface.with_alpha(0.45));
-    }
+    let _ = radius;
+    ambient_wash(ui, widget, card, 0.85);
     let (title, artist) = title_and_artist(track);
     let playing = track.is_some_and(|t| t.playing);
     // Top: the app's icon and name.
@@ -1355,11 +1475,7 @@ fn music_wave(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     };
     let split = wave.x + wave.w * done;
     // Played: a gentle wave that drifts while playing; to come: flat.
-    let phase = if playing {
-        ui.state.clock.second as f32 * 1.3
-    } else {
-        0.0
-    };
+    let phase = if playing { position * 5.0 } else { 0.0 };
     let mut last = (wave.x, rcy);
     let mut px = wave.x;
     while px < split {

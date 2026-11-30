@@ -348,11 +348,27 @@ section!(
         text: String = String::new(),
         /// The pieces it shows (see `WIDGET_PARTS`); empty shows its defaults.
         parts: Vec<String> = Vec::new(),
+        /// The font of its main text (a clock's time): empty is the
+        /// theme's; otherwise one of `WIDGET_FONTS`.
+        font: String = String::new(),
         /// Turned in depth, in degrees: positive brings its left side
         /// closer and sends the right side back; 0 is flat.
         tilt: f32 = 0.0,
     }
 );
+
+/// Fonts a widget's main text can use besides the theme's (Windows ships
+/// them all).
+pub const WIDGET_FONTS: &[&str] = &[
+    "Bahnschrift",
+    "Segoe UI Variable Display",
+    "Cascadia Code",
+    "Georgia",
+    "Impact",
+    "Consolas",
+    "Segoe Print",
+    "Gabriola",
+];
 
 /// Styles each widget kind offers, the first being its default.
 pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
@@ -466,6 +482,16 @@ section!(
 );
 
 section!(
+    /// A saved arrangement of the desktop, applied from Settings.
+    DesktopTheme {
+        name: String = String::new(),
+        widgets: Vec<Widget> = Vec::new(),
+        arrange: String = "free".into(),
+        hover_effect: String = "lift".into(),
+    }
+);
+
+section!(
     /// Norbanner's own desktop: widgets over the wallpaper, behind windows.
     Desktop {
         /// Norbanner's own desktop in place of Windows': the wallpaper, the
@@ -473,6 +499,9 @@ section!(
         enabled: bool = true,
         /// Show the Desktop folder's files and shortcuts.
         icons: bool = true,
+        /// What an icon does under the pointer: `lift`, `glow`, `tile` or
+        /// `none`.
+        hover_effect: String = "lift".into(),
         /// Where each desktop item sits: its id (path, lowercase) and its
         /// cell (column, row). Unknown items fill the first free cells; at
         /// first the layout comes from Windows' desktop.
@@ -485,6 +514,8 @@ section!(
         icon_categories: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new(),
         /// Each category box's place, columns and state, by category key.
         fences: std::collections::BTreeMap<String, FenceSetting> = std::collections::BTreeMap::new(),
+        /// Arrangements the user saved as themes.
+        themes: Vec<DesktopTheme> = Vec::new(),
         widgets: Vec<Widget> = vec![
             widget("clock", 0.05, 0.08, 330.0, 170.0),
             widget("music", 0.05, 0.3, 360.0, 150.0),
@@ -539,6 +570,12 @@ impl Config {
             "sweep" | "word" | "line" | "fade"
         ) {
             self.dashboard.lyrics_animation = "sweep".into();
+        }
+        if !matches!(
+            self.desktop.hover_effect.as_str(),
+            "lift" | "glow" | "tile" | "none"
+        ) {
+            self.desktop.hover_effect = "lift".into();
         }
         if !matches!(self.desktop.arrange.as_str(), "free" | "categories") {
             self.desktop.arrange = "free".into();
