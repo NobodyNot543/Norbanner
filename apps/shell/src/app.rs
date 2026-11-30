@@ -135,6 +135,14 @@ enum Work {
     Pins(Vec<norbanner_shell::pins::Pin>),
     /// An app to add to the bar's pins (asked for from its menu).
     Pinned(norbanner_shell::pins::Pin),
+    /// The wallpaper at the screens' size, for the desktop.
+    Wallpaper(norbanner_shell::icons::IconImage),
+    /// What the Desktop folder holds, and (the first time) where Windows'
+    /// desktop showed it.
+    DeskItems(
+        Vec<norbanner_shell::desktop_items::DesktopItem>,
+        Vec<(String, i32, i32)>,
+    ),
 }
 
 unsafe extern "system" fn control_proc(
@@ -555,6 +563,14 @@ pub struct App {
     desk_editing: bool,
     /// The notes widget being written in.
     desk_note: Option<usize>,
+    /// What the Desktop folder holds, and when its folders last changed.
+    desk_items: Vec<norbanner_shell::desktop_items::DesktopItem>,
+    desk_items_stamp: Vec<Option<SystemTime>>,
+    /// The selected desktop item, the last click on one (for double
+    /// clicks) and an item being dragged.
+    desk_selected: Option<String>,
+    desk_click: Option<(Instant, String)>,
+    desk_icon_drag: Option<desk::IconDrag>,
     config: Config,
     config_path: PathBuf,
     config_stamp: Option<SystemTime>,
@@ -670,6 +686,11 @@ impl App {
             desks: Vec::new(),
             desk_editing: false,
             desk_note: None,
+            desk_items: Vec::new(),
+            desk_items_stamp: Vec::new(),
+            desk_selected: None,
+            desk_click: None,
+            desk_icon_drag: None,
             tokens,
             theme: Theme::default(),
             wallpaper_source: None,
@@ -879,11 +900,28 @@ impl App {
     fn load_backdrop(&self) {
         let tx = self.work_tx.clone();
         let control = self.control.0 as isize;
+        // The desktop shows the wallpaper itself, at the largest screen's
+        // size.
+        let full_side = self.config.desktop.enabled.then(|| {
+            self.screens
+                .iter()
+                .map(|s| (s.rect.right - s.rect.left).max(s.rect.bottom - s.rect.top))
+                .max()
+                .unwrap_or(1920)
+                .max(640) as u32
+        });
         let _ = thread::Builder::new()
             .name("backdrop".into())
             .spawn(move || {
                 // SAFETY: COM for this worker thread only.
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                if let Some(side) = full_side
+                    && let Some(full) = norbanner_shell::wallpaper::current()
+                        .and_then(|path| norbanner_shell::wallpaper::thumbnail(&path, side))
+                {
+                    let _ = tx.send(Work::Wallpaper(full));
+                    wake(control);
+                }
                 let Some(mut image) = norbanner_shell::wallpaper::current()
                     .and_then(|path| norbanner_shell::wallpaper::thumbnail(&path, 360))
                 else {
@@ -1484,16 +1522,18 @@ impl App {
         }
     }
 
+    /// Whether lyrics are looked up: for the island, or for a lyrics widget
+    /// (or a music widget showing them) on the desktop.
+    fn lyrics_wanted(&self) -> bool {
+        self.config.dashboard.lyrics || self.desk_wants_lyrics()
+    }
+
     /// Brings the lyrics island up to date with the playing song: looks the
     /// song up if needed, picks the line and word being sung, and sets a
     /// one-shot timer for the next change. Nothing runs in between.
     fn sync_lyrics(&mut self) {
         let now = Instant::now();
-        let track = self
-            .state
-            .media
-            .as_ref()
-            .filter(|_| self.config.dashboard.lyrics);
+        let track = self.state.media.as_ref().filter(|_| self.lyrics_wanted());
         // Only once the player has said how long the song is: without it
         // another recording's timings could be taken (and kept).
         let song = track.and_then(song_of);
@@ -2552,6 +2592,12 @@ impl App {
                     self.set_pins(pins);
                 }
                 Work::Pins(pins) => self.set_pins(pins),
+                Work::Wallpaper(image) => {
+                    let next = self.state.wallpaper.as_ref().map_or(0, |(n, _)| n + 1);
+                    self.state.wallpaper = Some((next, Arc::new(image)));
+                    self.mark_desks_dirty();
+                }
+                Work::DeskItems(items, layout) => self.desk_items_arrived(items, &layout),
                 Work::Pinned(pin) => {
                     if !self.pins.iter().any(|p| p.id.eq_ignore_ascii_case(&pin.id)) {
                         let mut pins = self.pins.clone();
@@ -2864,7 +2910,10 @@ impl App {
             .any(|s| s.dashboard.wanted || s.launcher.wanted);
         // The lyrics follow the song's position too.
         let lyrics_on = self.config.dashboard.lyrics && self.state.media.is_some();
-        let progress = dashboard_open || lyrics_on;
+        // The desktop's music and lyrics widgets follow the position too.
+        let progress = dashboard_open
+            || lyrics_on
+            || (self.state.media.is_some() && (self.desk_shows_media() || self.lyrics_wanted()));
         if progress != self.media_progress {
             self.media_progress = progress;
             if let Some(media) = &self.media {

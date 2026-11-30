@@ -432,3 +432,206 @@ pub fn text() -> &'static Strings {
         _ => &EN,
     }
 }
+
+/// Words for the desktop's menus: widget styles, parts, colours,
+/// backgrounds and the rest, by key, in the current language. Unknown keys
+/// come back as given.
+pub fn word(key: &str) -> &str {
+    let lang = CURRENT.load(Ordering::Relaxed);
+    let row = WORDS.iter().find(|(k, _)| *k == key);
+    row.map_or(key, |(_, words)| words[usize::from(lang.min(3))])
+}
+
+/// English, Spanish, French, Portuguese.
+const WORDS: &[(&str, [&str; 4])] = &[
+    ("digital", ["Digital", "Digital", "Numérique", "Digital"]),
+    ("analog", ["Analog", "Analógico", "Analogique", "Analógico"]),
+    ("stacked", ["Stacked", "Apilado", "Empilé", "Empilhado"]),
+    ("card", ["Card", "Tarjeta", "Carte", "Cartão"]),
+    ("cover", ["Cover", "Carátula", "Pochette", "Capa"]),
+    ("minimal", ["Minimal", "Mínimo", "Minimal", "Mínimo"]),
+    ("lines", ["Lines", "Líneas", "Lignes", "Linhas"]),
+    (
+        "single",
+        ["One line", "Una línea", "Une ligne", "Uma linha"],
+    ),
+    ("month", ["Month", "Mes", "Mois", "Mês"]),
+    ("paper", ["Paper", "Papel", "Papier", "Papel"]),
+    ("rings", ["Rings", "Anillos", "Anneaux", "Anéis"]),
+    ("bars", ["Bars", "Barras", "Barres", "Barras"]),
+    ("date", ["Date", "Fecha", "Date", "Data"]),
+    ("seconds", ["Seconds", "Segundos", "Secondes", "Segundos"]),
+    ("title", ["Title", "Título", "Titre", "Título"]),
+    ("artist", ["Artist", "Artista", "Artiste", "Artista"]),
+    (
+        "progress",
+        [
+            "Progress bar",
+            "Barra de progreso",
+            "Barre de progression",
+            "Barra de progresso",
+        ],
+    ),
+    ("time", ["Time", "Tiempo", "Durée", "Tempo"]),
+    (
+        "controls",
+        ["Controls", "Controles", "Commandes", "Controles"],
+    ),
+    ("lyrics", ["Lyrics", "Letra", "Paroles", "Letra"]),
+    ("primary", ["Primary", "Primario", "Primaire", "Primária"]),
+    (
+        "secondary",
+        ["Secondary", "Secundario", "Secondaire", "Secundária"],
+    ),
+    (
+        "tertiary",
+        ["Tertiary", "Terciario", "Tertiaire", "Terciária"],
+    ),
+    ("glass", ["Glass", "Vidrio", "Verre", "Vidro"]),
+    ("solid", ["Solid", "Sólido", "Plein", "Sólido"]),
+    ("none", ["None", "Ninguno", "Aucun", "Nenhum"]),
+    ("menu_style", ["Style", "Estilo", "Style", "Estilo"]),
+    ("menu_show", ["Show", "Mostrar", "Afficher", "Mostrar"]),
+    ("menu_color", ["Colour", "Color", "Couleur", "Cor"]),
+    (
+        "menu_background",
+        ["Background", "Fondo", "Arrière-plan", "Fundo"],
+    ),
+    (
+        "menu_tilt",
+        [
+            "3D tilt",
+            "Inclinación 3D",
+            "Inclinaison 3D",
+            "Inclinação 3D",
+        ],
+    ),
+    ("tilt_none", ["Flat", "Plano", "Plat", "Plano"]),
+    (
+        "tilt_left",
+        [
+            "Left side closer",
+            "Lado izquierdo cerca",
+            "Côté gauche proche",
+            "Lado esquerdo perto",
+        ],
+    ),
+    (
+        "tilt_left_strong",
+        [
+            "Left side closer (strong)",
+            "Lado izquierdo cerca (fuerte)",
+            "Côté gauche proche (fort)",
+            "Lado esquerdo perto (forte)",
+        ],
+    ),
+    (
+        "tilt_right",
+        [
+            "Right side closer",
+            "Lado derecho cerca",
+            "Côté droit proche",
+            "Lado direito perto",
+        ],
+    ),
+    (
+        "tilt_right_strong",
+        [
+            "Right side closer (strong)",
+            "Lado derecho cerca (fuerte)",
+            "Côté droit proche (fort)",
+            "Lado direito perto (forte)",
+        ],
+    ),
+    (
+        "add_widget",
+        [
+            "Add widget",
+            "Añadir widget",
+            "Ajouter un widget",
+            "Adicionar widget",
+        ],
+    ),
+    ("open", ["Open", "Abrir", "Ouvrir", "Abrir"]),
+    (
+        "reveal",
+        [
+            "Show in folder",
+            "Mostrar en la carpeta",
+            "Afficher dans le dossier",
+            "Mostrar na pasta",
+        ],
+    ),
+    ("delete", ["Delete", "Eliminar", "Supprimer", "Excluir"]),
+    (
+        "properties",
+        ["Properties", "Propiedades", "Propriétés", "Propriedades"],
+    ),
+    (
+        "new_folder",
+        [
+            "New folder",
+            "Nueva carpeta",
+            "Nouveau dossier",
+            "Nova pasta",
+        ],
+    ),
+    (
+        "refresh",
+        ["Refresh", "Actualizar", "Actualiser", "Atualizar"],
+    ),
+    (
+        "open_desktop_folder",
+        [
+            "Open Desktop folder",
+            "Abrir la carpeta Escritorio",
+            "Ouvrir le dossier Bureau",
+            "Abrir a pasta Área de Trabalho",
+        ],
+    ),
+    (
+        "wallpapers",
+        [
+            "Change wallpaper",
+            "Cambiar fondo de pantalla",
+            "Changer le fond d'écran",
+            "Mudar papel de parede",
+        ],
+    ),
+    (
+        "display_settings",
+        [
+            "Display settings",
+            "Configuración de pantalla",
+            "Paramètres d'affichage",
+            "Configurações de tela",
+        ],
+    ),
+    (
+        "norbanner_settings",
+        [
+            "Norbanner settings",
+            "Ajustes de Norbanner",
+            "Paramètres de Norbanner",
+            "Configurações do Norbanner",
+        ],
+    ),
+    (
+        "show_icons",
+        [
+            "Show desktop icons",
+            "Mostrar iconos del escritorio",
+            "Afficher les icônes du bureau",
+            "Mostrar ícones da área de trabalho",
+        ],
+    ),
+    (
+        "nothing_lyrics",
+        [
+            "No lyrics for this song",
+            "Esta canción no tiene letra",
+            "Pas de paroles pour ce titre",
+            "Sem letra para esta música",
+        ],
+    ),
+];

@@ -157,6 +157,9 @@ pub struct SystemState {
     /// The wallpaper, small and blurred, for frosted panels; the number
     /// changes with each new one (the image cache key).
     pub backdrop: Option<(u32, Arc<IconImage>)>,
+    /// The wallpaper at the screen's size, for Norbanner's own desktop; the
+    /// number changes with each new one.
+    pub wallpaper: Option<(u32, Arc<IconImage>)>,
     pub apps: Arc<Vec<App>>,
     pub icons: Icons,
     /// Brightness per HMONITOR, 0–1, for screens that support DDC/CI.

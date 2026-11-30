@@ -839,6 +839,94 @@ impl<'a> Painter<'a> {
         self.apply();
     }
 
+    /// Starts drawing what falls inside `r` into its own bitmap, to be
+    /// turned in depth by `end_tilt`. `None` (draw as usual) when flat.
+    pub fn begin_tilt(&mut self, r: Rect, degrees: f32) -> Option<Tilt> {
+        if degrees.abs() < 0.5 || self.clips > 0 || r.w < 1.0 || r.h < 1.0 {
+            return None;
+        }
+        let dc = self.gpu.dc.clone();
+        // SAFETY: The bitmap is this device's; `end_tilt` puts the previous
+        // target back.
+        unsafe {
+            let (mut dpi_x, mut dpi_y) = (96.0, 96.0);
+            dc.GetDpi(&mut dpi_x, &mut dpi_y);
+            let scale = dpi_x / 96.0;
+            let size = D2D_SIZE_U {
+                width: (r.w * scale).ceil() as u32 + 1,
+                height: (r.h * scale).ceil() as u32 + 1,
+            };
+            let properties = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: dpi_x,
+                dpiY: dpi_y,
+                bitmapOptions: windows::Win32::Graphics::Direct2D::D2D1_BITMAP_OPTIONS_TARGET,
+                ..Default::default()
+            };
+            let bitmap = dc.CreateBitmap(size, None, 0, &properties).ok()?;
+            let previous = dc.GetTarget().ok()?;
+            dc.SetTarget(&bitmap);
+            dc.Clear(Some(&D2D1_COLOR_F::default()));
+            self.transforms
+                .push(Matrix3x2::translation(-r.x, -r.y) * self.current());
+            self.apply();
+            Some(Tilt {
+                bitmap,
+                previous,
+                rect: r,
+                degrees,
+            })
+        }
+    }
+
+    /// Draws what was drawn since `begin_tilt`, turned in depth around the
+    /// vertical axis: positive degrees bring the left side closer and send
+    /// the right side back, in perspective.
+    pub fn end_tilt(&mut self, tilt: Option<Tilt>) {
+        let Some(Tilt {
+            bitmap,
+            previous,
+            rect: r,
+            degrees,
+        }) = tilt
+        else {
+            return;
+        };
+        self.transforms.pop();
+        let dc = self.gpu.dc.clone();
+        // SAFETY: Puts back the target `begin_tilt` replaced, then draws.
+        unsafe {
+            dc.SetTarget(&previous);
+            // Drawn at the origin so the turn is about the widget's middle.
+            self.transforms
+                .push(Matrix3x2::translation(r.x, r.y) * self.current());
+            self.apply();
+            let (cx, cy) = (r.w / 2.0, r.h / 2.0);
+            let turn = windows_numerics::Matrix4x4::translation(-cx, -cy, 0.0)
+                * windows_numerics::Matrix4x4::rotation_y(degrees)
+                * windows_numerics::Matrix4x4::perspective_projection(r.w.max(r.h) * 1.6)
+                * windows_numerics::Matrix4x4::translation(cx, cy, 0.0);
+            dc.DrawBitmap(
+                &bitmap,
+                Some(&D2D_RECT_F {
+                    left: 0.0,
+                    top: 0.0,
+                    right: r.w,
+                    bottom: r.h,
+                }),
+                self.opacity,
+                windows::Win32::Graphics::Direct2D::D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                None,
+                Some(&turn),
+            );
+            self.transforms.pop();
+            self.apply();
+        }
+    }
+
     /// Draws `f` at `opacity` (multiplied with the current opacity).
     pub fn faded(&mut self, opacity: f32, f: impl FnOnce(&mut Self)) {
         let before = self.opacity;
@@ -858,4 +946,12 @@ impl Drop for Painter<'_> {
         // SAFETY: Leaves the context untransformed for the next frame.
         unsafe { self.gpu.dc.SetTransform(&Matrix3x2::identity()) };
     }
+}
+
+/// A widget being drawn for a turn in depth (see `Painter::begin_tilt`).
+pub struct Tilt {
+    bitmap: ID2D1Bitmap1,
+    previous: windows::Win32::Graphics::Direct2D::ID2D1Image,
+    rect: Rect,
+    degrees: f32,
 }

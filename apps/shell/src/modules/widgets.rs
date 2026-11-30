@@ -1,5 +1,7 @@
-//! The desktop's widgets: clocks, what is playing, the month, notes and
-//! the system's load, drawn in the theme's colours over frosted glass.
+//! Norbanner's desktop: the wallpaper, the Desktop folder's icons and the
+//! widgets (clocks, what is playing and its lyrics, the month, notes and
+//! the system's load), drawn in the theme's colours over frosted glass,
+//! flat or turned in depth.
 //!
 //! In edit mode each widget can be dragged, resized from its corner,
 //! restyled, recoloured or removed, and a toolbar adds new ones.
@@ -23,7 +25,18 @@ use crate::{
 };
 
 /// Kinds the toolbar can add, in its order.
-pub const KINDS: [&str; 5] = ["clock", "music", "calendar", "notes", "system"];
+pub const KINDS: [&str; 6] = ["clock", "music", "lyrics", "calendar", "notes", "system"];
+
+/// Size of an icon's cell on the desktop, in logical pixels.
+pub const CELL: (f32, f32) = (84.0, 96.0);
+
+/// One item of the Desktop folder as the desktop draws it.
+pub struct DeskIcon {
+    pub id: String,
+    pub name: String,
+    pub rect: Rect,
+    pub selected: bool,
+}
 
 /// Grid widgets snap to while moved or resized, in logical pixels.
 pub const GRID: f32 = 8.0;
@@ -62,8 +75,31 @@ fn accent(ui: &Ui, widget: &Widget) -> (Color, Color, Color) {
 
 /// Draws every widget of this screen and, while editing, the grid, the
 /// handles and the toolbar. Returns where each widget went.
-pub fn draw(ui: &mut Ui, bounds: Rect, widgets: &[Widget], view: DeskView) -> Vec<(usize, Rect)> {
+pub fn draw(
+    ui: &mut Ui,
+    bounds: Rect,
+    widgets: &[Widget],
+    view: DeskView,
+    desk_icons: &[DeskIcon],
+    dragged: Option<(usize, (f32, f32))>,
+) -> Vec<(usize, Rect)> {
     let mut placed = Vec::new();
+    wallpaper(ui, bounds);
+    for (i, icon) in desk_icons.iter().enumerate() {
+        match dragged {
+            // A dragged icon follows the pointer.
+            Some((d, (x, y))) if d == i => {
+                let moved = Rect::new(
+                    x - icon.rect.w / 2.0,
+                    y - icon.rect.h / 3.0,
+                    icon.rect.w,
+                    icon.rect.h,
+                );
+                desk_icon(ui, icon, moved);
+            }
+            _ => desk_icon(ui, icon, icon.rect),
+        }
+    }
     if view.editing {
         ui.p.rect(bounds, 0.0, ui.pal.scrim.with_alpha(0.5));
         grid(ui, bounds);
@@ -74,16 +110,22 @@ pub fn draw(ui: &mut Ui, bounds: Rect, widgets: &[Widget], view: DeskView) -> Ve
         }
         let r = rect_of(widget, bounds);
         placed.push((i, r));
+        // Turned in depth only when shown as is: flat while editing, so the
+        // handles line up.
+        let tilt =
+            ui.p.begin_tilt(r, if view.editing { 0.0 } else { widget.tilt });
         card(ui, widget, r, bounds);
         let inner = r.inset(ui.t.padding.large);
         match widget.kind.as_str() {
             "clock" => clock(ui, widget, inner),
-            "music" => music(ui, widget, inner),
+            "music" => music(ui, widget, r, inner),
+            "lyrics" => lyrics(ui, widget, inner),
             "calendar" => month(ui, widget, inner),
             "notes" => notes(ui, widget, inner, i, view),
             "system" => system(ui, widget, inner),
             _ => {}
         }
+        ui.p.end_tilt(tilt);
         if view.editing {
             handles(ui, i, r);
         }
@@ -92,6 +134,54 @@ pub fn draw(ui: &mut Ui, bounds: Rect, widgets: &[Widget], view: DeskView) -> Ve
         toolbar(ui, bounds, view.screen);
     }
     placed
+}
+
+/// The wallpaper over the whole screen, filled as Windows shows it.
+fn wallpaper(ui: &mut Ui, bounds: Rect) {
+    match ui.state.wallpaper.clone() {
+        Some((generation, image)) => {
+            let key = state::image_key(&format!("desk-wallpaper:{generation}"));
+            ui.p.image(key, &image, bounds, 0.0);
+        }
+        None => ui.p.rect(bounds, 0.0, ui.pal.surface_dim),
+    }
+}
+
+/// An item of the Desktop folder: its icon and name, highlighted when
+/// selected or under the pointer.
+fn desk_icon(ui: &mut Ui, icon: &DeskIcon, r: Rect) {
+    let p = *ui.pal;
+    if icon.selected {
+        ui.p.rect(r.inset(2.0), 10.0, p.primary.with_alpha(0.35));
+    } else if ui.hovered(r) {
+        ui.p.rect(r.inset(2.0), 10.0, p.on_surface.with_alpha(0.14));
+    }
+    let side = 46.0;
+    let image_rect = Rect::new(r.x + (r.w - side) / 2.0, r.y + 6.0, side, side);
+    match ui.state.icons.get(&icon.id) {
+        Some(image) => {
+            ui.p.image_fit(state::image_key(&icon.id), &image, image_rect)
+        }
+        None => {
+            ui.p.rect(image_rect.inset(6.0), 8.0, p.surface_container_high)
+        }
+    }
+    let label = Rect::new(
+        r.x + 2.0,
+        image_rect.bottom() + 2.0,
+        r.w - 4.0,
+        r.bottom() - image_rect.bottom() - 4.0,
+    );
+    let style = TextStyle::new(12.0).weight(500.0).center().wrap();
+    // A soft shadow keeps names readable on any wallpaper.
+    let shadow = Color::rgba(0.0, 0.0, 0.0, 0.75);
+    ui.p.text(
+        &icon.name,
+        Rect::new(label.x + 1.0, label.y + 1.0, label.w, label.h),
+        style,
+        shadow,
+    );
+    ui.p.text(&icon.name, label, style, Color::rgba(1.0, 1.0, 1.0, 1.0));
 }
 
 /// The card behind a widget: frosted wallpaper, a solid surface, or none.
@@ -152,7 +242,9 @@ fn clock(ui: &mut Ui, widget: &Widget, r: Rect) {
                 radius * 0.05,
                 p.on_surface,
             );
-            hand(ui, seconds / 60.0, radius * 0.82, radius * 0.02, main);
+            if widget.shows("seconds") {
+                hand(ui, seconds / 60.0, radius * 0.82, radius * 0.02, main);
+            }
             ui.p.circle(cx, cy, radius * 0.06, main);
         }
         "stacked" => {
@@ -172,18 +264,29 @@ fn clock(ui: &mut Ui, widget: &Widget, r: Rect) {
                 style,
                 p.on_surface,
             );
-            ui.p.text(
-                &format_date(c.year, c.month, c.day, "dddd d"),
-                Rect::new(r.x, top + line * 2.0, r.w, line * 0.3),
-                TextStyle::new(line * 0.2).weight(500.0).center(),
-                p.on_surface_variant,
-            );
+            if widget.shows("date") {
+                ui.p.text(
+                    &format_date(c.year, c.month, c.day, "dddd d"),
+                    Rect::new(r.x, top + line * 2.0, r.w, line * 0.3),
+                    TextStyle::new(line * 0.2).weight(500.0).center(),
+                    p.on_surface_variant,
+                );
+            }
         }
         _ => {
-            let size = (r.h * 0.55).min(r.w / 3.2);
-            let time = format!("{}:{:02}", c.hour_text(twelve), c.minute);
+            let seconds = widget.shows("seconds");
+            let size = (r.h * 0.55).min(r.w / if seconds { 4.6 } else { 3.2 });
+            let time = if seconds {
+                format!("{}:{:02}:{:02}", c.hour_text(twelve), c.minute, c.second)
+            } else {
+                format!("{}:{:02}", c.hour_text(twelve), c.minute)
+            };
             let date = format_date(c.year, c.month, c.day, "dddd, d MMMM");
-            let date_h = size * 0.32;
+            let date_h = if widget.shows("date") {
+                size * 0.32
+            } else {
+                0.0
+            };
             let top = r.y + (r.h - size * 1.15 - date_h * 1.4) / 2.0;
             ui.p.text_gradient(
                 &time,
@@ -211,25 +314,58 @@ fn capitalize(text: &str) -> String {
 
 // ---- music ---------------------------------------------------------------
 
-fn music(ui: &mut Ui, widget: &Widget, r: Rect) {
+fn format_time(seconds: f32) -> String {
+    let total = seconds.max(0.0) as u32;
+    format!("{}:{:02}", total / 60, total % 60)
+}
+
+/// The line being sung and the one after it, when lyrics are known.
+fn sung_line(ui: &Ui) -> Option<(String, Option<String>)> {
+    let view = ui.state.lyrics.as_ref()?;
+    let current = view.current?;
+    let line = view.lines.get(current)?.text.clone();
+    let next = view.lines.get(current + 1).map(|l| l.text.clone());
+    Some((line, next))
+}
+
+fn music(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     let t = *ui.t;
     let p = *ui.pal;
     let (main, on_main, _) = accent(ui, widget);
     let track = ui.state.media.clone();
     let s = text();
-    let minimal = widget.style == "minimal";
-    let cover = if minimal { 0.0 } else { r.h.min(r.w * 0.4) };
-    if !minimal {
+    let art = track.as_ref().and_then(|t| t.artwork.clone());
+    let art_key = state::image_key(&format!(
+        "cover:{}:{}",
+        track.as_ref().map_or("", |t| &t.title),
+        art.as_ref().map_or(0, |a| a.width)
+    ));
+    let style = widget.style.as_str();
+    // The cover tints the card: ambient light from the album.
+    if let Some(art) = &art
+        && widget.background != "none"
+    {
+        let radius = t.rounding.extra_large;
+        let amount = if style == "cover" { 1.0 } else { 0.28 };
+        ui.p.faded(amount, |painter| painter.image(art_key, art, card, radius));
+        if style == "cover" {
+            // Darker towards the bottom, where the text sits.
+            let fade = Rect::new(card.x, card.y + card.h * 0.3, card.w, card.h * 0.7);
+            ui.p.rect_gradient(
+                fade,
+                radius,
+                p.surface.with_alpha(0.0),
+                p.surface.with_alpha(0.92),
+            );
+        }
+    }
+    let cover_on = widget.shows("cover") && style == "card";
+    let cover = if cover_on { r.h.min(r.w * 0.38) } else { 0.0 };
+    if cover_on {
         let cover_rect = Rect::new(r.x, r.y + (r.h - cover) / 2.0, cover, cover);
-        match track.as_ref().and_then(|t| t.artwork.clone()) {
-            Some(art) => {
-                let key = state::image_key(&format!(
-                    "cover:{}:{}",
-                    track.as_ref().map_or("", |t| &t.title),
-                    art.width
-                ));
-                ui.p.image(key, &art, cover_rect, t.rounding.large);
-            }
+        ui.p.glow(cover_rect, t.rounding.large, main.with_alpha(0.55), 14.0);
+        match &art {
+            Some(art) => ui.p.image(art_key, art, cover_rect, t.rounding.large),
             None => {
                 ui.p.rect(cover_rect, t.rounding.large, p.surface_container_high);
                 let (cx, cy) = cover_rect.center();
@@ -244,7 +380,8 @@ fn music(ui: &mut Ui, widget: &Widget, r: Rect) {
             }
         }
     }
-    let gap = if minimal { 0.0 } else { t.spacing.large };
+    let centered = style != "card";
+    let gap = if cover_on { t.spacing.large } else { 0.0 };
     let x = r.x + cover + gap;
     let w = r.w - cover - gap;
     let (title, artist) = match &track {
@@ -258,83 +395,217 @@ fn music(ui: &mut Ui, widget: &Widget, r: Rect) {
         ),
         None => (s.nothing_playing.to_string(), String::new()),
     };
-    let button = (r.h * 0.3).clamp(28.0, 48.0);
-    let title_h = t.font.large * 1.4;
-    let artist_h = t.font.normal * 1.4;
-    let bar_h = 4.0;
-    let total = title_h + artist_h + t.spacing.medium + bar_h + t.spacing.medium + button;
-    let mut y = r.y + (r.h - total).max(0.0) / 2.0;
-    let align = |style: TextStyle| if minimal { style.center() } else { style };
-    ui.p.text(
-        &title,
-        Rect::new(x, y, w, title_h),
-        align(TextStyle::new(t.font.large).weight(600.0)),
-        p.on_surface,
-    );
-    y += title_h;
-    ui.p.text(
-        &artist,
-        Rect::new(x, y, w, artist_h),
-        align(TextStyle::new(t.font.normal)),
-        main,
-    );
-    y += artist_h + t.spacing.medium;
-    // Progress.
-    let bar = Rect::new(x, y, w, bar_h);
-    ui.p.rect(bar, bar_h / 2.0, p.surface_container_highest);
-    if let Some(timeline) = track.as_ref().and_then(|t| t.timeline) {
-        let duration = timeline.duration.as_secs_f32();
-        if duration > 0.0 {
-            let done =
-                (timeline.position_at(Instant::now()).as_secs_f32() / duration).clamp(0.0, 1.0);
-            ui.p.rect(
-                Rect::new(bar.x, bar.y, (bar.w * done).max(bar_h), bar_h),
-                bar_h / 2.0,
-                main,
-            );
+    let lyric = if widget.shows("lyrics") {
+        sung_line(ui)
+    } else {
+        None
+    };
+    let button = (r.h * 0.26).clamp(26.0, 44.0);
+    let play = button * 1.25;
+    let title_h = if widget.shows("title") {
+        t.font.large * 1.45
+    } else {
+        0.0
+    };
+    let artist_h = if widget.shows("artist") {
+        t.font.normal * 1.4
+    } else {
+        0.0
+    };
+    let lyric_h = if lyric.is_some() {
+        t.font.normal * 1.5
+    } else {
+        0.0
+    };
+    let bar_h = if widget.shows("progress") { 5.0 } else { 0.0 };
+    let time_h = if widget.shows("time") {
+        t.font.smaller * 1.5
+    } else {
+        0.0
+    };
+    let controls_h = if widget.shows("controls") { play } else { 0.0 };
+    let total = title_h + artist_h + lyric_h + bar_h + time_h + controls_h + t.spacing.small * 3.0;
+    let mut y = if style == "cover" {
+        (r.bottom() - total).max(r.y)
+    } else {
+        r.y + (r.h - total).max(0.0) / 2.0
+    };
+    let align = |style: TextStyle| if centered { style.center() } else { style };
+    if title_h > 0.0 {
+        ui.p.text(
+            &title,
+            Rect::new(x, y, w, title_h),
+            align(TextStyle::new(t.font.large).weight(650.0)),
+            p.on_surface,
+        );
+        y += title_h;
+    }
+    if artist_h > 0.0 {
+        ui.p.text(
+            &artist,
+            Rect::new(x, y, w, artist_h),
+            align(TextStyle::new(t.font.normal).weight(500.0)),
+            main,
+        );
+        y += artist_h;
+    }
+    if let Some((line, _)) = &lyric {
+        ui.p.text(
+            line,
+            Rect::new(x, y, w, lyric_h),
+            align(TextStyle::new(t.font.normal)),
+            p.on_surface_variant,
+        );
+        y += lyric_h;
+    }
+    y += t.spacing.small;
+    let timeline = track.as_ref().and_then(|t| t.timeline);
+    let (position, duration) = timeline.map_or((0.0, 0.0), |timeline| {
+        (
+            timeline.position_at(Instant::now()).as_secs_f32(),
+            timeline.duration.as_secs_f32(),
+        )
+    });
+    let done = if duration > 0.0 {
+        (position / duration).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if bar_h > 0.0 {
+        let bar = Rect::new(x, y, w, bar_h);
+        ui.p.rect(bar, bar_h / 2.0, p.on_surface.with_alpha(0.15));
+        let filled = (bar.w * done).max(bar_h);
+        ui.p.rect_gradient(
+            Rect::new(bar.x, bar.y, filled, bar_h),
+            bar_h / 2.0,
+            main,
+            p.secondary,
+        );
+        ui.p.circle(bar.x + filled, bar.y + bar_h / 2.0, bar_h * 1.3, main);
+        y += bar_h + t.spacing.small;
+    }
+    if time_h > 0.0 && duration > 0.0 {
+        let style = TextStyle::new(t.font.smaller);
+        ui.p.text(
+            &format_time(position),
+            Rect::new(x, y, w / 2.0, time_h),
+            style,
+            p.on_surface_variant,
+        );
+        let total_text = format_time(duration);
+        let (tw, _) = ui.p.measure(&total_text, style);
+        ui.p.text(
+            &total_text,
+            Rect::new(x + w - tw, y, tw, time_h),
+            style,
+            p.on_surface_variant,
+        );
+    }
+    y += time_h + t.spacing.small;
+    if controls_h > 0.0 {
+        let playing = track.as_ref().is_some_and(|t| t.playing);
+        let row = button * 2.0 + play + t.spacing.medium * 2.0;
+        let mut bx = if centered { x + (w - row) / 2.0 } else { x };
+        let controls = [
+            (
+                icons::SKIP_PREVIOUS,
+                Control::Previous,
+                track.as_ref().is_some_and(|t| t.previous),
+                button,
+            ),
+            (
+                if playing {
+                    icons::PAUSE
+                } else {
+                    icons::PLAY_ARROW
+                },
+                Control::PlayPause,
+                track.as_ref().is_some_and(|t| t.toggle),
+                play,
+            ),
+            (
+                icons::SKIP_NEXT,
+                Control::Next,
+                track.as_ref().is_some_and(|t| t.next),
+                button,
+            ),
+        ];
+        for (glyph, control, enabled, size) in controls {
+            let b = Rect::new(bx, y + (play - size) / 2.0, size, size);
+            let is_play = control == Control::PlayPause;
+            if is_play && enabled {
+                ui.p.glow(b, size / 2.0, main.with_alpha(0.6), 10.0);
+            }
+            let (bg, fg) = if is_play {
+                (Some(main), on_main)
+            } else {
+                (None, p.on_surface)
+            };
+            if enabled {
+                ui.icon_button(b, glyph, size * 0.55, 1.0, bg, fg, Action::Media(control));
+            } else {
+                let (cx, cy) = b.center();
+                ui.p.icon(glyph, cx, cy, size * 0.55, 1.0, p.outline);
+            }
+            bx += size + t.spacing.medium;
         }
     }
-    y += bar_h + t.spacing.medium;
-    // Previous, play/pause, next.
-    let playing = track.as_ref().is_some_and(|t| t.playing);
-    let row = button * 3.0 + t.spacing.small * 2.0;
-    let mut bx = if minimal { x + (w - row) / 2.0 } else { x };
-    let controls = [
-        (
-            icons::SKIP_PREVIOUS,
-            Control::Previous,
-            track.as_ref().is_some_and(|t| t.previous),
-        ),
-        (
-            if playing {
-                icons::PAUSE
-            } else {
-                icons::PLAY_ARROW
-            },
-            Control::PlayPause,
-            track.as_ref().is_some_and(|t| t.toggle),
-        ),
-        (
-            icons::SKIP_NEXT,
-            Control::Next,
-            track.as_ref().is_some_and(|t| t.next),
-        ),
-    ];
-    for (glyph, control, enabled) in controls {
-        let b = Rect::new(bx, y, button, button);
-        let play = control == Control::PlayPause;
-        let (bg, fg) = if play {
-            (Some(main), on_main)
+}
+
+// ---- lyrics --------------------------------------------------------------
+
+fn lyrics(ui: &mut Ui, widget: &Widget, r: Rect) {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, _, _) = accent(ui, widget);
+    let track = ui.state.media.clone();
+    let mut y = r.y;
+    if widget.shows("title")
+        && let Some(track) = &track
+    {
+        let head = t.font.smaller * 1.6;
+        let label = if track.artist.is_empty() {
+            track.title.clone()
         } else {
-            (None, p.on_surface)
+            format!("{} · {}", track.title, track.artist)
         };
-        if enabled {
-            ui.icon_button(b, glyph, button * 0.55, 1.0, bg, fg, Action::Media(control));
+        ui.p.text(
+            &label,
+            Rect::new(r.x, y, r.w, head),
+            TextStyle::new(t.font.smaller).weight(500.0).center(),
+            p.on_surface_variant,
+        );
+        y += head;
+    }
+    let area = Rect::new(r.x, y, r.w, r.bottom() - y);
+    let Some((line, next)) = sung_line(ui) else {
+        let note = if track.is_none() {
+            text().nothing_playing
         } else {
-            let (cx, cy) = b.center();
-            ui.p.icon(glyph, cx, cy, button * 0.55, 1.0, p.outline);
+            crate::strings::word("nothing_lyrics")
+        };
+        ui.p.text(
+            note,
+            area,
+            TextStyle::new(t.font.normal).center(),
+            p.on_surface_variant,
+        );
+        return;
+    };
+    let size = (area.h * 0.3).clamp(14.0, 34.0);
+    let strong = TextStyle::new(size).weight(650.0).center();
+    match next {
+        Some(next) if widget.style != "single" => {
+            let first = Rect::new(area.x, area.y, area.w, area.h * 0.58);
+            ui.p.text_gradient(&line, first, strong, main, p.secondary);
+            ui.p.text(
+                &next,
+                Rect::new(area.x, first.bottom(), area.w, area.h - first.h),
+                TextStyle::new(size * 0.7).center(),
+                p.on_surface_variant.with_alpha(0.75),
+            );
         }
-        bx += button + t.spacing.small;
+        _ => ui.p.text_gradient(&line, area, strong, main, p.secondary),
     }
 }
 
@@ -600,7 +871,14 @@ fn toolbar(ui: &mut Ui, bounds: Rect, screen: u32) {
     let t = *ui.t;
     let p = *ui.pal;
     let s = text();
-    let names = [s.w_clock, s.w_music, s.w_calendar, s.w_notes, s.w_system];
+    let names = [
+        s.w_clock,
+        s.w_music,
+        crate::strings::word("lyrics"),
+        s.w_calendar,
+        s.w_notes,
+        s.w_system,
+    ];
     let style = TextStyle::new(t.font.normal).weight(500.0).center();
     let chip_h = 40.0;
     let pad = 16.0;

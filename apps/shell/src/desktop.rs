@@ -67,6 +67,8 @@ pub struct DesktopLayer {
     pub hits: Vec<Hit>,
     /// Where each widget was drawn: its index and rectangle.
     pub placed: Vec<(usize, Rect)>,
+    /// Where each desktop item was drawn: its id and rectangle.
+    pub icons: Vec<(String, Rect)>,
     pub pointer: Option<(f32, f32)>,
     pub pressed: Option<crate::actions::Action>,
     pub drag: Option<Drag>,
@@ -119,6 +121,7 @@ impl DesktopLayer {
             covered: false,
             hits: Vec::new(),
             placed: Vec::new(),
+            icons: Vec::new(),
             pointer: None,
             pressed: None,
             drag: None,
@@ -241,12 +244,11 @@ impl DesktopLayer {
         self.raised
     }
 
-    /// Takes the mouse where it is over a widget (or anywhere while
-    /// editing) and the desktop is what shows there; lets it through
-    /// everywhere else.
+    /// Takes the mouse wherever the desktop is what shows (it is the whole
+    /// desktop: wallpaper, icons and widgets); lets it through to the
+    /// applications everywhere else.
     pub fn update_transparency(&mut self, cursor: Option<(f32, f32)>, screen_point: POINT) {
-        let over = cursor
-            .is_some_and(|(x, y)| self.raised || self.placed.iter().any(|(_, r)| r.contains(x, y)));
+        let over = cursor.is_some();
         let interactive = over && (self.raised || self.desktop_shows_at(screen_point));
         let transparent = !interactive && self.drag.is_none();
         if transparent != self.transparent {
@@ -328,6 +330,30 @@ impl DesktopLayer {
             self.dirty = true;
         }
         changed
+    }
+
+    /// The screen's work area (without the bar and frame) in logical
+    /// pixels, from the screen's top-left corner.
+    pub fn work_area(&self) -> Rect {
+        // SAFETY: Read-only queries.
+        let work = unsafe {
+            let monitor = MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return self.bounds();
+            }
+            info.rcWork
+        };
+        let s = self.scale;
+        Rect::new(
+            (work.left - self.rect.left) as f32 / s,
+            (work.top - self.rect.top) as f32 / s,
+            (work.right - work.left) as f32 / s,
+            (work.bottom - work.top) as f32 / s,
+        )
     }
 
     /// The screen in logical pixels, from its top-left corner.

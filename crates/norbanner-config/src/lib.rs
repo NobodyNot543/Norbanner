@@ -345,17 +345,83 @@ section!(
         height: f32 = 160.0,
         /// The text of a `notes` widget.
         text: String = String::new(),
+        /// The pieces it shows (see `WIDGET_PARTS`); empty shows its defaults.
+        parts: Vec<String> = Vec::new(),
+        /// Turned in depth, in degrees: positive brings its left side
+        /// closer and sends the right side back; 0 is flat.
+        tilt: f32 = 0.0,
     }
 );
 
 /// Styles each widget kind offers, the first being its default.
 pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
     ("clock", &["digital", "analog", "stacked"]),
-    ("music", &["card", "minimal"]),
+    ("music", &["card", "cover", "minimal"]),
+    ("lyrics", &["lines", "single"]),
     ("calendar", &["month"]),
     ("notes", &["paper"]),
     ("system", &["rings", "bars"]),
 ];
+
+/// Pieces each widget kind can show or hide, and whether each shows by
+/// default.
+pub const WIDGET_PARTS: &[(&str, &[(&str, bool)])] = &[
+    ("clock", &[("date", true), ("seconds", false)]),
+    (
+        "music",
+        &[
+            ("cover", true),
+            ("title", true),
+            ("artist", true),
+            ("progress", true),
+            ("time", true),
+            ("controls", true),
+            ("lyrics", false),
+        ],
+    ),
+    ("lyrics", &[("title", true)]),
+];
+
+impl Widget {
+    /// Whether it shows `part` (its own choice, or the kind's default).
+    #[must_use]
+    pub fn shows(&self, part: &str) -> bool {
+        if self.parts.is_empty() {
+            WIDGET_PARTS
+                .iter()
+                .find(|(kind, _)| *kind == self.kind)
+                .and_then(|(_, parts)| parts.iter().find(|(p, _)| *p == part))
+                .is_some_and(|(_, on)| *on)
+        } else {
+            self.parts.iter().any(|p| p == part)
+        }
+    }
+
+    /// Shows or hides `part`, starting from the defaults.
+    pub fn set_part(&mut self, part: &str, on: bool) {
+        if self.parts.is_empty() {
+            self.parts = WIDGET_PARTS
+                .iter()
+                .find(|(kind, _)| *kind == self.kind)
+                .map(|(_, parts)| {
+                    parts
+                        .iter()
+                        .filter(|(_, on)| *on)
+                        .map(|(p, _)| (*p).to_string())
+                        .collect()
+                })
+                .unwrap_or_default();
+        }
+        self.parts.retain(|p| p != part);
+        if on {
+            self.parts.push(part.to_string());
+        }
+        // Nothing left: a marker keeps "all hidden" from meaning defaults.
+        if self.parts.is_empty() {
+            self.parts.push("none".into());
+        }
+    }
+}
 
 /// Smallest size of each widget kind, in logical pixels.
 #[must_use]
@@ -366,6 +432,7 @@ pub fn widget_min_size(kind: &str) -> (f32, f32) {
         "calendar" => (230.0, 230.0),
         "notes" => (180.0, 140.0),
         "system" => (220.0, 110.0),
+        "lyrics" => (260.0, 90.0),
         _ => (120.0, 80.0),
     }
 }
@@ -384,7 +451,15 @@ fn widget(kind: &str, x: f32, y: f32, width: f32, height: f32) -> Widget {
 section!(
     /// Norbanner's own desktop: widgets over the wallpaper, behind windows.
     Desktop {
+        /// Norbanner's own desktop in place of Windows': the wallpaper, the
+        /// Desktop folder's icons and widgets.
         enabled: bool = true,
+        /// Show the Desktop folder's files and shortcuts.
+        icons: bool = true,
+        /// Where each desktop item sits: its id (path, lowercase) and its
+        /// cell (column, row). Unknown items fill the first free cells; at
+        /// first the layout comes from Windows' desktop.
+        icon_cells: std::collections::BTreeMap<String, [u32; 2]> = std::collections::BTreeMap::new(),
         widgets: Vec<Widget> = vec![
             widget("clock", 0.05, 0.08, 330.0, 170.0),
             widget("music", 0.05, 0.3, 360.0, 150.0),
@@ -459,6 +534,7 @@ impl Config {
             w.height = w.height.clamp(min_h, 2000.0);
             w.x = w.x.clamp(0.0, 0.98);
             w.y = w.y.clamp(0.0, 0.98);
+            w.tilt = w.tilt.clamp(-35.0, 35.0);
         }
         let s = &mut self.services;
         s.max_volume = s.max_volume.clamp(0.1, 1.0);
