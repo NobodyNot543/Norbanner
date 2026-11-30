@@ -1521,6 +1521,9 @@ impl App {
                         _ => None,
                     });
                 match action {
+                    Some(Action::OpenTrayApp(path)) => {
+                        return self.tray_menu(i, &path, x, y);
+                    }
                     Some(Action::Launch(id)) => (id, Vec::new()),
                     Some(Action::LauncherRun(n)) => match self.launcher.items.get(n) {
                         Some(item) => match &item.kind {
@@ -1564,6 +1567,29 @@ impl App {
             Some(PIN) => self.perform(Action::TogglePin(app_id)),
             Some(NEW) => self.perform(Action::Launch(app_id)),
             Some(CLOSE) => shell_launcher::close(&windows),
+            _ => {}
+        }
+        self.mark_all_dirty();
+    }
+
+    /// The menu of an app in the background apps bubble: bring it forward,
+    /// show its program in its folder, or close it.
+    fn tray_menu(&mut self, i: usize, path: &str, x: i32, y: i32) {
+        use crate::menu::Entry;
+        let word = crate::strings::word;
+        let entries = vec![
+            Entry::Icon(1, word("open").into(), crate::icons::APPS),
+            Entry::Icon(2, word("reveal").into(), crate::icons::FOLDER),
+            Entry::Separator,
+            Entry::Icon(3, strings::text().tray_close.into(), crate::icons::CLOSE),
+        ];
+        let screen = &self.screens[i];
+        let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
+        let chosen = crate::menu::show_entries(self.menu_ctx(), owner, left + x, top + y, &entries);
+        match chosen {
+            Some(1) => self.perform(Action::OpenTrayApp(path.to_string())),
+            Some(2) => norbanner_shell::desktop_items::reveal(std::path::Path::new(path)),
+            Some(3) => self.perform(Action::CloseTrayApp(path.to_string())),
             _ => {}
         }
         self.mark_all_dirty();
@@ -2711,7 +2737,6 @@ impl App {
                                 app.icon.as_ref().map_or(0, |i| i.bgra.len())
                             )),
                             path: app.path,
-                            name: app.name,
                             icon: app.icon.map(Arc::new),
                         })
                         .collect();

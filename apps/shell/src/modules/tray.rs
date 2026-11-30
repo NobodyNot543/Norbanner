@@ -1,14 +1,14 @@
 //! A bubble out of the bar beside the tray button, while the pointer rests
 //! on it: the icons of the apps running in the background (those with an
-//! icon in Windows' notification area). Clicking one brings the app
-//! forward; its ✕ closes it.
+//! icon in Windows' notification area), on soft tiles. A click brings an
+//! app forward; a right-click opens its menu (open, show in its folder,
+//! close).
 
 use norbanner_core::geom::Rect;
 
 use crate::{
     actions::Action,
     icons,
-    render::paint::TextStyle,
     ui::{Ctx, Ui},
 };
 
@@ -16,10 +16,6 @@ const COLUMNS: usize = 4;
 
 fn cell(ctx: &Ctx) -> f32 {
     ctx.t.bar_inner * 0.95
-}
-
-fn label_height(ctx: &Ctx) -> f32 {
-    ctx.t.font.small * 1.8
 }
 
 pub fn size(ctx: &Ctx) -> (f32, f32) {
@@ -30,7 +26,7 @@ pub fn size(ctx: &Ctx) -> (f32, f32) {
     let c = cell(ctx);
     (
         columns as f32 * c + t.padding.medium * 2.0,
-        rows as f32 * c + label_height(ctx) + t.padding.medium * 2.0,
+        rows as f32 * c + t.padding.medium * 2.0,
     )
 }
 
@@ -39,10 +35,8 @@ pub fn draw(ui: &mut Ui, rect: Rect) {
     let pal = *ui.pal;
     let ctx = ui.ctx();
     let c = cell(&ctx);
-    let label_h = label_height(&ctx);
     let area = rect.inset(t.padding.medium);
     let apps = ui.state.tray.clone();
-    let mut hovered_name = None;
     for (i, app) in apps.iter().enumerate() {
         let r = Rect::new(
             area.x + (i % COLUMNS) as f32 * c,
@@ -51,16 +45,19 @@ pub fn draw(ui: &mut Ui, rect: Rect) {
             c,
         );
         let tile = r.inset(t.padding.extra_small);
+        let radius = tile.w * 0.3;
         let over = ui.hovered(tile);
-        if ui.button(
-            tile,
-            t.rounding.medium,
-            pal.on_surface,
-            Action::OpenTrayApp(app.path.clone()),
-        ) {
-            hovered_name = Some(app.name.clone());
+        // A soft tile, lit and glowing under the pointer.
+        if over {
+            ui.p.glow(tile, radius, pal.primary.with_alpha(0.25), 6.0);
         }
-        let side = tile.w * 0.58;
+        ui.p.rect(
+            tile,
+            radius,
+            pal.on_surface.with_alpha(if over { 0.14 } else { 0.06 }),
+        );
+        ui.click(tile, Action::OpenTrayApp(app.path.clone()));
+        let side = tile.w * if over { 0.64 } else { 0.58 };
         let (cx, cy) = tile.center();
         let icon_rect = Rect::new(cx - side / 2.0, cy - side / 2.0, side, side);
         // The program's own icon (sharp at any size); until it loads, the
@@ -72,41 +69,5 @@ pub fn draw(ui: &mut Ui, rect: Rect) {
         } else {
             ui.p.icon(icons::APPS, cx, cy, side, 0.0, pal.on_surface_variant);
         }
-        // Close, in the corner while the pointer is on the app. Pushed after
-        // the tile so it wins the click.
-        if over {
-            let x_side = tile.w * 0.42;
-            let close = Rect::new(
-                tile.right() - x_side * 0.8,
-                tile.y - x_side * 0.2,
-                x_side,
-                x_side,
-            );
-            if ui.icon_button(
-                close,
-                icons::CLOSE,
-                x_side * 0.7,
-                0.0,
-                Some(pal.error_container),
-                pal.on_error_container,
-                Action::CloseTrayApp(app.path.clone()),
-            ) {
-                hovered_name = Some(format!(
-                    "{} · {}",
-                    crate::strings::text().tray_close,
-                    app.name
-                ));
-            }
-        }
     }
-    // The name of the app under the pointer.
-    let rows = apps.len().max(1).div_ceil(COLUMNS) as f32;
-    let label = Rect::new(area.x, area.y + rows * c, area.w, label_h);
-    let name = hovered_name.unwrap_or_else(|| crate::strings::text().tray_title.to_string());
-    ui.p.text(
-        &name,
-        label,
-        TextStyle::new(t.font.small).weight(500.0).center(),
-        pal.on_surface_variant,
-    );
 }

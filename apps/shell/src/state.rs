@@ -180,7 +180,6 @@ pub struct SystemState {
 pub struct TrayEntry {
     /// The running program, opened again on a click.
     pub path: String,
-    pub name: String,
     /// Image cache key of its icon.
     pub key: u64,
     pub icon: Option<Arc<IconImage>>,
