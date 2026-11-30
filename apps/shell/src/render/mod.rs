@@ -228,6 +228,12 @@ impl Gpu {
         Ok(())
     }
 
+    /// Width and height `text` takes in `style`, in logical pixels, outside
+    /// any frame (to size a window before drawing it).
+    pub fn measure(&self, text: &str, style: paint::TextStyle) -> (f32, f32) {
+        Painter::new(self, 96.0).measure(text, style)
+    }
+
     /// Whether the device still works (it is lost when the driver resets).
     pub fn is_lost(&self) -> bool {
         // SAFETY: Read-only status query.

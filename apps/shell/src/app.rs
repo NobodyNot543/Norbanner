@@ -1513,7 +1513,7 @@ impl App {
             )));
         }
         let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
-        let chosen = crate::menu::show(owner, left + x, top + y, &items, self.is_dark());
+        let chosen = crate::menu::show(self.menu_ctx(), owner, left + x, top + y, &items);
         match chosen {
             Some(PIN) => self.perform(Action::TogglePin(app_id)),
             Some(NEW) => self.perform(Action::Launch(app_id)),
@@ -1521,6 +1521,14 @@ impl App {
             _ => {}
         }
         self.mark_all_dirty();
+    }
+
+    /// What menus need to draw themselves.
+    fn menu_ctx(&self) -> crate::menu::Ctx<'_> {
+        crate::menu::Ctx {
+            gpu: &self.gpu,
+            palette: self.theme.palette,
+        }
     }
 
     /// Whether the shell is in its dark mode.

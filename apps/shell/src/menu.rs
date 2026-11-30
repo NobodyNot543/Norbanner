@@ -1,10 +1,13 @@
-//! A right-click menu: Windows' own popup menu, in the shell's light or
-//! dark mode.
+//! Right-click menus, drawn by Norbanner (see `popup`): its own entries
+//! and, for files and the desktop, Windows' own commands (Open with, Send
+//! to, New, Paste…) read from the menu Windows builds for them.
 
+use std::sync::Arc;
+
+use norbanner_theme::Palette;
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
-        System::LibraryLoader::{GetProcAddress, LoadLibraryW},
         UI::{
             Shell::{
                 BHID_SFUIObject, CMF_CANRENAME, CMF_NORMAL, CMIC_MASK_PTINVOKE,
@@ -12,31 +15,45 @@ use windows::{
                 IShellItem, SHCreateItemFromParsingName, SHGetDesktopFolder,
             },
             WindowsAndMessaging::{
-                AppendMenuW, CreatePopupMenu, DestroyMenu, GetMenuItemCount, HMENU, MF_CHECKED,
-                MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW, SW_SHOWNORMAL,
-                SetForegroundWindow, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-                TrackPopupMenuEx, WM_NULL,
+                CreatePopupMenu, DestroyMenu, GetMenuItemCount, GetMenuItemInfoW, HMENU,
+                MENUITEMINFOW, MFS_CHECKED, MFS_DEFAULT, MFS_DISABLED, MFT_SEPARATOR, MIIM_BITMAP,
+                MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING, MIIM_SUBMENU, SW_SHOWNORMAL,
             },
         },
     },
-    core::{HSTRING, Interface, PCSTR, PCWSTR, PSTR, w},
+    core::{HSTRING, Interface, PCSTR, PCWSTR, PSTR, PWSTR},
 };
 
-/// One line of the menu; `None` draws a separator.
+use crate::{
+    popup::{self, Look, Node},
+    render::Gpu,
+};
+
+/// One line of a simple menu; `None` draws a separator.
 pub type Item<'a> = Option<(u32, &'a str)>;
 
-/// A line of a menu with submenus and check marks.
+/// A line of a menu with submenus, check marks and icons.
 pub enum Entry {
     Item(u32, String),
+    /// An item with a Material Symbols icon.
+    Icon(u32, String, char),
     /// An item with a check mark when `true`.
     Check(u32, String, bool),
     Separator,
-    Sub(String, Vec<Entry>),
+    /// A submenu with an icon.
+    SubIcon(String, char, Vec<Entry>),
+}
+
+/// What a menu needs to draw itself: the renderer and the theme.
+#[derive(Clone, Copy)]
+pub struct Ctx<'a> {
+    pub gpu: &'a Gpu,
+    pub palette: Palette,
 }
 
 /// Shows the menu at the screen point (`x`, `y`) and waits for a choice:
 /// the chosen item's id, or `None` if the menu was dismissed.
-pub fn show(owner: HWND, x: i32, y: i32, items: &[Item], dark: bool) -> Option<u32> {
+pub fn show(ctx: Ctx, owner: HWND, x: i32, y: i32, items: &[Item]) -> Option<u32> {
     let entries: Vec<Entry> = items
         .iter()
         .map(|item| match item {
@@ -44,86 +61,47 @@ pub fn show(owner: HWND, x: i32, y: i32, items: &[Item], dark: bool) -> Option<u
             None => Entry::Separator,
         })
         .collect();
-    show_entries(owner, x, y, &entries, dark)
+    show_entries(ctx, owner, x, y, &entries)
 }
 
-/// As `show`, with submenus and check marks.
-pub fn show_entries(owner: HWND, x: i32, y: i32, entries: &[Entry], dark: bool) -> Option<u32> {
-    set_dark(dark);
-    // SAFETY: The menu is created, shown and destroyed here (submenus with
-    // it); the strings outlive the AppendMenuW calls that copy them.
-    unsafe {
-        let menu = build(entries)?;
-        // The owner must be in front, or the menu would not close when the
-        // pointer clicks elsewhere.
-        let _ = SetForegroundWindow(owner);
-        let chosen = TrackPopupMenuEx(
-            menu,
-            (TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_LEFTALIGN).0,
-            x,
-            y,
-            owner,
-            None,
-        );
-        let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
-        let _ = DestroyMenu(menu);
-        (chosen.0 > 0).then_some(chosen.0 as u32)
-    }
+/// As `show`, with submenus, check marks and icons.
+pub fn show_entries(ctx: Ctx, owner: HWND, x: i32, y: i32, entries: &[Entry]) -> Option<u32> {
+    let nodes = nodes(entries, 0);
+    popup::run(
+        ctx.gpu,
+        owner,
+        x,
+        y,
+        nodes,
+        Look {
+            palette: ctx.palette,
+        },
+        &mut |_| Vec::new(),
+    )
 }
 
-unsafe fn build(entries: &[Entry]) -> Option<HMENU> {
-    // SAFETY: Guaranteed by the caller: the menu is destroyed by it, which
-    // destroys the submenus attached here.
-    unsafe {
-        let menu = CreatePopupMenu().ok()?;
-        for entry in entries {
-            match entry {
-                Entry::Item(id, label) | Entry::Check(id, label, _) => {
-                    let checked = matches!(entry, Entry::Check(_, _, true));
-                    let label = HSTRING::from(label.as_str());
-                    let flags = if checked {
-                        MF_STRING | MF_CHECKED
-                    } else {
-                        MF_STRING
-                    };
-                    let _ = AppendMenuW(menu, flags, *id as usize, PCWSTR(label.as_ptr()));
-                }
-                Entry::Separator => {
-                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-                }
-                Entry::Sub(label, children) => {
-                    if let Some(sub) = build(children) {
-                        let label = HSTRING::from(label.as_str());
-                        let _ = AppendMenuW(menu, MF_POPUP, sub.0 as usize, PCWSTR(label.as_ptr()));
-                    }
-                }
-            }
-        }
-        Some(menu)
-    }
-}
-
-/// Popup menus follow the app's preferred mode, which only uxtheme's
-/// unnamed exports set (ordinals 135 and 136, used by Windows' own apps).
-fn set_dark(dark: bool) {
-    type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;
-    type FlushMenuThemes = unsafe extern "system" fn();
-    // SAFETY: Both exports exist since Windows 10 1903 with these
-    // signatures; a missing one is skipped.
-    unsafe {
-        let Ok(uxtheme) = LoadLibraryW(w!("uxtheme.dll")) else {
-            return;
-        };
-        if let Some(set) = GetProcAddress(uxtheme, PCSTR(135 as *const u8)) {
-            let set: SetPreferredAppMode = std::mem::transmute(set);
-            // 2: always dark, 3: always light.
-            set(if dark { 2 } else { 3 });
-        }
-        if let Some(flush) = GetProcAddress(uxtheme, PCSTR(136 as *const u8)) {
-            let flush: FlushMenuThemes = std::mem::transmute(flush);
-            flush();
-        }
-    }
+/// `entries` as the menu draws them, their ids moved up by `offset`.
+fn nodes(entries: &[Entry], offset: u32) -> Vec<Node> {
+    entries
+        .iter()
+        .map(|entry| match entry {
+            Entry::Item(id, label) => Node::item(id + offset, label.clone()),
+            Entry::Icon(id, label, glyph) => Node {
+                glyph: Some(*glyph),
+                ..Node::item(id + offset, label.clone())
+            },
+            Entry::Check(id, label, on) => Node {
+                checked: *on,
+                ..Node::item(id + offset, label.clone())
+            },
+            Entry::Separator => Node::separator(),
+            Entry::SubIcon(label, glyph, children) => Node {
+                glyph: Some(*glyph),
+                children: nodes(children, offset),
+                ..Node::item(0, label.clone())
+            },
+        })
+        .collect()
 }
 
 /// What Windows' own menu is for.
@@ -146,13 +124,13 @@ pub enum ShellChoice {
 }
 
 thread_local! {
-    /// The Windows menu being shown: its submenus ("Open with", "Send to")
-    /// fill in as they open, from the owner window's messages.
+    /// The Windows menu being shown, so its submenus can fill in.
     static ACTIVE: std::cell::RefCell<Option<IContextMenu2>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Hands the menu messages a Windows context menu needs to it, while one
-/// is shown. Called first by the shell's window procedure.
+/// Hands menu messages a Windows context menu needs to it while one is
+/// shown (some shell extensions draw their own items). Called first by the
+/// shell's window procedure.
 pub fn forward(msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     const WM_DRAWITEM: u32 = 0x002B;
     const WM_MEASUREITEM: u32 = 0x002C;
@@ -167,35 +145,37 @@ pub fn forward(msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     ACTIVE.with(|active| {
         let active = active.borrow();
         let menu = active.as_ref()?;
-        let mut result = LRESULT(0);
-        // SAFETY: Forwards a menu message to the menu that owns it.
-        unsafe {
-            if let Ok(menu3) = menu.cast::<IContextMenu3>() {
-                menu3
-                    .HandleMenuMsg2(msg, wparam, lparam, Some(&mut result))
-                    .ok()?;
-            } else {
-                menu.HandleMenuMsg(msg, wparam, lparam).ok()?;
-            }
-        }
-        Some(result)
+        Some(handle(menu, msg, wparam, lparam))
     })
 }
 
-/// Shows Windows' own menu for `target` (as Explorer does), with `ours` on
-/// top, and runs the Windows command chosen.
+fn handle(menu: &IContextMenu2, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let mut result = LRESULT(0);
+    // SAFETY: Hands a menu message to the menu that owns it.
+    unsafe {
+        if let Ok(menu3) = menu.cast::<IContextMenu3>() {
+            let _ = menu3.HandleMenuMsg2(msg, wparam, lparam, Some(&mut result));
+        } else {
+            let _ = menu.HandleMenuMsg(msg, wparam, lparam);
+        }
+    }
+    result
+}
+
+/// Shows Windows' own commands for `target` (as Explorer does) in
+/// Norbanner's menu, with `ours` on top, and runs the Windows command
+/// chosen.
 pub fn show_shell(
+    ctx: Ctx,
     owner: HWND,
     x: i32,
     y: i32,
     target: &ShellTarget,
     ours: &[Entry],
-    dark: bool,
 ) -> ShellChoice {
     const OURS: u32 = 0x8000;
-    set_dark(dark);
-    // SAFETY: Documented shell calls; the menu and the shell's menu object
-    // live until the end of this function.
+    // SAFETY: Documented shell calls; the Windows menu and the shell's
+    // menu object live until the end of this function.
     unsafe {
         let shell: Option<IContextMenu> = match target {
             ShellTarget::Item(id) => {
@@ -207,42 +187,56 @@ pub fn show_shell(
                 .and_then(|folder| folder.CreateViewObject(owner))
                 .ok(),
         };
-        let shifted: Vec<Entry> = ours.iter().map(|entry| offset(entry, OURS)).collect();
-        let Some(menu) = build(&shifted) else {
-            return ShellChoice::Done;
-        };
-        if let Some(shell) = &shell {
-            if !shifted.is_empty() {
-                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            }
-            let count = GetMenuItemCount(Some(menu)).max(0) as u32;
-            let _ = shell.QueryContextMenu(menu, count, 1, OURS - 1, CMF_NORMAL | CMF_CANRENAME);
+        let mut items = nodes(ours, OURS);
+        let windows_menu = CreatePopupMenu().ok();
+        if let (Some(shell), Some(menu)) = (&shell, windows_menu) {
+            let _ = shell.QueryContextMenu(menu, 0, 1, OURS - 1, CMF_NORMAL | CMF_CANRENAME);
             ACTIVE.with(|active| *active.borrow_mut() = shell.cast::<IContextMenu2>().ok());
+            let theirs = read(menu);
+            if !items.is_empty() && !theirs.is_empty() {
+                items.push(Node::separator());
+            }
+            items.extend(theirs);
         }
-        let _ = SetForegroundWindow(owner);
-        let chosen = TrackPopupMenuEx(
-            menu,
-            (TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_LEFTALIGN).0,
+        let chosen = popup::run(
+            ctx.gpu,
+            owner,
             x,
             y,
-            owner,
-            None,
-        )
-        .0 as u32;
+            items,
+            Look {
+                palette: ctx.palette,
+            },
+            &mut |sub| {
+                // A Windows submenu fills in as it opens ("Open with").
+                ACTIVE.with(|active| {
+                    if let Some(menu) = active.borrow().as_ref() {
+                        handle(menu, 0x0117, WPARAM(sub as usize), LPARAM(0));
+                    }
+                });
+                read(HMENU(sub as *mut _))
+            },
+        );
         ACTIVE.with(|active| *active.borrow_mut() = None);
-        let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
-        let _ = DestroyMenu(menu);
-        if chosen == 0 {
-            return ShellChoice::Done;
-        }
-        if chosen >= OURS {
-            return ShellChoice::Ours(chosen - OURS);
-        }
-        let Some(shell) = shell else {
-            return ShellChoice::Done;
+        let result = match (chosen, &shell) {
+            (None, _) | (Some(0), _) => ShellChoice::Done,
+            (Some(id), _) if id >= OURS => ShellChoice::Ours(id - OURS),
+            (Some(id), Some(shell)) => invoke(shell, owner, id - 1, POINT { x, y }),
+            (Some(_), None) => ShellChoice::Done,
         };
-        let command = (chosen - 1) as usize;
-        let mut verb = [0u16; 64];
+        if let Some(menu) = windows_menu {
+            let _ = DestroyMenu(menu);
+        }
+        result
+    }
+}
+
+/// Runs a Windows command (its offset in the shell's menu).
+unsafe fn invoke(shell: &IContextMenu, owner: HWND, command: u32, at: POINT) -> ShellChoice {
+    let command = command as usize;
+    let mut verb = [0u16; 64];
+    // SAFETY: The buffer has the length passed; the command is the shell's.
+    unsafe {
         let named = shell
             .GetCommandString(
                 command,
@@ -265,23 +259,94 @@ pub fn show_shell(
             lpVerb: PCSTR(command as *const u8),
             lpVerbW: PCWSTR(command as *const u16),
             nShow: SW_SHOWNORMAL.0,
-            ptInvoke: POINT { x, y },
+            ptInvoke: at,
             ..Default::default()
         };
         let _ = shell.InvokeCommand((&raw const info).cast());
-        ShellChoice::Done
     }
+    ShellChoice::Done
 }
 
-/// `entry` with its ids moved up by `by`.
-fn offset(entry: &Entry, by: u32) -> Entry {
-    match entry {
-        Entry::Item(id, label) => Entry::Item(id + by, label.clone()),
-        Entry::Check(id, label, on) => Entry::Check(id + by, label.clone(), *on),
-        Entry::Separator => Entry::Separator,
-        Entry::Sub(label, children) => Entry::Sub(
-            label.clone(),
-            children.iter().map(|c| offset(c, by)).collect(),
-        ),
+/// The lines of a Windows menu as Norbanner's menu shows them: labels
+/// without their `&` keys, icons, check marks, submenus to fill on opening.
+unsafe fn read(menu: HMENU) -> Vec<Node> {
+    let mut items: Vec<Node> = Vec::new();
+    // SAFETY: Reads a menu this thread owns; buffers have the sizes passed.
+    unsafe {
+        let count = GetMenuItemCount(Some(menu)).max(0) as u32;
+        for i in 0..count {
+            let mut info = MENUITEMINFOW {
+                cbSize: size_of::<MENUITEMINFOW>() as u32,
+                fMask: MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU | MIIM_STRING | MIIM_BITMAP,
+                ..Default::default()
+            };
+            if GetMenuItemInfoW(menu, i, true, &mut info).is_err() {
+                continue;
+            }
+            if info.fType.0 & MFT_SEPARATOR.0 != 0 {
+                if items.last().is_some_and(|last| !last.separator) {
+                    items.push(Node::separator());
+                }
+                continue;
+            }
+            let mut text = vec![0u16; info.cch as usize + 1];
+            info.cch += 1;
+            info.dwTypeData = PWSTR(text.as_mut_ptr());
+            if GetMenuItemInfoW(menu, i, true, &mut info).is_err() {
+                continue;
+            }
+            let label = clean(&String::from_utf16_lossy(
+                &text[..text.iter().position(|&c| c == 0).unwrap_or(0)],
+            ));
+            if label.is_empty() {
+                continue;
+            }
+            let state = info.fState.0;
+            items.push(Node {
+                id: info.wID,
+                label,
+                image: norbanner_shell::icons::menu_bitmap(info.hbmpItem.0 as isize).map(Arc::new),
+                checked: state & MFS_CHECKED.0 != 0,
+                disabled: state & MFS_DISABLED.0 != 0,
+                bold: state & MFS_DEFAULT.0 != 0,
+                lazy: (!info.hSubMenu.is_invalid()).then_some(info.hSubMenu.0 as isize),
+                ..Node::default()
+            });
+        }
+    }
+    while items.last().is_some_and(|last| last.separator) {
+        items.pop();
+    }
+    items
+}
+
+/// A menu label as shown: `&` keys removed (`&&` is a real `&`), and no
+/// shortcut text after a tab.
+fn clean(label: &str) -> String {
+    let label = label.split('\t').next().unwrap_or_default();
+    let mut out = String::with_capacity(label.len());
+    let mut chars = label.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '&' {
+            if chars.peek() == Some(&'&') {
+                out.push('&');
+                chars.next();
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_lose_their_keys_and_shortcuts() {
+        assert_eq!(clean("&Abrir"), "Abrir");
+        assert_eq!(clean("Copiar\tCtrl+C"), "Copiar");
+        assert_eq!(clean("Tom && Jerry"), "Tom & Jerry");
     }
 }

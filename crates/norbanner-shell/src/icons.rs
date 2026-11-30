@@ -186,6 +186,18 @@ fn premultiply(bgra: &mut [u8]) {
     }
 }
 
+/// The picture of a menu item (`hbmpItem`), which stays the menu's: it is
+/// read, not freed. `None` for the system's placeholder values.
+#[must_use]
+pub fn menu_bitmap(handle: isize) -> Option<IconImage> {
+    // HBMMENU_CALLBACK (-1) and HBMMENU_* (1..=11) are not bitmaps.
+    if !(16..).contains(&handle) {
+        return None;
+    }
+    let borrowed = std::mem::ManuallyDrop::new(OwnedBitmap(HBITMAP(handle as *mut _)));
+    read_pixels(&borrowed)
+}
+
 fn read_pixels(bitmap: &OwnedBitmap) -> Option<IconImage> {
     let (width, height, mut bgra) = read_bits(bitmap)?;
     // Legacy icons without an alpha channel have an alpha value of 0 for every pixel.

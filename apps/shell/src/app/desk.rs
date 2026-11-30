@@ -30,6 +30,16 @@ use crate::{
 
 const COLORS: [&str; 3] = ["primary", "secondary", "tertiary"];
 const BACKGROUNDS: [&str; 3] = ["glass", "solid", "none"];
+/// Icons of the widget kinds, in `widgets::KINDS` order.
+const WIDGET_GLYPHS: [char; 6] = [
+    crate::icons::SCHEDULE,
+    crate::icons::MUSIC_NOTE,
+    crate::icons::CHAT,
+    crate::icons::APPS,
+    crate::icons::CONTENT_PASTE,
+    crate::icons::MEMORY,
+];
+
 /// Tilt presets of the widget menu: degrees and their words.
 const TILTS: [(f32, &str); 5] = [
     (0.0, "tilt_none"),
@@ -649,7 +659,7 @@ impl App {
     }
 
     fn show_menu(&self, i: usize, at: (i32, i32), entries: &[Entry]) -> Option<u32> {
-        crate::menu::show_entries(self.desks[i].hwnd, at.0, at.1, entries, self.is_dark())
+        crate::menu::show_entries(self.menu_ctx(), self.desks[i].hwnd, at.0, at.1, entries)
     }
 
     /// A widget's menu: its style, the pieces it shows, its colour,
@@ -669,8 +679,9 @@ impl App {
             .map_or(&[], |(_, parts)| parts);
         let mut entries = Vec::new();
         if styles.len() > 1 {
-            entries.push(Entry::Sub(
+            entries.push(Entry::SubIcon(
                 word("menu_style").into(),
+                crate::icons::BRUSH,
                 styles
                     .iter()
                     .enumerate()
@@ -681,8 +692,9 @@ impl App {
             ));
         }
         if !parts.is_empty() {
-            entries.push(Entry::Sub(
+            entries.push(Entry::SubIcon(
                 word("menu_show").into(),
+                crate::icons::APPS,
                 parts
                     .iter()
                     .enumerate()
@@ -692,24 +704,27 @@ impl App {
                     .collect(),
             ));
         }
-        entries.push(Entry::Sub(
+        entries.push(Entry::SubIcon(
             word("menu_color").into(),
+            crate::icons::PALETTE,
             COLORS
                 .iter()
                 .enumerate()
                 .map(|(n, c)| Entry::Check(300 + n as u32, word(c).into(), widget.color == *c))
                 .collect(),
         ));
-        entries.push(Entry::Sub(
+        entries.push(Entry::SubIcon(
             word("menu_background").into(),
+            crate::icons::WALLPAPER,
             BACKGROUNDS
                 .iter()
                 .enumerate()
                 .map(|(n, b)| Entry::Check(400 + n as u32, word(b).into(), widget.background == *b))
                 .collect(),
         ));
-        entries.push(Entry::Sub(
+        entries.push(Entry::SubIcon(
             word("menu_tilt").into(),
+            crate::icons::DEPLOYED_CODE,
             TILTS
                 .iter()
                 .enumerate()
@@ -723,7 +738,7 @@ impl App {
                 .collect(),
         ));
         entries.push(Entry::Separator);
-        entries.push(Entry::Item(
+        entries.push(Entry::Icon(
             1,
             (if self.desk_editing {
                 s.desk_done
@@ -731,8 +746,9 @@ impl App {
                 s.desk_edit
             })
             .into(),
+            crate::icons::BRUSH,
         ));
-        entries.push(Entry::Item(2, s.desk_remove.into()));
+        entries.push(Entry::Icon(2, s.desk_remove.into(), crate::icons::CLOSE));
         let Some(chosen) = self.show_menu(i, at, &entries) else {
             return;
         };
@@ -785,12 +801,12 @@ impl App {
     /// Delete, Properties…), as Explorer shows it.
     fn icon_menu(&mut self, i: usize, id: &str, at: (i32, i32)) {
         let choice = crate::menu::show_shell(
+            self.menu_ctx(),
             self.desks[i].hwnd,
             at.0,
             at.1,
             &crate::menu::ShellTarget::Item(id),
             &[],
-            self.is_dark(),
         );
         if choice == crate::menu::ShellChoice::Rename {
             // The name is changed in the item's Properties window.
@@ -813,15 +829,17 @@ impl App {
             s.w_system,
         ];
         let entries = vec![
-            Entry::Sub(
+            Entry::SubIcon(
                 word("add_widget").into(),
+                crate::icons::APPS,
                 names
                     .iter()
+                    .zip(WIDGET_GLYPHS)
                     .enumerate()
-                    .map(|(n, name)| Entry::Item(600 + n as u32, (*name).into()))
+                    .map(|(n, (name, glyph))| Entry::Icon(600 + n as u32, (*name).into(), glyph))
                     .collect(),
             ),
-            Entry::Item(
+            Entry::Icon(
                 1,
                 (if self.desk_editing {
                     s.desk_done
@@ -829,22 +847,23 @@ impl App {
                     s.desk_edit
                 })
                 .into(),
+                crate::icons::BRUSH,
             ),
             Entry::Check(5, word("show_icons").into(), self.config.desktop.icons),
             Entry::Separator,
-            Entry::Item(3, word("refresh").into()),
-            Entry::Item(4, word("open_desktop_folder").into()),
-            Entry::Item(6, word("wallpapers").into()),
-            Entry::Item(8, word("norbanner_settings").into()),
+            Entry::Icon(3, word("refresh").into(), crate::icons::CACHED),
+            Entry::Icon(4, word("open_desktop_folder").into(), crate::icons::FOLDER),
+            Entry::Icon(6, word("wallpapers").into(), crate::icons::WALLPAPER),
+            Entry::Icon(8, word("norbanner_settings").into(), crate::icons::SETTINGS),
         ];
         let number = self.desk_number(i);
         let choice = crate::menu::show_shell(
+            self.menu_ctx(),
             self.desks[i].hwnd,
             at.0,
             at.1,
             &crate::menu::ShellTarget::Background,
             &entries,
-            self.is_dark(),
         );
         let crate::menu::ShellChoice::Ours(chosen) = choice else {
             // A new file or a paste shows in the folder within a moment.
