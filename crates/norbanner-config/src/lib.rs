@@ -368,6 +368,7 @@ pub const WIDGET_FONTS: &[&str] = &[
     "Consolas",
     "Segoe Print",
     "Gabriola",
+    "Ink Free",
 ];
 
 /// Styles each widget kind offers, the first being its default.
@@ -375,7 +376,10 @@ pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
     ("clock", &["digital", "analog", "stacked"]),
     ("music", &["crystal", "wave", "vinyl", "poster", "pill"]),
     ("claude", &["summary", "chart"]),
-    ("lyrics", &["lines", "single"]),
+    (
+        "lyrics",
+        &["karaoke", "pop", "wave", "neon", "typewriter", "lines"],
+    ),
     ("calendar", &["month"]),
     ("notes", &["paper"]),
     ("system", &["rings", "bars"]),
@@ -394,7 +398,6 @@ pub const WIDGET_PARTS: &[(&str, &[(&str, bool)])] = &[
             ("progress", true),
             ("time", true),
             ("controls", true),
-            ("lyrics", false),
         ],
     ),
     ("lyrics", &[("title", true)]),

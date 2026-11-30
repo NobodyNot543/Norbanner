@@ -444,6 +444,18 @@ pub fn word(key: &str) -> &str {
 
 /// English, Spanish, French, Portuguese.
 const WORDS: &[(&str, [&str; 4])] = &[
+    ("karaoke", ["Karaoke", "Karaoke", "Karaoké", "Karaokê"]),
+    ("pop", ["Pop", "Pop", "Pop", "Pop"]),
+    ("neon", ["Neon", "Neón", "Néon", "Neon"]),
+    (
+        "typewriter",
+        [
+            "Typewriter",
+            "Máquina de escribir",
+            "Machine à écrire",
+            "Máquina de escrever",
+        ],
+    ),
     ("menu_font", ["Font", "Fuente", "Police", "Fonte"]),
     (
         "font_theme",

@@ -31,7 +31,7 @@ const PRESETS: Preset[] = [
       arrange: "free", hoverEffect: "glow",
       widgets: [
         w("clock", "stacked", 0.04, 0.06, 260, 330, { background: "none", font: "Impact", color: "tertiary" }),
-        w("lyrics", "single", 0.22, 0.42, 640, 110, { background: "none", font: "Impact", color: "tertiary" }),
+        w("lyrics", "neon", 0.22, 0.42, 640, 110, { background: "none", font: "Impact", color: "tertiary" }),
         w("music", "wave", 0.22, 0.6, 440, 170, { color: "tertiary" }),
         w("system", "rings", 0.04, 0.66, 330, 150, { background: "solid", color: "secondary" }),
       ],
@@ -55,7 +55,7 @@ const PRESETS: Preset[] = [
       arrange: "categories", hoverEffect: "tile",
       widgets: [
         w("clock", "analog", 0.42, 0.22, 300, 300, { background: "none" }),
-        w("lyrics", "lines", 0.31, 0.56, 700, 150, { background: "none", font: "Gabriola" }),
+        w("lyrics", "wave", 0.31, 0.56, 700, 150, { background: "none", font: "Gabriola" }),
       ],
     },
   },

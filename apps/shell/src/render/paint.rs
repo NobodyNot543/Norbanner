@@ -964,6 +964,23 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// Draws `f` scaled by `scale` around `(cx, cy)`.
+    pub fn scaled(&mut self, scale: f32, cx: f32, cy: f32, f: impl FnOnce(&mut Self)) {
+        if (scale - 1.0).abs() < 0.001 {
+            f(self);
+            return;
+        }
+        let next = Matrix3x2::translation(-cx, -cy)
+            * Matrix3x2::scale(scale, scale)
+            * Matrix3x2::translation(cx, cy)
+            * self.current();
+        self.transforms.push(next);
+        self.apply();
+        f(self);
+        self.transforms.pop();
+        self.apply();
+    }
+
     /// Draws `f` at `opacity` (multiplied with the current opacity).
     pub fn faded(&mut self, opacity: f32, f: impl FnOnce(&mut Self)) {
         let before = self.opacity;
