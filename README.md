@@ -36,6 +36,11 @@ Caelestia's design, not its code.
   Start menu's apps with their icons; type `>` for commands — calculator,
   wallpaper switcher, colour scheme variant, light/dark, lock, sign out,
   sleep, restart, shut down. Arithmetic shows its result as you type.
+- **Pinned apps.** Right-click an app on the bar to pin it; pinned and
+  running apps share one strip.
+- **Background apps bubble.** The tray's hidden icons in a small bubble,
+  icons only, with a right-click menu to open an app, show it in its folder
+  or close it.
 - **Session menu** (power button): sign out, shut down, sleep, restart, with
   keyboard navigation.
 - **Volume and brightness sliders** on the right edge when the level changes
@@ -54,6 +59,56 @@ Caelestia's design, not its code.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and which
 Caelestia modules are done and planned.
+
+## Its own desktop
+
+Norbanner can replace Windows' desktop with its own, drawn on the GPU just in
+front of the wallpaper. Turn it on in Settings → Panels → *Desktop*.
+
+- **Your icons, synced.** The Desktop folder's files and shortcuts with their
+  real icons, starting from the layout Windows already had. Select several
+  with a drag or Ctrl and move them together; the cells under the pointer
+  glow as you drag.
+- **Modern menus.** A right-click menu drawn by Norbanner that still carries
+  Windows' own commands (Open with, Send to, Git, Properties…), for one item or
+  many.
+- **Categories.** Optional boxes that sort the icons by kind (apps, folders,
+  documents, images…) and move and resize like widgets; or keep a free
+  layout and sort by name or kind.
+- **Widgets.** Clock (digital, analog, stacked), music (crystal, wave,
+  vinyl, poster, pill, with shuffle, repeat and the cover's colours),
+  lyrics, calendar, notes, system meters and your Claude Code usage (read
+  locally from `~/.claude`, nothing is sent).
+- **Beautiful lyrics.** Synced lyrics that glide like Apple Music: each word
+  fills with light as it is sung, the lines around blur, three dots breathe
+  through pauses. Also in the island and six more styles (karaoke, pop, wave,
+  neon, typewriter, lines).
+- **An editor.** Click *Edit desktop* and each widget gets an inspector:
+  style, colour (the theme's or your own), background (glass, liquid glass,
+  solid or none), 3D tilt shown live, font (including the ones you install),
+  parts to show, original size, remove.
+- **Readable everywhere.** Widgets over the bare wallpaper pick light or dark
+  text from what is behind them.
+- **Desktop themes.** Seven presets in Settings (Minimal, Neon, Editorial,
+  Zen, Retro, Cyber, Studio) that lay out and style the widgets in one click.
+  Folders can take the theme's colours.
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="assets/screenshots/launcher.jpg" alt="Launcher: pinned apps and categories"><br><sub>Launcher: pinned apps and categories</sub></td>
+<td width="50%" valign="top"><img src="assets/screenshots/dashboard.jpg" alt="Dashboard: clock, calendar, resources and the song"><br><sub>Dashboard: clock, calendar, resources and the song</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/screenshots/desktop-editor.jpg" alt="Desktop editor with the widget inspector"><br><sub>Desktop editor with the widget inspector</sub></td>
+<td width="50%" valign="top"><img src="assets/screenshots/desktop-menu.jpg" alt="Desktop menu with Windows' own commands"><br><sub>Desktop menu with Windows' own commands</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/screenshots/settings-style.png" alt="Settings: wallpaper and colours"><br><sub>Settings: wallpaper and colours</sub></td>
+<td width="50%" valign="top"><img src="assets/screenshots/settings-desktop.png" alt="Settings: the desktop"><br><sub>Settings: the desktop</sub></td>
+</tr>
+</table>
 
 ## Install
 

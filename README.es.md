@@ -39,6 +39,11 @@ código.
   calculadora, selector de fondos, variante del esquema de color,
   claro/oscuro, bloquear, cerrar sesión, suspender, reiniciar, apagar. Las
   cuentas muestran su resultado mientras escribes.
+- **Apps fijadas.** Clic derecho en una app de la barra para fijarla; las
+  fijadas y las abiertas comparten una tira.
+- **Burbuja de apps en segundo plano.** Los iconos ocultos de la bandeja en
+  una burbuja pequeña, solo iconos, con menú de clic derecho para abrir la
+  app, mostrarla en su carpeta o cerrarla.
 - **Menú de sesión** (botón de apagado): cerrar sesión, apagar, suspender y
   reiniciar, navegable con el teclado.
 - **Deslizadores de volumen y brillo** en el borde derecho cuando cambia el
@@ -58,6 +63,57 @@ código.
 
 En [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) está cómo funciona y qué
 módulos de Caelestia están hechos y cuáles vienen después.
+
+## Su propio escritorio
+
+Norbanner puede reemplazar el escritorio de Windows por el suyo, dibujado en
+la GPU justo delante del fondo de pantalla. Actívalo en Configuración →
+Paneles → *Escritorio*.
+
+- **Tus iconos, sincronizados.** Los archivos y accesos directos de la
+  carpeta Escritorio con sus iconos reales, partiendo de la disposición que
+  ya tenía Windows. Selecciona varios arrastrando o con Ctrl y muévelos
+  juntos; las casillas bajo el puntero se iluminan al arrastrar.
+- **Menús modernos.** Un menú de clic derecho dibujado por Norbanner que
+  conserva los comandos de Windows (Abrir con, Enviar a, Git, Propiedades…),
+  para uno o varios elementos.
+- **Categorías.** Cajas opcionales que ordenan los iconos por tipo (apps,
+  carpetas, documentos, imágenes…) y se mueven y redimensionan como widgets;
+  o disposición libre y orden por nombre o tipo.
+- **Widgets.** Reloj (digital, analógico, apilado), música (cristal, onda,
+  vinilo, póster, píldora, con aleatorio, repetir y los colores de la
+  carátula), letra, calendario, notas, medidores del sistema y tu uso de
+  Claude Code (leído en local desde `~/.claude`, no se envía nada).
+- **Letras Beautiful.** Letras sincronizadas que se deslizan como en Apple
+  Music: cada palabra se llena de luz al cantarla, las líneas de alrededor se
+  desenfocan y tres puntos respiran en las pausas. También en la isla, y seis
+  estilos más (karaoke, pop, onda, neón, máquina de escribir, líneas).
+- **Un editor.** Pulsa *Editar escritorio* y cada widget tiene un inspector:
+  estilo, color (los del tema o los tuyos), fondo (vidrio, vidrio líquido,
+  sólido o ninguno), inclinación 3D en vivo, fuente (también las que
+  instales), partes visibles, tamaño original y quitarlo.
+- **Legible siempre.** Los widgets sobre el fondo de pantalla eligen texto
+  claro u oscuro según lo que tienen detrás.
+- **Temas del escritorio.** Siete temas en Configuración (Mínimo, Neón,
+  Revista, Zen, Retro, Cyber, Estudio) que colocan y estilizan los widgets en
+  un clic. Las carpetas pueden tomar los colores del tema.
+
+## Capturas
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="assets/screenshots/launcher.jpg" alt="Lanzador: apps fijadas y categorías"><br><sub>Lanzador: apps fijadas y categorías</sub></td>
+<td width="50%" valign="top"><img src="assets/screenshots/dashboard.jpg" alt="Panel: reloj, calendario, recursos y la canción"><br><sub>Panel: reloj, calendario, recursos y la canción</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/screenshots/desktop-editor.jpg" alt="Editor del escritorio con el inspector del widget"><br><sub>Editor del escritorio con el inspector del widget</sub></td>
+<td width="50%" valign="top"><img src="assets/screenshots/desktop-menu.jpg" alt="Menú del escritorio con los comandos de Windows"><br><sub>Menú del escritorio con los comandos de Windows</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/screenshots/settings-style.png" alt="Configuración: fondo y colores"><br><sub>Configuración: fondo y colores</sub></td>
+<td width="50%" valign="top"><img src="assets/screenshots/settings-desktop.png" alt="Configuración: el escritorio"><br><sub>Configuración: el escritorio</sub></td>
+</tr>
+</table>
 
 ## Instalar
 
