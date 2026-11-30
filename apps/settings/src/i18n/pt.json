@@ -188,10 +188,14 @@
   "themeMinimalHint": "Um relógio grande e um player pequeno",
   "themeStudio": "Estúdio",
   "themeStudioHint": "Calendário, notas e uso; ícones por categoria",
-  "themeMusic": "Música",
-  "themeMusicHint": "Um vinil que gira e a letra abaixo",
-  "themeGamer": "Gamer",
-  "themeGamerHint": "Sistema, Claude e música, inclinados em 3D",
-  "themeDepth": "Profundidade",
-  "themeDepthHint": "Widgets virados para o centro em 3D"
+  "themeNeon": "Neon",
+  "themeNeonHint": "Cores vivas, fonte Impact e ícones que brilham",
+  "themeEditorial": "Revista",
+  "themeEditorialHint": "Fonte serifada, capa tipo pôster e calendário",
+  "themeZen": "Zen",
+  "themeZenHint": "Tons calmos, relógio analógico e a letra",
+  "themeRetro": "Retrô",
+  "themeRetroHint": "Um vinil, fonte monoespaçada e notas à mão",
+  "themeCyber": "Cyber 3D",
+  "themeCyberHint": "Claude, sistema e música inclinados em 3D"
 }

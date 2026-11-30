@@ -188,10 +188,14 @@
   "themeMinimalHint": "একটি বড় ঘড়ি ও ছোট প্লেয়ার",
   "themeStudio": "স্টুডিও",
   "themeStudioHint": "ক্যালেন্ডার, নোট ও লোড; বিভাগ অনুযায়ী আইকন",
-  "themeMusic": "সংগীত",
-  "themeMusicHint": "ঘুরন্ত রেকর্ড আর নিচে গানের কথা",
-  "themeGamer": "গেমার",
-  "themeGamerHint": "সিস্টেম, Claude ও সংগীত, 3D-তে হেলানো",
-  "themeDepth": "গভীরতা",
-  "themeDepthHint": "3D-তে মাঝের দিকে ঘোরানো উইজেট"
+  "themeNeon": "নিয়ন",
+  "themeNeonHint": "উজ্জ্বল রং, Impact ফন্ট ও ঝলমলে আইকন",
+  "themeEditorial": "ম্যাগাজিন",
+  "themeEditorialHint": "সেরিফ ফন্ট, পোস্টার কভার ও ক্যালেন্ডার",
+  "themeZen": "জেন",
+  "themeZenHint": "শান্ত রং, অ্যানালগ ঘড়ি ও গানের কথা",
+  "themeRetro": "রেট্রো",
+  "themeRetroHint": "রেকর্ড, মনোস্পেস ফন্ট ও হাতে লেখা নোট",
+  "themeCyber": "সাইবার 3D",
+  "themeCyberHint": "Claude, সিস্টেম ও সংগীত 3D-তে হেলানো"
 }

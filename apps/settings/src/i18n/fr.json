@@ -188,10 +188,14 @@
   "themeMinimalHint": "Une grande horloge et un petit lecteur",
   "themeStudio": "Studio",
   "themeStudioHint": "Calendrier, notes et charge ; icônes par catégorie",
-  "themeMusic": "Musique",
-  "themeMusicHint": "Un vinyle qui tourne et les paroles dessous",
-  "themeGamer": "Gamer",
-  "themeGamerHint": "Système, Claude et musique, inclinés en 3D",
-  "themeDepth": "Profondeur",
-  "themeDepthHint": "Widgets tournés vers le centre en 3D"
+  "themeNeon": "Néon",
+  "themeNeonHint": "Couleurs vives, police Impact et icônes lumineuses",
+  "themeEditorial": "Magazine",
+  "themeEditorialHint": "Police à empattements, pochette en affiche et calendrier",
+  "themeZen": "Zen",
+  "themeZenHint": "Tons calmes, horloge analogique et paroles",
+  "themeRetro": "Rétro",
+  "themeRetroHint": "Un vinyle, police à chasse fixe et notes manuscrites",
+  "themeCyber": "Cyber 3D",
+  "themeCyberHint": "Claude, système et musique inclinés en 3D"
 }

@@ -299,27 +299,68 @@ fn draw_fence(ui: &mut Ui, fence: &Fence, bounds: Rect) {
 
 /// Where dragged items can land: a soft glass slot in every free cell, and
 /// the cells they will take lit in the accent.
+/// Seconds since the shell started, for animations that run on their own.
+fn anim_time(now: Instant) -> f32 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    now.duration_since(*START.get_or_init(Instant::now))
+        .as_secs_f32()
+}
+
 fn drop_places(ui: &mut Ui, slots: &[Rect], targets: &[Rect], fade: f32) {
     if fade <= 0.0 || (slots.is_empty() && targets.is_empty()) {
         return;
     }
     let p = *ui.pal;
+    let Some((px, py)) = ui.pointer else {
+        return;
+    };
+    // Cells light up around the pointer only, brighter the nearer they
+    // are, their edges glowing in a ripple that runs outwards from it.
+    const REACH: f32 = 260.0;
+    let time = anim_time(ui.now);
     for slot in slots {
-        let r = slot.inset(9.0);
-        ui.p.rect(r, 14.0, p.on_surface.with_alpha(0.07 * fade));
-        ui.p.rect_gradient(
+        let (cx, cy) = slot.center();
+        let d = ((cx - px).powi(2) + (cy - py).powi(2)).sqrt();
+        let near = (1.0 - d / REACH).clamp(0.0, 1.0);
+        if near <= 0.0 {
+            continue;
+        }
+        let near = near * near * fade;
+        let ripple = 0.5 + 0.5 * (time * 7.0 - d / 38.0).sin();
+        let r = slot.inset(8.0);
+        ui.p.rect(r, 14.0, p.primary.with_alpha(0.07 * near));
+        ui.p.outline(
             r,
             14.0,
-            p.on_surface.with_alpha(0.08 * fade),
-            p.on_surface.with_alpha(0.0),
+            1.5,
+            p.primary.with_alpha((0.25 + 0.55 * ripple) * near),
         );
+        if ripple > 0.75 {
+            ui.p.glow(
+                r,
+                14.0,
+                p.primary.with_alpha(0.25 * (ripple - 0.75) * 4.0 * near),
+                8.0,
+            );
+        }
     }
+    // Where the items will land: lit, with a bright, breathing edge.
+    let breath = 0.5 + 0.5 * (time * 5.0).sin();
     for target in targets {
-        let r = target.inset(6.0);
-        ui.p.glow(r, 16.0, p.primary.with_alpha(0.55 * fade), 14.0);
-        ui.p.rect(r, 16.0, p.primary.with_alpha(0.28 * fade));
-        let (cx, cy) = r.center();
-        ui.p.circle(cx, cy - 8.0, 3.0, p.primary.with_alpha(0.9 * fade));
+        let r = target.inset(5.0);
+        ui.p.glow(
+            r,
+            16.0,
+            p.primary.with_alpha((0.45 + 0.25 * breath) * fade),
+            16.0,
+        );
+        ui.p.rect(r, 16.0, p.primary.with_alpha(0.22 * fade));
+        ui.p.outline(
+            r,
+            16.0,
+            2.2,
+            p.primary.with_alpha((0.75 + 0.25 * breath) * fade),
+        );
     }
 }
 

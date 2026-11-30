@@ -188,10 +188,14 @@
   "themeMinimalHint": "一个大时钟和一个小播放器",
   "themeStudio": "工作室",
   "themeStudioHint": "日历、便签和负载；图标按类别",
-  "themeMusic": "音乐",
-  "themeMusicHint": "旋转的黑胶唱片和下方的歌词",
-  "themeGamer": "玩家",
-  "themeGamerHint": "系统、Claude 和音乐，3D 倾斜",
-  "themeDepth": "景深",
-  "themeDepthHint": "小组件以 3D 朝向中间"
+  "themeNeon": "霓虹",
+  "themeNeonHint": "鲜艳色彩、Impact 字体和发光图标",
+  "themeEditorial": "杂志",
+  "themeEditorialHint": "衬线字体、海报式封面和日历",
+  "themeZen": "禅",
+  "themeZenHint": "平静色调、指针时钟和歌词",
+  "themeRetro": "复古",
+  "themeRetroHint": "黑胶唱片、等宽字体和手写便签",
+  "themeCyber": "赛博 3D",
+  "themeCyberHint": "Claude、系统和音乐 3D 倾斜"
 }

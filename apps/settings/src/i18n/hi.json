@@ -188,10 +188,14 @@
   "themeMinimalHint": "एक बड़ी घड़ी और एक छोटा प्लेयर",
   "themeStudio": "स्टूडियो",
   "themeStudioHint": "कैलेंडर, नोट्स और लोड; श्रेणी के अनुसार आइकन",
-  "themeMusic": "संगीत",
-  "themeMusicHint": "घूमता रिकॉर्ड और नीचे बोल",
-  "themeGamer": "गेमर",
-  "themeGamerHint": "सिस्टम, Claude और संगीत, 3D में झुके हुए",
-  "themeDepth": "गहराई",
-  "themeDepthHint": "3D में बीच की ओर मुड़े विजेट"
+  "themeNeon": "नियॉन",
+  "themeNeonHint": "चटक रंग, Impact फ़ॉन्ट और चमकते आइकन",
+  "themeEditorial": "पत्रिका",
+  "themeEditorialHint": "सेरिफ़ फ़ॉन्ट, पोस्टर कवर और कैलेंडर",
+  "themeZen": "ज़ेन",
+  "themeZenHint": "शांत रंग, एनालॉग घड़ी और बोल",
+  "themeRetro": "रेट्रो",
+  "themeRetroHint": "रिकॉर्ड, मोनोस्पेस फ़ॉन्ट और हाथ से लिखे नोट्स",
+  "themeCyber": "साइबर 3D",
+  "themeCyberHint": "Claude, सिस्टम और संगीत 3D में झुके"
 }

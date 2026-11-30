@@ -378,3 +378,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   background: color-mix(in srgb, var(--m3-on-surface) 6%, transparent);
   border: 1px solid var(--m3-outline-variant);
 }
+.theme-block.role-secondary { background: color-mix(in srgb, var(--m3-secondary) 55%, transparent); }
+.theme-block.role-tertiary { background: color-mix(in srgb, var(--m3-tertiary) 60%, transparent); }
+.theme-block.bg-none { background: transparent; border-style: dashed; }

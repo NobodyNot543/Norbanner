@@ -188,10 +188,14 @@
   "themeMinimalHint": "ساعة كبيرة ومشغل صغير",
   "themeStudio": "استوديو",
   "themeStudioHint": "تقويم وملاحظات وحمل؛ أيقونات حسب الفئة",
-  "themeMusic": "موسيقى",
-  "themeMusicHint": "أسطوانة تدور والكلمات أسفلها",
-  "themeGamer": "ألعاب",
-  "themeGamerHint": "النظام وClaude والموسيقى، مائلة ثلاثية الأبعاد",
-  "themeDepth": "عمق",
-  "themeDepthHint": "أدوات مائلة نحو الوسط ثلاثية الأبعاد"
+  "themeNeon": "نيون",
+  "themeNeonHint": "ألوان زاهية وخط Impact وأيقونات متوهجة",
+  "themeEditorial": "مجلة",
+  "themeEditorialHint": "خط مذيّل وغلاف كالملصق وتقويم",
+  "themeZen": "زن",
+  "themeZenHint": "ألوان هادئة وساعة عقارب وكلمات",
+  "themeRetro": "ريترو",
+  "themeRetroHint": "أسطوانة وخط ثابت العرض وملاحظات بخط اليد",
+  "themeCyber": "سايبر ثلاثي الأبعاد",
+  "themeCyberHint": "Claude والنظام والموسيقى مائلة ثلاثية الأبعاد"
 }

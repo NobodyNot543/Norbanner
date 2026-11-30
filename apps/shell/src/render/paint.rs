@@ -656,6 +656,20 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// The edge of a rounded rectangle, `width` thick.
+    pub fn outline(&mut self, r: Rect, radius: f32, width: f32, c: Color) {
+        if c.a <= 0.0 || width <= 0.0 || r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        let Some(brush) = self.brush(c) else { return };
+        // SAFETY: Drawing between BeginDraw and EndDraw.
+        unsafe {
+            self.gpu
+                .dc
+                .DrawRoundedRectangle(&rounded(r, radius), &brush, width, None);
+        }
+    }
+
     /// A straight line from `a` to `b` with round ends.
     pub fn line(&mut self, a: (f32, f32), b: (f32, f32), width: f32, c: Color) {
         if c.a <= 0.0 || width <= 0.0 {

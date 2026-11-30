@@ -188,10 +188,14 @@
   "themeMinimalHint": "A large clock and a small player",
   "themeStudio": "Studio",
   "themeStudioHint": "Calendar, notes and load; icons by category",
-  "themeMusic": "Music",
-  "themeMusicHint": "A record that turns and the lyrics below",
-  "themeGamer": "Gamer",
-  "themeGamerHint": "System, Claude and music, turned in depth",
-  "themeDepth": "Depth",
-  "themeDepthHint": "Widgets turned towards the middle in 3D"
+  "themeNeon": "Neon",
+  "themeNeonHint": "Vivid colours, Impact type and glowing icons",
+  "themeEditorial": "Magazine",
+  "themeEditorialHint": "Serif type, a poster cover and a calendar",
+  "themeZen": "Zen",
+  "themeZenHint": "Calm tones, an analog clock and lyrics",
+  "themeRetro": "Retro",
+  "themeRetroHint": "A record, monospace type and handwritten notes",
+  "themeCyber": "Cyber 3D",
+  "themeCyberHint": "Claude, system and music turned in depth"
 }

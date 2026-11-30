@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Config, DeskTheme, DeskWidget, Patch } from "./config";
+import type { Config, DeskTheme, DeskWidget, Patch, VariantId } from "./config";
 import type { Texts } from "./i18n";
 
 /** A widget as the presets write it: only what differs from the defaults. */
@@ -10,22 +10,81 @@ function w(kind: string, style: string, x: number, y: number, width: number, hei
   };
 }
 
-type Preset = { id: string; theme: Omit<DeskTheme, "name"> };
+type Preset = { id: string; variant: VariantId; theme: Omit<DeskTheme, "name"> };
 
-/** Arrangements that ship with Norbanner, named by `presetName`. */
+/** Arrangements that ship with Norbanner, named by `presetName`. Each one
+ * also sets the shell's colour scheme variant, so the whole look changes. */
 const PRESETS: Preset[] = [
   {
-    id: "minimal",
+    id: "minimal", variant: "tonalSpot",
     theme: {
       arrange: "free", hoverEffect: "lift",
       widgets: [
-        w("clock", "digital", 0.33, 0.27, 560, 230, { background: "none", font: "Segoe UI Variable Display" }),
-        w("music", "pill", 0.39, 0.66, 400, 86),
+        w("clock", "digital", 0.3, 0.25, 640, 250, { background: "none", font: "Segoe UI Variable Display" }),
+        w("music", "pill", 0.38, 0.66, 420, 86),
       ],
     },
   },
   {
-    id: "studio",
+    id: "neon", variant: "vibrant",
+    theme: {
+      arrange: "free", hoverEffect: "glow",
+      widgets: [
+        w("clock", "stacked", 0.04, 0.06, 260, 330, { background: "none", font: "Impact", color: "tertiary" }),
+        w("lyrics", "single", 0.22, 0.42, 640, 110, { background: "none", font: "Impact", color: "tertiary" }),
+        w("music", "wave", 0.22, 0.6, 440, 170, { color: "tertiary" }),
+        w("system", "rings", 0.04, 0.66, 330, 150, { background: "solid", color: "secondary" }),
+      ],
+    },
+  },
+  {
+    id: "editorial", variant: "expressive",
+    theme: {
+      arrange: "free", hoverEffect: "tile",
+      widgets: [
+        w("clock", "stacked", 0.04, 0.07, 300, 430, { background: "none", font: "Georgia", color: "secondary" }),
+        w("music", "poster", 0.21, 0.07, 290, 400),
+        w("calendar", "month", 0.38, 0.07, 300, 300, { background: "solid" }),
+        w("notes", "paper", 0.38, 0.4, 300, 220, { color: "tertiary", font: "Georgia" }),
+      ],
+    },
+  },
+  {
+    id: "zen", variant: "neutral",
+    theme: {
+      arrange: "categories", hoverEffect: "tile",
+      widgets: [
+        w("clock", "analog", 0.42, 0.22, 300, 300, { background: "none" }),
+        w("lyrics", "lines", 0.31, 0.56, 700, 150, { background: "none", font: "Gabriola" }),
+      ],
+    },
+  },
+  {
+    id: "retro", variant: "content",
+    theme: {
+      arrange: "free", hoverEffect: "lift",
+      widgets: [
+        w("clock", "digital", 0.04, 0.06, 400, 170, { font: "Consolas", color: "secondary" }),
+        w("music", "vinyl", 0.04, 0.27, 520, 210),
+        w("system", "bars", 0.04, 0.5, 340, 170, { font: "Consolas" }),
+        w("notes", "paper", 0.23, 0.5, 300, 200, { font: "Segoe Print", color: "tertiary" }),
+      ],
+    },
+  },
+  {
+    id: "cyber", variant: "fidelity",
+    theme: {
+      arrange: "categories", hoverEffect: "glow",
+      widgets: [
+        w("claude", "chart", 0.04, 0.06, 360, 220, { color: "tertiary", tilt: 22 }),
+        w("system", "rings", 0.04, 0.3, 360, 160, { tilt: 22 }),
+        w("clock", "digital", 0.04, 0.48, 360, 170, { font: "Cascadia Code", tilt: 22, background: "solid" }),
+        w("music", "crystal", 0.04, 0.67, 380, 180, { color: "secondary", tilt: 22 }),
+      ],
+    },
+  },
+  {
+    id: "studio", variant: "tonalSpot",
     theme: {
       arrange: "categories", hoverEffect: "tile",
       widgets: [
@@ -37,50 +96,17 @@ const PRESETS: Preset[] = [
       ],
     },
   },
-  {
-    id: "music",
-    theme: {
-      arrange: "free", hoverEffect: "glow",
-      widgets: [
-        w("music", "vinyl", 0.3, 0.26, 600, 240),
-        w("lyrics", "lines", 0.3, 0.52, 600, 140, { background: "none" }),
-        w("clock", "digital", 0.72, 0.05, 300, 140, { background: "none" }),
-      ],
-    },
-  },
-  {
-    id: "gamer",
-    theme: {
-      arrange: "categories", hoverEffect: "glow",
-      widgets: [
-        w("system", "rings", 0.03, 0.05, 340, 160, { color: "tertiary", tilt: 14 }),
-        w("claude", "summary", 0.03, 0.24, 340, 180, { tilt: 14 }),
-        w("music", "wave", 0.03, 0.45, 380, 170, { tilt: 14 }),
-        w("clock", "stacked", 0.03, 0.67, 220, 240, { background: "none", font: "Impact" }),
-      ],
-    },
-  },
-  {
-    id: "depth",
-    theme: {
-      arrange: "free", hoverEffect: "lift",
-      widgets: [
-        w("clock", "analog", 0.06, 0.1, 260, 260, { tilt: 22 }),
-        w("music", "poster", 0.06, 0.45, 260, 330, { tilt: 22 }),
-        w("calendar", "month", 0.74, 0.1, 280, 280, { tilt: -22 }),
-        w("lyrics", "single", 0.7, 0.5, 360, 110, { tilt: -22, background: "none" }),
-      ],
-    },
-  },
 ];
 
 function presetName(t: Texts, id: string): [string, string] {
   return ({
     minimal: [t.themeMinimal, t.themeMinimalHint],
+    neon: [t.themeNeon, t.themeNeonHint],
+    editorial: [t.themeEditorial, t.themeEditorialHint],
+    zen: [t.themeZen, t.themeZenHint],
+    retro: [t.themeRetro, t.themeRetroHint],
+    cyber: [t.themeCyber, t.themeCyberHint],
     studio: [t.themeStudio, t.themeStudioHint],
-    music: [t.themeMusic, t.themeMusicHint],
-    gamer: [t.themeGamer, t.themeGamerHint],
-    depth: [t.themeDepth, t.themeDepthHint],
   } as Record<string, [string, string]>)[id] ?? [id, ""];
 }
 
@@ -90,7 +116,7 @@ function Preview({ widgets }: { widgets: DeskWidget[] }) {
   return (
     <div className="theme-preview" aria-hidden="true">
       {widgets.map((widget, i) => (
-        <span key={i} className={`theme-block theme-${widget.kind}`} style={{
+        <span key={i} className={`theme-block theme-${widget.kind} role-${widget.color} bg-${widget.background}`} style={{
           left: `${widget.x * 100}%`, top: `${widget.y * 100}%`,
           width: `${(widget.width / 1920) * 100}%`, height: `${(widget.height / 1080) * 100}%`,
           transform: widget.tilt ? `perspective(160px) rotateY(${-widget.tilt}deg)` : undefined,
@@ -111,8 +137,11 @@ type Props = {
 export function DesktopThemes({ t, config, change }: Props) {
   const saved = config.desktop?.themes ?? [];
   const [name, setName] = useState("");
-  const apply = (theme: Omit<DeskTheme, "name">) =>
-    change({ desktop: { widgets: theme.widgets, arrange: theme.arrange, hoverEffect: theme.hoverEffect } });
+  const apply = (theme: Omit<DeskTheme, "name">, variant?: VariantId) =>
+    change({
+      desktop: { widgets: theme.widgets, arrange: theme.arrange, hoverEffect: theme.hoverEffect },
+      ...(variant ? { theme: { variant } } : {}),
+    });
   const saveCurrent = () => {
     const label = name.trim() || `${t.themeMine} ${saved.length + 1}`;
     const theme: DeskTheme = {
@@ -134,7 +163,7 @@ export function DesktopThemes({ t, config, change }: Props) {
             <div key={preset.id} className="theme-card">
               <Preview widgets={preset.theme.widgets} />
               <div className="theme-text"><strong>{title}</strong><span>{hint}</span></div>
-              <button type="button" className="tonal-button" onClick={() => apply(preset.theme)}>{t.applyTheme}</button>
+              <button type="button" className="tonal-button" onClick={() => apply(preset.theme, preset.variant)}>{t.applyTheme}</button>
             </div>
           );
         })}
