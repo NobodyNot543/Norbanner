@@ -802,6 +802,27 @@ impl<'a> Painter<'a> {
 
     /// A rounded rectangle filled with a diagonal gradient (top-left `from`,
     /// bottom-right `to`).
+    /// `r` filled from `from` at its top to `to` at its bottom.
+    pub fn rect_vgradient(&mut self, r: Rect, radius: f32, from: Color, to: Color) {
+        if r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        let o = self.opacity;
+        let (from, to) = (from.with_alpha(from.a * o), to.with_alpha(to.a * o));
+        let Some(brush) = self.gradient((r.x, r.y), (r.x, r.bottom()), from, to) else {
+            return;
+        };
+        let brush: ID2D1Brush = brush.into();
+        // SAFETY: Drawing between BeginDraw and EndDraw.
+        unsafe {
+            self.gpu
+                .dc
+                .FillRoundedRectangle(&rounded(r, radius), &brush)
+        };
+    }
+
+    /// `r` filled from `from` at its top-left corner to `to` at its
+    /// bottom-right one.
     pub fn rect_gradient(&mut self, r: Rect, radius: f32, from: Color, to: Color) {
         if r.w <= 0.0 || r.h <= 0.0 {
             return;

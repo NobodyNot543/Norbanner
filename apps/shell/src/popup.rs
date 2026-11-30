@@ -368,7 +368,7 @@ fn draw(gpu: &Gpu, look: Look, level: &mut Level) {
             p.glow(card, RADIUS, pal.shadow.with_alpha(0.55), SHADOW * 0.9);
             p.rect(card, RADIUS, pal.surface_container.with_alpha(0.98));
             // A hairline edge, lighter at the top: depth on dark themes.
-            p.rect_gradient(
+            p.rect_vgradient(
                 card,
                 RADIUS,
                 pal.on_surface.with_alpha(0.07),

@@ -279,7 +279,7 @@ fn draw_fence(ui: &mut Ui, fence: &Fence, bounds: Rect) {
         }
         None => ui.p.rect(r, radius, p.surface_container.with_alpha(0.7)),
     }
-    ui.p.rect_gradient(
+    ui.p.rect_vgradient(
         r,
         radius,
         p.on_surface.with_alpha(0.06),
@@ -448,7 +448,7 @@ fn desk_icon(ui: &mut Ui, icon: &DeskIcon, r: Rect, amount: f32) {
             "tile" => {
                 let tile = r.inset(3.0);
                 ui.p.rect(tile, 14.0, p.surface_container_high.with_alpha(0.55 * a));
-                ui.p.rect_gradient(
+                ui.p.rect_vgradient(
                     tile,
                     14.0,
                     p.on_surface.with_alpha(0.12 * a),
@@ -582,13 +582,13 @@ fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
     }
     ui.p.rect(r, radius, white(0.06));
     // Light caught on the top and a shade towards the bottom.
-    ui.p.rect_gradient(
+    ui.p.rect_vgradient(
         Rect::new(r.x, r.y, r.w, r.h * 0.45),
         radius,
         white(0.22),
         white(0.0),
     );
-    ui.p.rect_gradient(
+    ui.p.rect_vgradient(
         Rect::new(r.x, r.bottom() - r.h * 0.3, r.w, r.h * 0.3),
         radius,
         black(0.0),
@@ -959,32 +959,40 @@ fn music_poster(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     };
     let radius = t.rounding.extra_large;
     // The cover fills its part of the card and melts into it.
+    // The cover fills its part of the card; its corners round only where
+    // the card's do (the clip cuts the rest square).
     ui.p.clip(art_rect);
-    cover_art(ui, track, art_rect.inset(-1.0), radius, main);
+    let full = if wide {
+        Rect::new(
+            art_rect.x - 1.0,
+            art_rect.y - 1.0,
+            art_rect.w + radius,
+            art_rect.h + 2.0,
+        )
+    } else {
+        Rect::new(
+            art_rect.x - 1.0,
+            art_rect.y - 1.0,
+            art_rect.w + 2.0,
+            art_rect.h + radius,
+        )
+    };
+    cover_art(ui, track, full, radius, main);
     ui.p.unclip();
-    let fade = if wide {
-        Rect::new(
-            art_rect.right() - art_rect.w * 0.35,
-            art_rect.y,
-            art_rect.w * 0.35,
-            art_rect.h,
-        )
-    } else {
-        Rect::new(
+    // A soft shade deepens the cover's foot, so it settles into the card.
+    if !wide {
+        let foot = Rect::new(
             art_rect.x,
-            art_rect.bottom() - art_rect.h * 0.4,
+            art_rect.bottom() - art_rect.h * 0.35,
             art_rect.w,
-            art_rect.h * 0.4,
-        )
-    };
-    let under = match widget.background.as_str() {
-        "none" => p.surface.with_alpha(0.0),
-        _ => p.surface_container.with_alpha(0.9),
-    };
-    if wide {
-        ui.p.rect(fade, 0.0, under.with_alpha(under.a * 0.5));
-    } else {
-        ui.p.rect_gradient(fade, 0.0, under.with_alpha(0.0), under);
+            art_rect.h * 0.35,
+        );
+        ui.p.rect_vgradient(
+            foot,
+            0.0,
+            Color::rgba(0.0, 0.0, 0.0, 0.0),
+            Color::rgba(0.0, 0.0, 0.0, 0.28),
+        );
     }
     let mut y = text_rect.y;
     let line = t.font.large * 1.4;
