@@ -6,6 +6,49 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.42]
+
+### English
+
+- Lyrics come alive: the lyrics widget follows each word's timing with
+  Karaoke (colour fills each word as it is sung), Pop, Wave, Neon and
+  Typewriter effects, and each new line slides in. Long lines wrap and
+  shrink to fit at the bottom instead of being cut.
+- Desktop themes in Settings > Panels: Minimal, Neon, Magazine, Zen,
+  Retro, Cyber 3D and Studio, each with its own colours, fonts, layout,
+  tilt and hover effect, and the user's own, saved from the desktop.
+- Music widgets move smoothly (the wave, the turning record, the
+  equalizer), take the cover's colours as a soft blurred wash, and show
+  the whole square cover, sharper.
+- Each widget style has its own size, taken when it is chosen, and a
+  minimum, so nothing looks cramped.
+- Icons react to the pointer (lift, glow, a glass tile or nothing), and
+  while they are dragged the cells around the pointer light up in a
+  ripple, the one they will land in glowing.
+- Clock and lyrics can use other fonts; folders take the theme's colours.
+
+### Español
+
+- La letra cobra vida: el widget de letra sigue el tiempo de cada
+  palabra con los efectos Karaoke (el color llena cada palabra al
+  cantarla), Pop, Ola, Neón y Máquina de escribir, y cada línea nueva
+  entra deslizándose. Las líneas largas se ajustan y achican para caber
+  abajo en vez de cortarse.
+- Temas del escritorio en Ajustes > Paneles: Minimalista, Neón, Revista,
+  Zen, Retro, Cyber 3D y Estudio, cada uno con sus colores, fuentes,
+  distribución, inclinación y efecto, y los propios, guardados desde el
+  escritorio.
+- Los widgets de música se mueven con fluidez (la onda, el vinilo que
+  gira, el ecualizador), toman los colores de la carátula como un velo
+  difuminado y muestran la carátula cuadrada completa y más nítida.
+- Cada estilo de widget tiene su propio tamaño, que toma al elegirlo, y
+  un mínimo, para que nada se vea apretado.
+- Los iconos reaccionan al pasar el ratón (elevar, brillo, tarjeta de
+  vidrio o nada) y, al arrastrarlos, las casillas alrededor del puntero se
+  iluminan en onda y la de destino brilla.
+- El reloj y la letra pueden usar otras fuentes; las carpetas toman los
+  colores del tema.
+
 ## [0.1.41]
 
 ### English
