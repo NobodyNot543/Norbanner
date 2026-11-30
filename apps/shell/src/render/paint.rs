@@ -1041,6 +1041,23 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// Scales what is drawn next by `scale` around `(cx, cy)`, until
+    /// `pop_transform` (for drawing code that cannot be a closure).
+    pub fn push_scale(&mut self, scale: f32, cx: f32, cy: f32) {
+        let next = Matrix3x2::translation(-cx, -cy)
+            * Matrix3x2::scale(scale, scale)
+            * Matrix3x2::translation(cx, cy)
+            * self.current();
+        self.transforms.push(next);
+        self.apply();
+    }
+
+    /// Undoes the last `push_scale`.
+    pub fn pop_transform(&mut self) {
+        self.transforms.pop();
+        self.apply();
+    }
+
     /// Draws `f` scaled by `scale` around `(cx, cy)`.
     pub fn scaled(&mut self, scale: f32, cx: f32, cy: f32, f: impl FnOnce(&mut Self)) {
         if (scale - 1.0).abs() < 0.001 {

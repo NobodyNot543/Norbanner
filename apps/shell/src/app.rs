@@ -585,8 +585,9 @@ pub struct App {
     /// (for the hover effect to fade in and out).
     desk_hover: Option<(String, Instant)>,
     desk_hover_left: Option<(String, Instant)>,
-    /// The desktop's animation timer runs.
+    /// The desktop's animation timer runs, and how often.
     desk_anim: bool,
+    desk_anim_ms: u32,
     /// Follows Claude Code's logs between refreshes, on a worker.
     claude: Arc<std::sync::Mutex<norbanner_shell::claude_usage::Tracker>>,
     claude_busy: Arc<std::sync::atomic::AtomicBool>,
@@ -715,6 +716,7 @@ impl App {
             desk_hover: None,
             desk_hover_left: None,
             desk_anim: false,
+            desk_anim_ms: 0,
             claude: Arc::default(),
             claude_busy: Arc::default(),
             tokens,

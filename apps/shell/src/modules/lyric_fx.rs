@@ -1,9 +1,11 @@
 //! "Beautiful" lyrics, for the desktop's lyrics widget and the lyrics
-//! island: each word is swept by a soft edge of light as it is sung,
-//! lifting, growing a little and glowing, then settling; long words are
-//! emphasised; lines scroll smoothly, the ones around dimmer the farther
-//! they are; pauses show three dots that fill and breathe; behind it all
-//! the cover's colours turn slowly.
+//! island, in the manner of Apple Music: large bold lines aligned to the
+//! left; the line being sung sharp and bright, each word filling with
+//! light as it is sung, rising a touch and glowing on long notes; the
+//! lines around softly out of focus and smaller; when the line changes,
+//! every line glides to its place on a spring, one after another; pauses
+//! show three dots that fill and breathe; behind it all the cover's
+//! colours turn slowly.
 //!
 //! Everything is worked out from the song's position at each frame, so
 //! nothing is kept between frames.
@@ -35,6 +37,8 @@ struct Placed {
 
 /// Words held at least this long are emphasised (more lift and glow).
 const EMPHASIS: f32 = 1.0;
+/// How much lines around the sung one shrink.
+const AWAY_SCALE: f32 = 0.94;
 
 fn words_of(line: &Line, next_at: Option<Duration>) -> Vec<Timed> {
     let mut words = Vec::new();
@@ -88,8 +92,7 @@ fn flow(
     let mut row = 0;
     for (i, word) in words.iter().enumerate() {
         let (w, _) = ui.p.measure(&word.text, style);
-        let lead = if widths[row] > 0.0 { space } else { 0.0 };
-        if widths[row] > 0.0 && widths[row] + lead + w > width {
+        if widths[row] > 0.0 && widths[row] + space + w > width {
             row += 1;
             widths.push(0.0);
         }
@@ -122,37 +125,43 @@ fn fit(
     size.max(12.0)
 }
 
-/// How a word moves at `now` (seconds): its lift (in sizes, upwards),
-/// scale and glow (0–1).
-fn motion(word: &Timed, now: f32) -> (f32, f32, f32) {
-    let length = word.end - word.begin;
-    let strong = if length >= EMPHASIS { 1.8 } else { 1.0 };
-    if now < word.begin {
-        return (0.0, 1.0, 0.0);
+/// A spring's answer to a step at `t` seconds (critically damped): 0 at
+/// the start, gliding to 1 without overshoot.
+fn spring(t: f32, stiffness: f32) -> f32 {
+    if t <= 0.0 {
+        return 0.0;
     }
-    if now < word.end {
-        let p = (now - word.begin) / length;
-        let rise = 1.0 - (1.0 - p).powi(3);
-        let swell = (p * PI).sin();
-        return (
-            0.06 * strong * rise,
-            1.0 + 0.03 * strong * swell,
-            (0.55 * strong * swell.max(rise * 0.6)).min(1.0),
-        );
-    }
-    // Sung: settles back down, keeping a little of the lift.
-    let after = now - word.end;
-    let settle = (-after * 5.0).exp();
-    (
-        (0.02 + 0.04 * strong * settle) * 1.0,
-        1.0,
-        (0.33 * strong * settle).min(1.0),
-    )
+    let w = stiffness * t;
+    1.0 - (1.0 + w) * (-w).exp()
 }
 
-/// Draws a line's words in `area` (rows centred, from its top), swept
-/// and moving as they are sung. `active` lines move; others are plain at
-/// `alpha`.
+/// How a word moves at `now` (seconds): its lift (in sizes, upwards) and
+/// glow (0–1).
+fn motion(word: &Timed, now: f32) -> (f32, f32) {
+    let length = word.end - word.begin;
+    let long = length >= EMPHASIS;
+    if now < word.begin {
+        return (0.0, 0.0);
+    }
+    let lift = if long { 0.05 } else { 0.025 };
+    if now < word.end {
+        let p = (now - word.begin) / length;
+        let rise = spring(now - word.begin, 9.0);
+        let glow = if long {
+            0.7 * (p * PI).sin().max(rise * 0.5)
+        } else {
+            0.18 * (p * PI).sin()
+        };
+        return (lift * rise, glow);
+    }
+    // Sung: stays up, the glow fading away.
+    let fade = (-(now - word.end) * 4.0).exp();
+    (lift, if long { 0.45 * fade } else { 0.0 })
+}
+
+/// Draws a line's words in `area`, rows from its top, aligned to the left
+/// (`centred` for the island). The sung line fills word by word; others
+/// are out of focus (`focus` 0) or in it (1), at `alpha`.
 #[allow(clippy::too_many_arguments)]
 fn draw_line(
     ui: &mut Ui,
@@ -164,67 +173,73 @@ fn draw_line(
     now: f32,
     active: bool,
     alpha: f32,
+    centred: bool,
 ) {
     let p = *ui.pal;
-    let line_h = style.size * 1.3;
+    let line_h = style.size * 1.25;
     let lit = p.on_surface;
-    let dim = p.on_surface.with_alpha(0.32);
+    let dim = p.on_surface.with_alpha(0.3);
     for spot in placed {
         let word = &words[spot.word];
-        let x = area.x + (area.w - widths[spot.row]) / 2.0 + spot.x;
+        let row_x = if centred {
+            (area.w - widths[spot.row]) / 2.0
+        } else {
+            0.0
+        };
+        let x = area.x + row_x + spot.x;
         let y = area.y + spot.row as f32 * line_h;
-        let rect = Rect::new(x, y, spot.w + 2.0, line_h);
+        let rect = Rect::new(x, y, spot.w + 3.0, line_h);
         if !active {
+            // Out of focus: the word smeared a little around itself.
             let colour = if now >= word.end { lit } else { dim };
-            ui.p.text(&word.text, rect, style, colour.with_alpha(colour.a * alpha));
+            let c = colour.with_alpha(colour.a * alpha);
+            let soft = style.size * 0.06;
+            for (dx, dy) in [(-soft, 0.0), (soft, 0.0), (0.0, -soft), (0.0, soft)] {
+                let r = Rect::new(rect.x + dx, rect.y + dy, rect.w, rect.h);
+                ui.p.text(&word.text, r, style, c.with_alpha(c.a * 0.28));
+            }
+            ui.p.text(&word.text, rect, style, c.with_alpha(c.a * 0.45));
             continue;
         }
-        let (lift, scale, glow) = motion(word, now);
+        let (lift, glow) = motion(word, now);
         let rect = Rect::new(rect.x, rect.y - lift * style.size, rect.w, rect.h);
-        let (cx, cy) = rect.center();
-        ui.p.scaled(scale, cx, cy, |painter| {
-            if glow > 0.01 {
-                let halo = Rect::new(
-                    rect.x - 2.0,
-                    cy - style.size * 0.45,
-                    rect.w + 4.0,
-                    style.size * 0.9,
-                );
-                painter.glow(
-                    halo,
-                    style.size * 0.4,
-                    lit.with_alpha(0.28 * glow),
-                    style.size * (0.35 + 0.4 * glow),
-                );
-            }
-            if now >= word.end {
-                painter.text(&word.text, rect, style, lit);
-            } else if now < word.begin {
-                painter.text(&word.text, rect, style, dim);
-            } else {
-                // A soft edge of light runs across the word.
-                let p = (now - word.begin) / (word.end - word.begin);
-                let edge = rect.x + rect.w * (-0.25 + 1.25 * p);
-                let feather = rect.w * 0.25 + 6.0;
-                painter.text_sweep(&word.text, rect, style, (edge - feather, edge), lit, dim);
-            }
-        });
+        let (_, cy) = rect.center();
+        if glow > 0.01 {
+            let halo = Rect::new(rect.x, cy - style.size * 0.42, rect.w, style.size * 0.84);
+            ui.p.glow(
+                halo,
+                style.size * 0.4,
+                lit.with_alpha(0.3 * glow),
+                style.size * (0.3 + 0.35 * glow),
+            );
+        }
+        if now >= word.end {
+            ui.p.text(&word.text, rect, style, lit);
+        } else if now < word.begin {
+            ui.p.text(&word.text, rect, style, dim);
+        } else {
+            // Light fills the word evenly, its edge soft.
+            let p = (now - word.begin) / (word.end - word.begin);
+            let feather = (rect.w * 0.3).max(style.size * 0.6);
+            let edge = rect.x - feather + (rect.w + feather) * p;
+            ui.p.text_sweep(&word.text, rect, style, (edge, edge + feather), lit, dim);
+        }
     }
 }
 
 /// Three dots that fill one after another through a pause, breathing.
-fn interlude(ui: &mut Ui, cx: f32, cy: f32, size: f32, progress: f32, time: f32) {
+fn interlude(ui: &mut Ui, x: f32, cy: f32, size: f32, progress: f32, time: f32) {
     let p = *ui.pal;
-    let breath = 1.0 + 0.12 * (time * 3.2).sin();
-    let gap = size * 0.9;
+    let breath = 1.0 + 0.12 * (time * 2.6).sin();
+    let gap = size * 0.75;
     for i in 0..3 {
         let fill = ((progress * 3.0) - i as f32).clamp(0.0, 1.0);
-        let x = cx + (i as f32 - 1.0) * gap;
-        let r = size * 0.22 * breath * (0.85 + 0.15 * fill);
-        ui.p.circle(x, cy, r, p.on_surface.with_alpha(0.25 + 0.75 * fill));
+        let cx = x + i as f32 * gap;
+        let r = size * 0.2 * breath * (0.85 + 0.15 * fill);
+        ui.p.circle(cx, cy, r, p.on_surface.with_alpha(0.25 + 0.75 * fill));
         if fill > 0.0 {
             ui.p.glow(
-                Rect::new(x - r, cy - r, r * 2.0, r * 2.0),
+                Rect::new(cx - r, cy - r, r * 2.0, r * 2.0),
                 r,
                 p.on_surface.with_alpha(0.25 * fill),
                 r,
@@ -239,11 +254,11 @@ pub fn backdrop(ui: &mut Ui, card: Rect, radius: f32, time: f32) {
         return;
     };
     let key = state::image_key(&format!("ambient:{id}"));
-    ui.p.image_turned(key, &wash, card, radius, time * 7.0, 1.6);
+    ui.p.image_turned(key, &wash, card, radius, time * 6.0, 1.6);
     ui.p.faded(0.55, |painter| {
-        painter.image_turned(key, &wash, card, radius, -time * 4.5 + 90.0, 2.1);
+        painter.image_turned(key, &wash, card, radius, -time * 4.0 + 90.0, 2.1);
     });
-    ui.p.rect(card, radius, Color::rgba(0.0, 0.0, 0.0, 0.32));
+    ui.p.rect(card, radius, Color::rgba(0.0, 0.0, 0.0, 0.3));
 }
 
 /// The song's position with the user's lyrics correction, in seconds, and
@@ -266,7 +281,7 @@ fn clock(ui: &Ui) -> f32 {
         .as_secs_f32()
 }
 
-/// The lyrics widget in the Beautiful style: the lines scrolling past, the
+/// The lyrics widget in the Beautiful style: the lines gliding past, the
 /// one being sung alive, over the cover's turning colours.
 pub fn widget(ui: &mut Ui, card: Rect, area: Rect, radius: f32, font: &str) -> bool {
     let time = clock(ui);
@@ -274,21 +289,19 @@ pub fn widget(ui: &mut Ui, card: Rect, area: Rect, radius: f32, font: &str) -> b
     let Some((now, lines)) = now_and_lines(ui) else {
         return false;
     };
-    let style = TextStyle::new(20.0).weight(750.0).face(font);
-    let size = (area.w / 15.0).clamp(16.0, 34.0);
-    let style = TextStyle { size, ..style };
-    let line_h = size * 1.3;
-    let gap = size * 0.55;
+    let size = (area.w / 13.0).clamp(17.0, 38.0);
+    let style = TextStyle::new(size).weight(800.0).face(font);
+    let line_h = size * 1.25;
+    let gap = size * 0.6;
     let position = Duration::from_secs_f32(now);
-    let current = index_at(&lines, position);
-    // Before the first line or in a gap: the dots, where the line will be.
+    // The sung line sits a third of the way down.
     let anchor = area.y + area.h * 0.3;
     ui.p.clip(card);
-    let Some(index) = current else {
+    let Some(index) = index_at(&lines, position) else {
         let first = lines.first().map_or(0.0, |l| l.at.as_secs_f32());
         interlude(
             ui,
-            area.center().0,
+            area.x + size * 0.2,
             anchor + line_h / 2.0,
             size,
             (now / first.max(0.1)).clamp(0.0, 1.0),
@@ -297,8 +310,8 @@ pub fn widget(ui: &mut Ui, card: Rect, area: Rect, radius: f32, font: &str) -> b
         ui.p.unclip();
         return true;
     };
-    // Each line laid out once: words, places, rows, widths.
-    let shown: Vec<usize> = (index.saturating_sub(2)..(index + 4).min(lines.len())).collect();
+    // The lines around the sung one, laid out.
+    let shown: Vec<usize> = (index.saturating_sub(3)..(index + 5).min(lines.len())).collect();
     let mut laid = Vec::new();
     for &n in &shown {
         let words = words_of(&lines[n], lines.get(n + 1).map(|l| l.at));
@@ -306,62 +319,102 @@ pub fn widget(ui: &mut Ui, card: Rect, area: Rect, radius: f32, font: &str) -> b
         laid.push((n, words, placed, rows, widths));
     }
     let height = |rows: usize| rows.max(1) as f32 * line_h;
-    // The sung line sits at the anchor; the scroll eases in from the line
-    // before when it changes.
-    let since = now - lines[index].at.as_secs_f32();
-    let ease = 1.0 - (1.0 - (since / 0.55).clamp(0.0, 1.0)).powi(3);
+    // Where each line rests now, and where it rested for the line before:
+    // when the line changes, each glides from one to the other on a
+    // spring, the ones below a little later, like a wave.
+    let mut rest = Vec::new();
+    let mut y = anchor;
+    for (n, .., rows, _) in laid.iter().filter(|(n, ..)| *n >= index) {
+        rest.push((*n, y));
+        y += height(*rows) + gap;
+    }
+    let mut y = anchor;
+    for (n, .., rows, _) in laid.iter().filter(|(n, ..)| *n < index).rev() {
+        y -= height(*rows) + gap;
+        rest.push((*n, y));
+    }
     let previous_h = laid
         .iter()
         .find(|(n, ..)| *n + 1 == index)
         .map_or(0.0, |(.., rows, _)| height(*rows) + gap);
-    let mut y = anchor + previous_h * (1.0 - ease);
-    // Lines above the sung one, going up.
-    let above: Vec<_> = laid.iter().filter(|(n, ..)| *n < index).collect();
-    let mut up = y;
-    for (n, words, placed, rows, widths) in above.iter().rev() {
-        up -= height(*rows) + gap;
-        let distance = (index - n) as f32;
-        let alpha = (0.55 - 0.2 * distance).max(0.0);
-        let r = Rect::new(area.x, up, area.w, height(*rows));
-        draw_line(ui, words, placed, widths, r, style, now, false, alpha);
-    }
-    for (n, words, placed, rows, widths) in laid.iter().filter(|(n, ..)| *n >= index) {
+    let since = now - lines[index].at.as_secs_f32();
+    for (n, words, placed, rows, widths) in &laid {
+        let Some(&(_, target)) = rest.iter().find(|(m, _)| m == n) else {
+            continue;
+        };
+        let distance = *n as f32 - index as f32;
+        let delay = (distance.max(-1.0) + 1.0) * 0.05;
+        let glide = spring(since - delay, 10.0);
+        let y = target + previous_h * (1.0 - glide);
+        let active = *n == index;
+        // The sung line comes into focus and to full size as it arrives.
+        let focus = if active { glide } else { 0.0 };
+        let scale = AWAY_SCALE + (1.0 - AWAY_SCALE) * focus;
+        let alpha = if active {
+            1.0
+        } else if distance < 0.0 {
+            (0.55 + 0.2 * distance).max(0.12)
+        } else {
+            (0.7 - 0.18 * (distance - 1.0)).max(0.15)
+        };
         let r = Rect::new(area.x, y, area.w, height(*rows));
-        if *n == index && lines[*n].text.trim().is_empty() {
+        if r.bottom() < card.y || r.y > card.bottom() {
+            continue;
+        }
+        if active && lines[*n].text.trim().is_empty() {
             // An instrumental pause: the dots fill until the next line.
             let end = lines.get(n + 1).map_or(now + 1.0, |l| l.at.as_secs_f32());
             let start = lines[*n].at.as_secs_f32();
             interlude(
                 ui,
-                r.center().0,
+                r.x + size * 0.2,
                 r.y + line_h / 2.0,
                 size,
                 (now - start) / (end - start).max(0.1),
                 time,
             );
-        } else {
-            let distance = (n - index) as f32;
-            let alpha = (0.75 - 0.2 * distance).max(0.1);
-            draw_line(ui, words, placed, widths, r, style, now, *n == index, alpha);
+            continue;
         }
-        y += height(*rows) + gap;
+        // Scaled around the line's left edge, as the line is left aligned.
+        let (sx, sy) = (r.x, r.y + r.h / 2.0);
+        draw_scaled(ui, scale, (sx, sy), |ui| {
+            draw_line(
+                ui,
+                words,
+                placed,
+                widths,
+                r,
+                style,
+                now,
+                active && focus > 0.5,
+                alpha,
+                false,
+            );
+        });
     }
     ui.p.unclip();
     true
 }
 
+/// Runs `f` with everything drawn scaled by `scale` around `at`.
+fn draw_scaled(ui: &mut Ui, scale: f32, at: (f32, f32), f: impl FnOnce(&mut Ui)) {
+    ui.p.push_scale(scale, at.0, at.1);
+    f(ui);
+    ui.p.pop_transform();
+}
+
 /// The lyrics island in the Beautiful style: the line being sung, alive,
-/// rising in as it starts; the dots through pauses.
+/// gliding in as it starts; the dots through pauses.
 pub fn island(ui: &mut Ui, inner: Rect) -> bool {
     let time = clock(ui);
     let Some((now, lines)) = now_and_lines(ui) else {
         return false;
     };
     let position = Duration::from_secs_f32(now);
-    let base = TextStyle::new(16.0).weight(700.0);
+    let base = TextStyle::new(16.0).weight(750.0);
     let Some(index) = index_at(&lines, position) else {
         let (cx, cy) = inner.center();
-        interlude(ui, cx, cy, 16.0, 0.5, time);
+        interlude(ui, cx - 12.0, cy, 16.0, 0.5, time);
         return true;
     };
     let line = &lines[index];
@@ -373,7 +426,7 @@ pub fn island(ui: &mut Ui, inner: Rect) -> bool {
         let (cx, cy) = inner.center();
         interlude(
             ui,
-            cx,
+            cx - 12.0,
             cy,
             16.0,
             (now - start) / (end - start).max(0.1),
@@ -385,19 +438,18 @@ pub fn island(ui: &mut Ui, inner: Rect) -> bool {
     let size = fit(ui, &words, inner.w, base, (inner.h * 0.6).min(20.0), 2);
     let style = TextStyle { size, ..base };
     let (placed, rows, widths) = flow(ui, &words, inner.w, style);
-    let h = rows as f32 * size * 1.3;
-    // Rises into place as the line starts.
-    let since = now - line.at.as_secs_f32();
-    let ease = 1.0 - (1.0 - (since / 0.4).clamp(0.0, 1.0)).powi(3);
+    let h = rows as f32 * size * 1.25;
+    // Glides up into place as the line starts.
+    let glide = spring(now - line.at.as_secs_f32(), 11.0);
     let r = Rect::new(
         inner.x,
-        inner.y + (inner.h - h) / 2.0 + (1.0 - ease) * size,
+        inner.y + (inner.h - h) / 2.0 + (1.0 - glide) * size * 0.9,
         inner.w,
         h,
     );
     let before = ui.p.opacity;
-    ui.p.opacity = before * ease;
-    draw_line(ui, &words, &placed, &widths, r, style, now, true, 1.0);
+    ui.p.opacity = before * glide;
+    draw_line(ui, &words, &placed, &widths, r, style, now, true, 1.0, true);
     ui.p.opacity = before;
     true
 }

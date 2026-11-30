@@ -259,17 +259,28 @@ impl App {
     /// second, only while something moves).
     pub(super) fn keep_desk_animating(&mut self, now: Instant) {
         let want = self.desk_moving(now);
-        if want == self.desk_anim {
+        // Beautiful lyrics glide at 60 frames a second; the rest needs 30.
+        let playing = self.state.media.as_ref().is_some_and(|t| t.playing);
+        let smooth = playing
+            && self
+                .config
+                .desktop
+                .widgets
+                .iter()
+                .any(|w| w.kind == "lyrics" && w.style == "beautiful");
+        let every = if smooth { 16 } else { 33 };
+        if want == self.desk_anim && (!want || every == self.desk_anim_ms) {
             return;
         }
         self.desk_anim = want;
-        // SAFETY: Starts or stops a timer on our own window.
+        self.desk_anim_ms = every;
+        // SAFETY: Starts, retimes or stops a timer on our own window.
         unsafe {
             if want {
                 windows::Win32::UI::WindowsAndMessaging::SetTimer(
                     Some(self.control),
                     super::TIMER_DESK_ANIM,
-                    33,
+                    every,
                     None,
                 );
             } else {

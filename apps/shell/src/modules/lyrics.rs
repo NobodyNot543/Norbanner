@@ -141,7 +141,7 @@ pub const WAVE_FRAME: Duration = Duration::from_millis(66);
 /// Beautiful lyrics, which move every frame.
 pub fn frame(animation: &str) -> Duration {
     if Mode::from(animation) == Mode::Beautiful {
-        Duration::from_millis(33)
+        Duration::from_millis(16)
     } else {
         WAVE_FRAME
     }
