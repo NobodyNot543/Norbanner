@@ -12,7 +12,7 @@ use std::time::Instant;
 use norbanner_config::{WIDGET_STYLES, Widget};
 use norbanner_core::{calendar, geom::Rect};
 use norbanner_shell::sysinfo::format_bytes;
-use norbanner_theme::Color;
+use norbanner_theme::{Color, Palette};
 
 use crate::{
     actions::{Action, Desk},
@@ -62,6 +62,9 @@ pub struct DeskExtras<'a> {
     pub targets: &'a [Rect],
     pub drop_fence: Option<&'a str>,
     pub drop_fade: f32,
+    /// The theme's palette, the other mode's, and whether the theme is
+    /// dark: text right on the wallpaper takes whichever reads there.
+    pub palettes: (Palette, Palette, bool),
 }
 
 /// How long an icon's hover effect takes to come in or go.
@@ -91,6 +94,8 @@ pub struct DeskView {
     pub screen: u32,
     /// The caret blinks: shown this frame.
     pub caret: bool,
+    /// The widget the editor's inspector shows.
+    pub focus: Option<usize>,
 }
 
 /// Where a widget sits on a screen of `bounds`.
@@ -105,6 +110,16 @@ pub fn rect_of(widget: &Widget, bounds: Rect) -> Rect {
 /// The theme colour a widget is drawn in, and the one on top of it.
 fn accent(ui: &Ui, widget: &Widget) -> (Color, Color, Color) {
     let p = ui.pal;
+    // A colour of the user's own: dark or light text on it, as it reads.
+    if let Some(rgb) = norbanner_config::parse_hex(&widget.color) {
+        let main = Color::from_u32(rgb);
+        let on = if luma(main) > 0.55 {
+            Color::rgba(0.08, 0.08, 0.1, 1.0)
+        } else {
+            Color::rgba(1.0, 1.0, 1.0, 1.0)
+        };
+        return (main, on, main.with_alpha(0.3));
+    }
     match widget.color.as_str() {
         "secondary" => (p.secondary, p.on_secondary, p.secondary_container),
         "tertiary" => (p.tertiary, p.on_tertiary, p.tertiary_container),
@@ -187,7 +202,7 @@ pub fn draw(
         );
     }
     if view.editing {
-        ui.p.rect(bounds, 0.0, ui.pal.scrim.with_alpha(0.5));
+        ui.p.rect(bounds, 0.0, Color::rgba(0.0, 0.0, 0.0, 0.3));
         grid(ui, bounds);
     }
     for (i, widget) in widgets.iter().enumerate() {
@@ -196,29 +211,46 @@ pub fn draw(
         }
         let r = rect_of(widget, bounds);
         placed.push((i, r));
-        // Turned in depth only when shown as is: flat while editing, so the
-        // handles line up.
-        let tilt =
-            ui.p.begin_tilt(r, if view.editing { 0.0 } else { widget.tilt });
-        card(ui, widget, r, bounds);
-        let inner = r.inset(ui.t.padding.large);
+        // Each widget in the palette that reads over what is behind it.
+        let palette = palette_for(ui, widget, bounds, r, extras.palettes);
+        let mut w_ui = Ui {
+            p: &mut *ui.p,
+            pal: &palette,
+            t: ui.t,
+            config: ui.config,
+            state: ui.state,
+            hits: &mut *ui.hits,
+            pointer: ui.pointer,
+            pressed: ui.pressed,
+            now: ui.now,
+            layer: ui.layer,
+        };
+        // Turned in depth, while editing too: what is seen is what it is.
+        let tilt = w_ui.p.begin_tilt(r, widget.tilt);
+        card(&mut w_ui, widget, r, bounds);
+        let inner = r.inset(w_ui.t.padding.large);
         match widget.kind.as_str() {
-            "clock" => clock(ui, widget, inner),
-            "music" => music(ui, widget, r, inner),
-            "lyrics" => lyrics(ui, widget, r, inner),
-            "calendar" => month(ui, widget, inner),
-            "notes" => notes(ui, widget, inner, i, view),
-            "system" => system(ui, widget, inner),
-            "claude" => claude(ui, widget, inner),
+            "clock" => clock(&mut w_ui, widget, inner),
+            "music" => music(&mut w_ui, widget, r, inner),
+            "lyrics" => lyrics(&mut w_ui, widget, r, inner),
+            "calendar" => month(&mut w_ui, widget, inner),
+            "notes" => notes(&mut w_ui, widget, inner, i, view),
+            "system" => system(&mut w_ui, widget, inner),
+            "claude" => claude(&mut w_ui, widget, inner),
             _ => {}
         }
-        ui.p.end_tilt(tilt);
+        w_ui.p.end_tilt(tilt);
         if view.editing {
-            handles(ui, i, r);
+            handles(ui, r, view.focus == Some(i));
         }
     }
     if view.editing {
         toolbar(ui, bounds, view.screen);
+        if let Some(focus) = view.focus
+            && let Some(widget) = widgets.get(focus).filter(|w| w.screen == view.screen)
+        {
+            inspector(ui, bounds, focus, widget, rect_of(widget, bounds));
+        }
     }
     placed
 }
@@ -1238,6 +1270,7 @@ fn lyrics(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
             t.rounding.extra_large,
             &widget.font,
             &widget.background,
+            norbanner_config::parse_hex(&widget.color).map(Color::from_u32),
         )
     {
         return;
@@ -2342,90 +2375,463 @@ pub fn grip(r: Rect) -> Rect {
     Rect::new(r.right() - 22.0, r.bottom() - 22.0, 22.0, 22.0)
 }
 
-fn handles(ui: &mut Ui, index: usize, r: Rect) {
+fn handles(ui: &mut Ui, r: Rect, focused: bool) {
     let p = *ui.pal;
     let radius = ui.t.rounding.extra_large;
-    // Outline.
-    ui.p.rect(r.inset(-2.0), radius + 2.0, p.primary.with_alpha(0.55));
-    // Resize grip.
-    let g = grip(r);
-    ui.p.circle(g.right() - 6.0, g.bottom() - 6.0, 7.0, p.primary);
-    // Buttons along the top: style, colour, background, remove.
-    let size = 30.0;
-    let row = size * 4.0 + 6.0 * 3.0;
-    let mut x = r.x + (r.w - row) / 2.0;
-    let y = r.y - size / 2.0;
-    let buttons = [
-        (icons::BRUSH, Desk::CycleStyle(index)),
-        (icons::PALETTE, Desk::CycleColor(index)),
-        (icons::WALLPAPER, Desk::CycleBackground(index)),
-        (icons::CLOSE, Desk::Remove(index)),
-    ];
-    for (glyph, action) in buttons {
-        let remove = matches!(action, Desk::Remove(_));
-        let (bg, fg) = if remove {
-            (p.error, p.on_error)
-        } else {
-            (p.primary_container, p.on_primary_container)
-        };
-        ui.icon_button(
-            Rect::new(x, y, size, size),
-            glyph,
-            18.0,
-            1.0,
-            Some(bg),
-            fg,
-            Action::Desk(action),
+    if focused {
+        // Chosen: lit in the accent, with the corner to resize it.
+        ui.p.glow(r, radius, p.primary.with_alpha(0.45), 12.0);
+        ui.p.outline(r.inset(-3.0), radius + 3.0, 2.0, p.primary);
+        let g = grip(r);
+        let (cx, cy) = (g.right() - 6.0, g.bottom() - 6.0);
+        ui.p.circle(cx, cy, 9.0, p.primary);
+        ui.p.line(
+            (cx - 3.5, cy + 1.5),
+            (cx + 1.5, cy - 3.5),
+            1.6,
+            p.on_primary,
         );
-        x += size + 6.0;
+        ui.p.line(
+            (cx - 0.5, cy + 3.0),
+            (cx + 3.0, cy - 0.5),
+            1.6,
+            p.on_primary,
+        );
+    } else {
+        ui.p.outline(
+            r.inset(-2.0),
+            radius + 2.0,
+            1.2,
+            Color::rgba(1.0, 1.0, 1.0, 0.35),
+        );
+        if ui.hovered(r) {
+            ui.p.rect(r, radius, Color::rgba(1.0, 1.0, 1.0, 0.06));
+        }
     }
 }
 
-/// The bar of buttons that adds widgets and ends editing.
+/// Colours the user can give a widget besides the theme's.
+pub const SWATCHES: [&str; 12] = [
+    "#ff6b6b", "#ff9f43", "#feca57", "#1dd1a1", "#48dbfb", "#54a0ff", "#7d5fff", "#ff6bcb",
+    "#ffffff", "#c8d6e5", "#8395a7", "#222f3e",
+];
+
+/// A colour's lightness, 0–1.
+fn luma(c: Color) -> f32 {
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
+/// How light the wallpaper is under `r` (0 dark – 1 light), from its
+/// blurred copy.
+fn backdrop_luma(ui: &Ui, bounds: Rect, r: Rect) -> Option<f32> {
+    let (_, image) = ui.state.backdrop.clone()?;
+    let (iw, ih) = (image.width as f32, image.height as f32);
+    if iw < 1.0 || ih < 1.0 {
+        return None;
+    }
+    let scale = (bounds.w / iw).max(bounds.h / ih);
+    let ox = bounds.x + (bounds.w - iw * scale) / 2.0;
+    let oy = bounds.y + (bounds.h - ih * scale) / 2.0;
+    let mut total = 0.0;
+    let mut n = 0.0;
+    for sy in 0..5 {
+        for sx in 0..5 {
+            let x = r.x + r.w * (sx as f32 + 0.5) / 5.0;
+            let y = r.y + r.h * (sy as f32 + 0.5) / 5.0;
+            let px = (((x - ox) / scale) as usize).min(image.width as usize - 1);
+            let py = (((y - oy) / scale) as usize).min(image.height as usize - 1);
+            let o = (py * image.width as usize + px) * 4;
+            if let Some(p) = image.bgra.get(o..o + 3) {
+                let (b, g, rr) = (f32::from(p[0]), f32::from(p[1]), f32::from(p[2]));
+                total += (0.2126 * rr + 0.7152 * g + 0.0722 * b) / 255.0;
+                n += 1.0;
+            }
+        }
+    }
+    (n > 0.0).then(|| total / n)
+}
+
+/// The palette a widget is drawn with: the theme's over its own card; on
+/// the bare wallpaper (no card, or clear liquid glass), whichever of the
+/// light and dark palettes reads over what lies behind it.
+fn palette_for(
+    ui: &Ui,
+    widget: &Widget,
+    bounds: Rect,
+    r: Rect,
+    palettes: (Palette, Palette, bool),
+) -> Palette {
+    let (theme, other, dark) = palettes;
+    let (dark_p, light_p) = if dark { (theme, other) } else { (other, theme) };
+    let on_wallpaper = matches!(widget.background.as_str(), "none" | "liquid");
+    if widget.kind == "lyrics" && widget.style == "beautiful" && !on_wallpaper {
+        // Beautiful lyrics darken their card: light letters always.
+        return dark_p;
+    }
+    if !on_wallpaper {
+        return theme;
+    }
+    match backdrop_luma(ui, bounds, r) {
+        Some(l) if l < 0.55 => dark_p,
+        Some(_) => light_p,
+        None => theme,
+    }
+}
+
+/// A rounded chip: filled when chosen; `face` draws its label in that
+/// font. Returns its width.
+#[allow(clippy::too_many_arguments)]
+fn chip(
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    label: &str,
+    chosen: bool,
+    action: Action,
+    face: &str,
+    glyph: Option<char>,
+) -> f32 {
+    let p = *ui.pal;
+    let style = TextStyle::new(12.5).weight(600.0).face(face);
+    let (tw, _) = ui.p.measure(label, style);
+    let icon_w = if glyph.is_some() { 20.0 } else { 0.0 };
+    let w = tw + 24.0 + icon_w;
+    let r = Rect::new(x, y, w, 30.0);
+    let (bg, fg) = if chosen {
+        (p.primary, p.on_primary)
+    } else {
+        (p.on_surface.with_alpha(0.08), p.on_surface)
+    };
+    ui.p.rect(r, 15.0, bg);
+    ui.button(r, 15.0, fg, action);
+    if let Some(glyph) = glyph {
+        ui.p.icon(glyph, r.x + 12.0 + 7.0, r.y + 15.0, 16.0, 1.0, fg);
+    }
+    ui.p.text(
+        label,
+        Rect::new(r.x + 12.0 + icon_w, r.y, tw + 2.0, r.h),
+        style,
+        fg,
+    );
+    w
+}
+
+/// Lays chips out in rows from (`x`, `y`) within `width`; returns the y
+/// below them.
+fn chips(
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    width: f32,
+    items: Vec<(String, bool, Action, String)>,
+) -> f32 {
+    let style = TextStyle::new(12.5).weight(600.0);
+    let (mut cx, mut cy) = (x, y);
+    for (label, chosen, action, face) in items {
+        let (tw, _) = ui.p.measure(&label, style.face(&face));
+        let w = tw + 24.0;
+        if cx > x && cx + w > x + width {
+            cx = x;
+            cy += 36.0;
+        }
+        chip(ui, cx, cy, &label, chosen, action, &face, None);
+        cx += w + 6.0;
+    }
+    cy + 30.0
+}
+
+fn section(ui: &mut Ui, x: f32, y: f32, label: &str) -> f32 {
+    ui.p.text(
+        &label.to_uppercase(),
+        Rect::new(x, y, 260.0, 18.0),
+        TextStyle::new(10.5).weight(700.0),
+        ui.pal.on_surface_variant,
+    );
+    y + 22.0
+}
+
+/// The kind's name and icon, for the inspector's title.
+fn kind_title(kind: &str) -> (String, char) {
+    let s = text();
+    match kind {
+        "clock" => (s.w_clock.into(), icons::SCHEDULE),
+        "music" => (s.w_music.into(), icons::MUSIC_NOTE),
+        "lyrics" => (crate::strings::word("lyrics").into(), icons::CHAT),
+        "calendar" => (s.w_calendar.into(), icons::APPS),
+        "notes" => (s.w_notes.into(), icons::CONTENT_PASTE),
+        "system" => (s.w_system.into(), icons::MEMORY),
+        "claude" => ("Claude".into(), icons::TERMINAL),
+        _ => (kind.into(), icons::APPS),
+    }
+}
+
+/// The editor's inspector: everything about the chosen widget, on a glass
+/// panel beside it. The widget itself shows every change live, tilt
+/// included.
+fn inspector(ui: &mut Ui, bounds: Rect, index: usize, widget: &Widget, at: Rect) {
+    use crate::strings::word;
+    let p = *ui.pal;
+    let width = 340.0;
+    let pad = 18.0;
+    let inner_w = width - pad * 2.0;
+    // On the side away from the widget.
+    let left = at.center().0 > bounds.center().0;
+    let x = if left {
+        bounds.x + 90.0
+    } else {
+        bounds.right() - width - 24.0
+    };
+    let top = bounds.y + 40.0;
+    // Drawn twice: once to measure (off screen), once for real.
+    let mut height = 0.0;
+    for pass in 0..2 {
+        let y0 = if pass == 0 { -10_000.0 } else { top };
+        if pass == 1 {
+            let panel = Rect::new(x, top, width, height);
+            ui.p.glow(panel, 26.0, Color::rgba(0.0, 0.0, 0.0, 0.4), 18.0);
+            liquid_glass(ui, panel, 26.0, bounds);
+            ui.p.rect(panel, 26.0, p.surface_container.with_alpha(0.72));
+            // A press on the panel keeps the widget chosen.
+            ui.click(panel, Action::Desk(Desk::Select(Some(index))));
+        }
+        let mut y = y0 + pad;
+        let (title, glyph) = kind_title(&widget.kind);
+        ui.p.icon(glyph, x + pad + 11.0, y + 14.0, 22.0, 1.0, p.primary);
+        ui.p.text(
+            &title,
+            Rect::new(x + pad + 30.0, y, inner_w - 70.0, 28.0),
+            TextStyle::new(17.0).weight(700.0),
+            p.on_surface,
+        );
+        ui.icon_button(
+            Rect::new(x + width - pad - 28.0, y, 28.0, 28.0),
+            icons::CLOSE,
+            18.0,
+            0.0,
+            None,
+            p.on_surface_variant,
+            Action::Desk(Desk::Select(None)),
+        );
+        y += 40.0;
+        // Style.
+        let styles: &[&str] = WIDGET_STYLES
+            .iter()
+            .find(|(k, _)| *k == widget.kind)
+            .map_or(&[], |(_, s)| s);
+        if styles.len() > 1 {
+            y = section(ui, x + pad, y, word("menu_style"));
+            let items = styles
+                .iter()
+                .map(|s| {
+                    (
+                        word(s).to_string(),
+                        widget.style == *s,
+                        Action::Desk(Desk::SetStyle(index, (*s).to_string())),
+                        String::new(),
+                    )
+                })
+                .collect();
+            y = chips(ui, x + pad, y, inner_w, items) + 14.0;
+        }
+        // Colour: the theme's three, then the user's own.
+        y = section(ui, x + pad, y, word("menu_color"));
+        let mut cx = x + pad;
+        let dot = 26.0;
+        let roles = [
+            ("primary", p.primary),
+            ("secondary", p.secondary),
+            ("tertiary", p.tertiary),
+        ];
+        let mut entries: Vec<(String, Color)> =
+            roles.iter().map(|(k, c)| ((*k).to_string(), *c)).collect();
+        for hex in SWATCHES {
+            if let Some(rgb) = norbanner_config::parse_hex(hex) {
+                entries.push((hex.to_string(), Color::from_u32(rgb)));
+            }
+        }
+        for (n, (key, colour)) in entries.into_iter().enumerate() {
+            if n == 3 {
+                // A gap between the theme's colours and the others.
+                cx += 8.0;
+            }
+            if cx + dot > x + pad + inner_w {
+                cx = x + pad;
+                y += dot + 8.0;
+            }
+            let r = Rect::new(cx, y, dot, dot);
+            let chosen = widget.color.eq_ignore_ascii_case(&key);
+            if chosen {
+                ui.p.circle(cx + dot / 2.0, y + dot / 2.0, dot / 2.0 + 3.0, p.on_surface);
+            }
+            ui.p.circle(cx + dot / 2.0, y + dot / 2.0, dot / 2.0, colour);
+            ui.p.outline(r, dot / 2.0, 1.0, p.on_surface.with_alpha(0.25));
+            ui.click(r, Action::Desk(Desk::SetColor(index, key)));
+            cx += dot + 7.0;
+        }
+        y += dot + 18.0;
+        // Background.
+        y = section(ui, x + pad, y, word("menu_background"));
+        let items = ["glass", "liquid", "solid", "none"]
+            .iter()
+            .map(|b| {
+                (
+                    word(b).to_string(),
+                    widget.background == *b,
+                    Action::Desk(Desk::SetBackground(index, (*b).to_string())),
+                    String::new(),
+                )
+            })
+            .collect();
+        y = chips(ui, x + pad, y, inner_w, items) + 14.0;
+        // Tilt, shown on the widget as it is chosen.
+        y = section(ui, x + pad, y, word("menu_tilt"));
+        let items = [-26, -14, 0, 14, 26]
+            .iter()
+            .map(|d| {
+                (
+                    format!("{d}°"),
+                    (widget.tilt - *d as f32).abs() < 0.5,
+                    Action::Desk(Desk::SetTilt(index, *d)),
+                    String::new(),
+                )
+            })
+            .collect();
+        y = chips(ui, x + pad, y, inner_w, items) + 14.0;
+        // Font, each named in itself.
+        if matches!(widget.kind.as_str(), "clock" | "lyrics") {
+            y = section(ui, x + pad, y, word("menu_font"));
+            let mut items = vec![(
+                "Rubik".to_string(),
+                widget.font.is_empty(),
+                Action::Desk(Desk::SetFont(index, String::new())),
+                String::new(),
+            )];
+            items.extend(norbanner_config::WIDGET_FONTS.iter().map(|f| {
+                (
+                    (*f).to_string(),
+                    widget.font == *f,
+                    Action::Desk(Desk::SetFont(index, (*f).to_string())),
+                    (*f).to_string(),
+                )
+            }));
+            y = chips(ui, x + pad, y, inner_w, items) + 14.0;
+        }
+        // Parts.
+        let parts: &[(&str, bool)] = norbanner_config::WIDGET_PARTS
+            .iter()
+            .find(|(k, _)| *k == widget.kind)
+            .map_or(&[], |(_, parts)| parts);
+        if !parts.is_empty() {
+            y = section(ui, x + pad, y, word("menu_show"));
+            let items = parts
+                .iter()
+                .map(|(part, _)| {
+                    (
+                        word(part).to_string(),
+                        widget.shows(part),
+                        Action::Desk(Desk::TogglePart(index, (*part).to_string())),
+                        String::new(),
+                    )
+                })
+                .collect();
+            y = chips(ui, x + pad, y, inner_w, items) + 14.0;
+        }
+        // Size and removal.
+        let w = chip(
+            ui,
+            x + pad,
+            y,
+            word("reset_size"),
+            false,
+            Action::Desk(Desk::ResetSize(index)),
+            "",
+            Some(icons::CACHED),
+        );
+        let remove = text().desk_remove;
+        let style = TextStyle::new(12.5).weight(600.0);
+        let (tw, _) = ui.p.measure(remove, style);
+        let rr = Rect::new(x + pad + w + 8.0, y, tw + 44.0, 30.0);
+        ui.p.rect(rr, 15.0, p.error.with_alpha(0.9));
+        ui.button(rr, 15.0, p.on_error, Action::Desk(Desk::Remove(index)));
+        ui.p.icon(
+            icons::CLOSE,
+            rr.x + 19.0,
+            rr.y + 15.0,
+            16.0,
+            1.0,
+            p.on_error,
+        );
+        ui.p.text(
+            remove,
+            Rect::new(rr.x + 32.0, rr.y, tw + 4.0, 30.0),
+            style,
+            p.on_error,
+        );
+        y += 30.0 + pad;
+        height = y - y0;
+    }
+}
+
+/// The bar of buttons that adds widgets and ends editing: liquid glass,
+/// each kind with its icon.
 fn toolbar(ui: &mut Ui, bounds: Rect, screen: u32) {
-    let t = *ui.t;
     let p = *ui.pal;
     let s = text();
-    let names = [
-        s.w_clock,
-        s.w_music,
-        crate::strings::word("lyrics"),
-        s.w_calendar,
-        s.w_notes,
-        s.w_system,
-        "Claude",
+    let kinds: [(&str, char); 7] = [
+        (s.w_clock, icons::SCHEDULE),
+        (s.w_music, icons::MUSIC_NOTE),
+        (crate::strings::word("lyrics"), icons::CHAT),
+        (s.w_calendar, icons::APPS),
+        (s.w_notes, icons::CONTENT_PASTE),
+        (s.w_system, icons::MEMORY),
+        ("Claude", icons::TERMINAL),
     ];
-    let style = TextStyle::new(t.font.normal).weight(500.0).center();
+    let style = TextStyle::new(13.0).weight(600.0);
     let chip_h = 40.0;
-    let pad = 16.0;
-    let mut widths: Vec<f32> = names
+    let mut widths: Vec<f32> = kinds
         .iter()
-        .map(|name| ui.p.measure(&format!("+ {name}"), style).0 + pad * 2.0)
+        .map(|(name, _)| ui.p.measure(name, style).0 + 46.0)
         .collect();
-    widths.push(ui.p.measure(s.desk_done, style).0 + pad * 2.0);
+    widths.push(ui.p.measure(s.desk_done, style).0 + 36.0);
     let gap = 8.0;
-    let total: f32 = widths.iter().sum::<f32>() + gap * (widths.len() as f32 - 1.0) + 16.0;
+    let total: f32 = widths.iter().sum::<f32>() + gap * (widths.len() as f32 - 1.0) + 20.0;
     let bar = Rect::new(
         bounds.x + (bounds.w - total) / 2.0,
-        bounds.bottom() - chip_h - 16.0 - 64.0,
+        bounds.bottom() - chip_h - 20.0 - 56.0,
         total,
-        chip_h + 16.0,
+        chip_h + 20.0,
     );
-    ui.p.rect(bar, bar.h / 2.0, p.surface_container_high);
-    let mut x = bar.x + 8.0;
-    for (i, name) in names.iter().enumerate() {
-        let chip = Rect::new(x, bar.y + 8.0, widths[i], chip_h);
-        ui.p.rect(chip, chip_h / 2.0, p.secondary_container);
+    ui.p.glow(bar, bar.h / 2.0, Color::rgba(0.0, 0.0, 0.0, 0.4), 16.0);
+    liquid_glass(ui, bar, bar.h / 2.0, bounds);
+    ui.p.rect(bar, bar.h / 2.0, p.surface_container.with_alpha(0.6));
+    let mut x = bar.x + 10.0;
+    for (i, (name, glyph)) in kinds.iter().enumerate() {
+        let chip = Rect::new(x, bar.y + 10.0, widths[i], chip_h);
+        ui.p.rect(chip, chip_h / 2.0, p.on_surface.with_alpha(0.08));
         ui.button(
             chip,
             chip_h / 2.0,
-            p.on_secondary_container,
+            p.on_surface,
             Action::Desk(Desk::Add(KINDS[i].to_string(), screen)),
         );
-        ui.p.text(&format!("+ {name}"), chip, style, p.on_secondary_container);
+        ui.p.icon(
+            *glyph,
+            chip.x + 20.0,
+            chip.y + chip_h / 2.0,
+            18.0,
+            1.0,
+            p.primary,
+        );
+        ui.p.text(
+            name,
+            Rect::new(chip.x + 34.0, chip.y, widths[i] - 40.0, chip_h),
+            style,
+            p.on_surface,
+        );
         x += widths[i] + gap;
     }
-    let done = Rect::new(x, bar.y + 8.0, widths[names.len()], chip_h);
+    let done = Rect::new(x, bar.y + 10.0, widths[kinds.len()], chip_h);
+    ui.p.glow(done, chip_h / 2.0, p.primary.with_alpha(0.4), 8.0);
     ui.p.rect(done, chip_h / 2.0, p.primary);
     ui.button(
         done,
@@ -2433,27 +2839,7 @@ fn toolbar(ui: &mut Ui, bounds: Rect, screen: u32) {
         p.on_primary,
         Action::Desk(Desk::Edit(false)),
     );
-    ui.p.text(s.desk_done, done, style, p.on_primary);
-}
-
-/// The next style of `kind` after `current`.
-pub fn next_style(kind: &str, current: &str) -> String {
-    let styles = WIDGET_STYLES
-        .iter()
-        .find(|(k, _)| *k == kind)
-        .map_or(&[][..], |(_, styles)| *styles);
-    let at = styles.iter().position(|s| *s == current).unwrap_or(0);
-    styles
-        .get((at + 1) % styles.len().max(1))
-        .copied()
-        .unwrap_or_default()
-        .to_string()
-}
-
-/// The next value in `list` after `current`.
-pub fn next_of(list: &[&str], current: &str) -> String {
-    let at = list.iter().position(|s| *s == current).unwrap_or(0);
-    list[(at + 1) % list.len()].to_string()
+    ui.p.text(s.desk_done, done, style.center(), p.on_primary);
 }
 
 /// Whether `r` comes closer than a small gap to any of `others`: widgets
@@ -2641,13 +3027,5 @@ mod tests {
         let r = rect_of(&widget, bounds);
         assert!(r.right() <= 1000.0 && r.bottom() <= 600.0);
         assert_eq!((r.w, r.h), (300.0, 200.0));
-    }
-
-    #[test]
-    fn styles_cycle() {
-        assert_eq!(next_style("clock", "digital"), "analog");
-        assert_eq!(next_style("clock", "stacked"), "digital");
-        assert_eq!(next_style("calendar", "month"), "month");
-        assert_eq!(next_of(&["glass", "solid", "none"], "none"), "glass");
     }
 }

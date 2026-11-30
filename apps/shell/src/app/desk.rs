@@ -434,9 +434,12 @@ impl App {
             note: self.desk_note,
             screen: 0,
             caret: true,
+            focus: self.desk_focus,
         };
         let numbers: Vec<u32> = (0..self.desks.len()).map(|i| self.desk_number(i)).collect();
         let palette = self.theme.palette;
+        let other = self.theme_other.palette;
+        let dark = self.theme.dark;
         let icon_sets: Vec<(Vec<DeskIcon>, Vec<widgets::Fence>)> = self
             .desks
             .iter()
@@ -524,6 +527,7 @@ impl App {
                         targets: &places[i].1,
                         drop_fence: places[i].2.as_deref(),
                         drop_fade: places[i].3,
+                        palettes: (palette, other, dark),
                     },
                 );
             });
@@ -714,7 +718,13 @@ impl App {
             .rev()
             .find(|(_, r)| r.contains(lx, ly))
             .copied();
+        // A press on bare desktop while editing closes the inspector.
+        if under.is_none() {
+            self.desk_focus = None;
+            self.desks[i].dirty = true;
+        }
         if let Some((widget, r)) = under {
+            self.desk_focus = Some(widget);
             let grab = if widgets::grip(r).contains(lx, ly) {
                 Grab::Resize
             } else {
@@ -1075,6 +1085,17 @@ impl App {
         }
     }
 
+    /// After a widget changed size from the inspector: on the screen it
+    /// shows on, moved aside if it now touches another.
+    fn settle_on_screen(&mut self, index: usize) {
+        let Some(screen) = self.config.desktop.widgets.get(index).map(|w| w.screen) else {
+            return;
+        };
+        if let Some(i) = (0..self.desks.len()).find(|&i| self.desk_number(i) == screen) {
+            self.settle_after_resize(i, index);
+        }
+    }
+
     /// A widget that grew (a new style needs more room) and now touches
     /// another moves to the nearest free place.
     fn settle_after_resize(&mut self, i: usize, index: usize) {
@@ -1142,6 +1163,7 @@ impl App {
                 }
                 self.finish_note();
                 self.desk_editing = on;
+                self.desk_focus = None;
                 let ids = self.desk_ids();
                 for desk in &mut self.desks {
                     desk.set_raised(on, &ids);
@@ -1203,25 +1225,62 @@ impl App {
             Desk::Remove(index) => {
                 if index < self.config.desktop.widgets.len() {
                     self.config.desktop.widgets.remove(index);
+                    self.desk_focus = None;
                     self.desk_note = None;
                     self.save_desktop();
                 }
             }
-            Desk::CycleStyle(index) => {
+            Desk::Select(index) => {
+                self.desk_focus = index.filter(|&i| i < self.config.desktop.widgets.len());
+            }
+            Desk::SetStyle(index, style) => {
                 if let Some(w) = self.config.desktop.widgets.get_mut(index) {
-                    w.style = widgets::next_style(&w.kind, &w.style);
+                    let (width, height) = widget_size(&w.kind, &style);
+                    w.style = style;
+                    w.width = width;
+                    w.height = height;
+                    self.settle_on_screen(index);
+                    self.save_desktop();
+                    self.sync_lyrics();
+                }
+            }
+            Desk::SetColor(index, color) => {
+                if let Some(w) = self.config.desktop.widgets.get_mut(index) {
+                    w.color = color;
                     self.save_desktop();
                 }
             }
-            Desk::CycleColor(index) => {
+            Desk::SetBackground(index, background) => {
                 if let Some(w) = self.config.desktop.widgets.get_mut(index) {
-                    w.color = widgets::next_of(&COLORS, &w.color);
+                    w.background = background;
                     self.save_desktop();
                 }
             }
-            Desk::CycleBackground(index) => {
+            Desk::SetTilt(index, degrees) => {
                 if let Some(w) = self.config.desktop.widgets.get_mut(index) {
-                    w.background = widgets::next_of(&BACKGROUNDS, &w.background);
+                    w.tilt = degrees as f32;
+                    self.save_desktop();
+                }
+            }
+            Desk::SetFont(index, font) => {
+                if let Some(w) = self.config.desktop.widgets.get_mut(index) {
+                    w.font = font;
+                    self.save_desktop();
+                }
+            }
+            Desk::TogglePart(index, part) => {
+                if let Some(w) = self.config.desktop.widgets.get_mut(index) {
+                    let on = w.shows(&part);
+                    w.set_part(&part, !on);
+                    self.save_desktop();
+                }
+            }
+            Desk::ResetSize(index) => {
+                if let Some(w) = self.config.desktop.widgets.get_mut(index) {
+                    let (width, height) = widget_size(&w.kind, &w.style);
+                    w.width = width;
+                    w.height = height;
+                    self.settle_on_screen(index);
                     self.save_desktop();
                 }
             }

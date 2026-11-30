@@ -445,6 +445,15 @@ pub fn word(key: &str) -> &str {
 /// English, Spanish, French, Portuguese.
 const WORDS: &[(&str, [&str; 4])] = &[
     (
+        "reset_size",
+        [
+            "Original size",
+            "Tamaño original",
+            "Taille d'origine",
+            "Tamanho original",
+        ],
+    ),
+    (
         "liquid",
         [
             "Liquid glass",

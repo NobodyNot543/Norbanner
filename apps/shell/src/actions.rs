@@ -86,9 +86,18 @@ pub enum Desk {
     /// Adds a widget of this kind on this screen (0 = main).
     Add(String, u32),
     Remove(usize),
-    CycleStyle(usize),
-    CycleColor(usize),
-    CycleBackground(usize),
     /// Starts writing in this notes widget.
     WriteNote(usize),
+    /// Picks the widget the editor's inspector shows (`None`: none).
+    Select(Option<usize>),
+    SetStyle(usize, String),
+    /// A theme role (`primary`…) or a colour of the user's (`#rrggbb`).
+    SetColor(usize, String),
+    SetBackground(usize, String),
+    /// Degrees of tilt.
+    SetTilt(usize, i32),
+    SetFont(usize, String),
+    TogglePart(usize, String),
+    /// Back to the style's designed size.
+    ResetSize(usize),
 }

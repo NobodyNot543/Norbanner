@@ -41,6 +41,9 @@ struct Placed {
 pub struct Ink {
     pub glass: bool,
     pub shadow: bool,
+    /// A colour of the user's for the sung words (the theme's text
+    /// otherwise).
+    pub tint: Option<Color>,
 }
 
 impl Ink {
@@ -50,6 +53,7 @@ impl Ink {
         Self {
             glass: background == "liquid",
             shadow: matches!(background, "none" | "liquid"),
+            tint: None,
         }
     }
 }
@@ -217,7 +221,7 @@ fn draw_line(
 ) {
     let p = *ui.pal;
     let line_h = style.size * 1.25;
-    let lit = p.on_surface;
+    let lit = ink.tint.unwrap_or(p.on_surface);
     let dim = p.on_surface.with_alpha(0.3);
     for spot in placed {
         let word = &words[spot.word];
@@ -335,6 +339,7 @@ pub fn widget(
     radius: f32,
     font: &str,
     background: &str,
+    tint: Option<Color>,
 ) -> bool {
     let time = clock(ui);
     // The cover's turning colours over the widget's card; nothing at all
@@ -342,7 +347,10 @@ pub fn widget(
     if !matches!(background, "none" | "liquid") {
         backdrop(ui, card, radius, time);
     }
-    let ink = Ink::for_background(background);
+    let ink = Ink {
+        tint,
+        ..Ink::for_background(background)
+    };
     let Some((now, lines)) = now_and_lines(ui) else {
         return false;
     };

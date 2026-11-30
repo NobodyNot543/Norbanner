@@ -638,7 +638,9 @@ impl Config {
             if !styles.contains(&w.style.as_str()) {
                 w.style = styles.first().copied().unwrap_or_default().into();
             }
-            if !matches!(w.color.as_str(), "primary" | "secondary" | "tertiary") {
+            if !matches!(w.color.as_str(), "primary" | "secondary" | "tertiary")
+                && parse_hex(&w.color).is_none()
+            {
                 w.color = "primary".into();
             }
             if !matches!(w.background.as_str(), "glass" | "liquid" | "solid" | "none") {

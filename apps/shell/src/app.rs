@@ -569,6 +569,11 @@ pub struct App {
     desk_editing: bool,
     /// The notes widget being written in.
     desk_note: Option<usize>,
+    /// The widget the editor's inspector shows.
+    desk_focus: Option<usize>,
+    /// The other mode's palette (light when the theme is dark, and the
+    /// reverse), for widgets whose text sits right on the wallpaper.
+    theme_other: Theme,
     /// What the Desktop folder holds, and when its folders last changed.
     desk_items: Vec<norbanner_shell::desktop_items::DesktopItem>,
     desk_items_stamp: Vec<Option<SystemTime>>,
@@ -706,6 +711,8 @@ impl App {
             desks: Vec::new(),
             desk_editing: false,
             desk_note: None,
+            desk_focus: None,
+            theme_other: Theme::default(),
             desk_items: Vec::new(),
             desk_items_stamp: Vec::new(),
             desk_selected: Vec::new(),
@@ -1016,6 +1023,7 @@ impl App {
         }
         .unwrap_or(norbanner_theme::DEFAULT_SOURCE);
         self.theme = Theme::from_source(source, dark, variant);
+        self.theme_other = Theme::from_source(source, !dark, variant);
         self.mark_all_dirty();
     }
 
