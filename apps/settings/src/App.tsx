@@ -328,6 +328,10 @@ export function App() {
         <SubRow open={config.desktop?.enabled ?? true} label={t.editDesktop}>
           <button type="button" className="tonal-button" onClick={() => void editDesktop()}>{t.editDesktop}</button>
         </SubRow>
+        <SubRow open={config.desktop?.enabled ?? true} label={t.themedFolders}>
+          <Toggle label={t.themedFolders} checked={config.desktop?.themedFolders ?? true}
+            onChange={(themedFolders) => change({ desktop: { themedFolders } })} />
+        </SubRow>
         <SubRow open={config.desktop?.enabled ?? true} label={t.hoverEffect}>
           <Select label={t.hoverEffect} value={config.desktop?.hoverEffect ?? "lift"}
             options={HOVER_EFFECTS.map((value) => ({ value, label: hoverLabel(t, value) }))}

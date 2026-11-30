@@ -73,6 +73,8 @@ pub struct DeskIcon {
     pub name: String,
     pub rect: Rect,
     pub selected: bool,
+    /// A folder: drawn in the theme's colours when the user wants.
+    pub folder: bool,
 }
 
 /// Grid widgets snap to while moved or resized, in logical pixels.
@@ -364,6 +366,37 @@ fn drop_places(ui: &mut Ui, slots: &[Rect], targets: &[Rect], fade: f32) {
     }
 }
 
+/// A folder drawn in the theme's colours: the back with its tab in the
+/// darker tone, the front lit from the top, a soft line along its edge.
+fn themed_folder(ui: &mut Ui, r: Rect) {
+    let p = *ui.pal;
+    let r = r.inset(r.w * 0.06);
+    let (w, h) = (r.w, r.h);
+    let back = p.primary_container;
+    // The tab and the back.
+    ui.p.rect(
+        Rect::new(r.x, r.y + h * 0.1, w * 0.46, h * 0.2),
+        h * 0.07,
+        back,
+    );
+    ui.p.rect(Rect::new(r.x, r.y + h * 0.18, w, h * 0.72), h * 0.1, back);
+    // A sheet peeking out.
+    ui.p.rect(
+        Rect::new(r.x + w * 0.1, r.y + h * 0.24, w * 0.8, h * 0.3),
+        h * 0.05,
+        p.on_primary_container.with_alpha(0.55),
+    );
+    // The front, lit from above.
+    let front = Rect::new(r.x, r.y + h * 0.32, w, h * 0.6);
+    ui.p.glow(front, h * 0.1, Color::rgba(0.0, 0.0, 0.0, 0.25), 4.0);
+    ui.p.rect_gradient(front, h * 0.1, p.primary, p.tertiary);
+    ui.p.rect(
+        Rect::new(front.x + w * 0.08, front.y + 1.5, front.w - w * 0.16, 1.5),
+        0.75,
+        Color::rgba(1.0, 1.0, 1.0, 0.35),
+    );
+}
+
 /// An item of the Desktop folder: its icon and name, highlighted when
 /// selected, and the hover effect chosen in the settings (`amount` 0–1).
 fn desk_icon(ui: &mut Ui, icon: &DeskIcon, r: Rect, amount: f32) {
@@ -426,12 +459,16 @@ fn desk_icon(ui: &mut Ui, icon: &DeskIcon, r: Rect, amount: f32) {
             _ => {}
         }
     }
-    match ui.state.icons.get(&icon.id) {
-        Some(image) => {
-            ui.p.image_fit(state::image_key(&icon.id), &image, image_rect)
-        }
-        None => {
-            ui.p.rect(image_rect.inset(6.0), 8.0, p.surface_container_high)
+    if icon.folder && ui.config.desktop.themed_folders {
+        themed_folder(ui, image_rect);
+    } else {
+        match ui.state.icons.get(&icon.id) {
+            Some(image) => {
+                ui.p.image_fit(state::image_key(&icon.id), &image, image_rect)
+            }
+            None => {
+                ui.p.rect(image_rect.inset(6.0), 8.0, p.surface_container_high)
+            }
         }
     }
     let label = Rect::new(

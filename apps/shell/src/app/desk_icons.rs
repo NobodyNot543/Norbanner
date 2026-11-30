@@ -101,6 +101,7 @@ impl App {
                     name: item.name.clone(),
                     rect: cell_rect(work, c, r),
                     selected: selected(&item.id),
+                    folder: item.kind == desktop_items::Kind::Folder,
                 })
             })
             .collect();
@@ -241,6 +242,7 @@ impl App {
                             CELL.1,
                         ),
                         selected: selected(&item.id),
+                        folder: item.kind == desktop_items::Kind::Folder,
                     });
                 }
             }

@@ -197,5 +197,6 @@
   "themeRetro": "Retro",
   "themeRetroHint": "A record, monospace type and handwritten notes",
   "themeCyber": "Cyber 3D",
-  "themeCyberHint": "Claude, system and music turned in depth"
+  "themeCyberHint": "Claude, system and music turned in depth",
+  "themedFolders": "Folders in the theme's colours"
 }

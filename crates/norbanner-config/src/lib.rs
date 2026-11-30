@@ -540,6 +540,8 @@ section!(
         /// What an icon does under the pointer: `lift`, `glow`, `tile` or
         /// `none`.
         hover_effect: String = "lift".into(),
+        /// Folders drawn in the theme's colours instead of Windows' yellow.
+        themed_folders: bool = true,
         /// Where each desktop item sits: its id (path, lowercase) and its
         /// cell (column, row). Unknown items fill the first free cells; at
         /// first the layout comes from Windows' desktop.

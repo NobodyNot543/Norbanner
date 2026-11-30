@@ -81,6 +81,8 @@ export interface Config {
     enabled: boolean;
     /** What an icon does under the pointer. */
     hoverEffect?: HoverEffect;
+    /** Folders in the theme's colours instead of Windows' yellow. */
+    themedFolders?: boolean;
     arrange?: "free" | "categories";
     widgets?: DeskWidget[];
     themes?: DeskTheme[];
