@@ -2,7 +2,7 @@
 //! something on it changed and windows do not cover it; editing (drag,
 //! resize, restyle, add, remove) and writing notes.
 
-use std::{thread, time::Instant};
+use std::{sync::Arc, thread, time::Instant};
 
 use norbanner_config::{WIDGET_PARTS, WIDGET_STYLES, Widget, widget_min_size};
 use norbanner_core::geom::Rect;
@@ -31,13 +31,14 @@ use crate::{
 const COLORS: [&str; 3] = ["primary", "secondary", "tertiary"];
 const BACKGROUNDS: [&str; 3] = ["glass", "solid", "none"];
 /// Icons of the widget kinds, in `widgets::KINDS` order.
-const WIDGET_GLYPHS: [char; 6] = [
+const WIDGET_GLYPHS: [char; 7] = [
     crate::icons::SCHEDULE,
     crate::icons::MUSIC_NOTE,
     crate::icons::CHAT,
     crate::icons::APPS,
     crate::icons::CONTENT_PASTE,
     crate::icons::MEMORY,
+    crate::icons::TERMINAL,
 ];
 
 /// Tilt presets of the widget menu: degrees and their words.
@@ -232,6 +233,37 @@ impl App {
         self.save_config(|c| c.desktop.icon_cells = cells);
     }
 
+    /// Reads Claude Code's logs on a worker (only what is new since the
+    /// last time) and sends the totals back.
+    pub(super) fn request_claude(&self) {
+        use std::sync::atomic::Ordering;
+        if self.claude_busy.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let tracker = Arc::clone(&self.claude);
+        let busy = Arc::clone(&self.claude_busy);
+        let tx = self.work_tx.clone();
+        let control = self.control.0 as isize;
+        let spawned = thread::Builder::new()
+            .name("claude-usage".into())
+            .spawn(move || {
+                let usage = tracker.lock().ok().map(|mut tracker| {
+                    tracker.refresh(
+                        std::time::SystemTime::now(),
+                        norbanner_shell::claude_usage::local_offset(),
+                    )
+                });
+                busy.store(false, Ordering::Release);
+                if let Some(usage) = usage {
+                    let _ = tx.send(Work::Claude(usage));
+                    wake(control);
+                }
+            });
+        if spawned.is_err() {
+            self.claude_busy.store(false, Ordering::Release);
+        }
+    }
+
     /// Whether a widget on the desktop shows what is playing.
     pub(super) fn desk_shows_media(&self) -> bool {
         !self.desks.is_empty()
@@ -311,6 +343,19 @@ impl App {
         }
         if self.config.desktop.icons && desktop_items::stamp() != self.desk_items_stamp {
             self.request_desk_items();
+        }
+        // Claude Code's tokens: every half minute while a widget shows them.
+        let claude_shown = self
+            .config
+            .desktop
+            .widgets
+            .iter()
+            .any(|w| w.kind == "claude")
+            && self.desks.iter().any(|d| !d.covered || d.raised());
+        if claude_shown
+            && (self.state.claude.is_none() || self.state.clock.second.is_multiple_of(30))
+        {
+            self.request_claude();
         }
         let playing = self.state.media.as_ref().is_some_and(|t| t.playing);
         let numbers: Vec<u32> = (0..self.desks.len()).map(|i| self.desk_number(i)).collect();
@@ -827,6 +872,7 @@ impl App {
             s.w_calendar,
             s.w_notes,
             s.w_system,
+            "Claude",
         ];
         let entries = vec![
             Entry::SubIcon(
@@ -871,7 +917,7 @@ impl App {
             return;
         };
         match chosen {
-            n if (600..606).contains(&n) => {
+            n if (600..607).contains(&n) => {
                 let kind = widgets::KINDS[(n - 600) as usize].to_string();
                 self.perform(Action::Desk(Desk::Add(kind, number)));
             }

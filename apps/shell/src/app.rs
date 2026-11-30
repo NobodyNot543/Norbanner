@@ -137,6 +137,8 @@ enum Work {
     Pinned(norbanner_shell::pins::Pin),
     /// The wallpaper at the screens' size, for the desktop.
     Wallpaper(norbanner_shell::icons::IconImage),
+    /// Claude Code's tokens, for the Claude widget.
+    Claude(norbanner_shell::claude_usage::Usage),
     /// What the Desktop folder holds, and (the first time) where Windows'
     /// desktop showed it.
     DeskItems(
@@ -571,6 +573,9 @@ pub struct App {
     desk_selected: Option<String>,
     desk_click: Option<(Instant, String)>,
     desk_icon_drag: Option<desk::IconDrag>,
+    /// Follows Claude Code's logs between refreshes, on a worker.
+    claude: Arc<std::sync::Mutex<norbanner_shell::claude_usage::Tracker>>,
+    claude_busy: Arc<std::sync::atomic::AtomicBool>,
     config: Config,
     config_path: PathBuf,
     config_stamp: Option<SystemTime>,
@@ -691,6 +696,8 @@ impl App {
             desk_selected: None,
             desk_click: None,
             desk_icon_drag: None,
+            claude: Arc::default(),
+            claude_busy: Arc::default(),
             tokens,
             theme: Theme::default(),
             wallpaper_source: None,
@@ -2616,6 +2623,12 @@ impl App {
                     self.mark_desks_dirty();
                 }
                 Work::DeskItems(items, layout) => self.desk_items_arrived(items, &layout),
+                Work::Claude(usage) => {
+                    if self.state.claude.as_ref() != Some(&usage) {
+                        self.state.claude = Some(usage);
+                        self.mark_desks_dirty();
+                    }
+                }
                 Work::Pinned(pin) => {
                     if !self.pins.iter().any(|p| p.id.eq_ignore_ascii_case(&pin.id)) {
                         let mut pins = self.pins.clone();

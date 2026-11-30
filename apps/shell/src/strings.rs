@@ -444,6 +444,31 @@ pub fn word(key: &str) -> &str {
 
 /// English, Spanish, French, Portuguese.
 const WORDS: &[(&str, [&str; 4])] = &[
+    ("crystal", ["Glass", "Cristal", "Verre", "Vidro"]),
+    ("wave", ["Wave", "Onda", "Onde", "Onda"]),
+    ("summary", ["Summary", "Resumen", "Résumé", "Resumo"]),
+    ("chart", ["Chart", "Gráfico", "Graphique", "Gráfico"]),
+    (
+        "tokens_today",
+        [
+            "tokens today",
+            "tokens hoy",
+            "tokens aujourd'hui",
+            "tokens hoje",
+        ],
+    ),
+    ("last_5h", ["5 h", "5 h", "5 h", "5 h"]),
+    ("week", ["7 days", "7 días", "7 jours", "7 dias"]),
+    ("reading", ["Reading…", "Leyendo…", "Lecture…", "Lendo…"]),
+    (
+        "no_claude",
+        [
+            "No Claude Code logs on this computer",
+            "No hay registros de Claude Code en este equipo",
+            "Aucun journal Claude Code sur cet ordinateur",
+            "Nenhum registro do Claude Code neste computador",
+        ],
+    ),
     ("digital", ["Digital", "Digital", "Numérique", "Digital"]),
     ("analog", ["Analog", "Analógico", "Analogique", "Analógico"]),
     ("stacked", ["Stacked", "Apilado", "Empilé", "Empilhado"]),

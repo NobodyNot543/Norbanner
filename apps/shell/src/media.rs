@@ -104,6 +104,19 @@ pub enum Control {
     Previous,
     PlayPause,
     Next,
+    /// Turns shuffle on or off.
+    Shuffle,
+    /// Cycles repeat: off, the whole list, this song.
+    Repeat,
+}
+
+/// How the player repeats.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -118,6 +131,11 @@ pub struct Track {
     pub next: bool,
     pub artwork: Option<Arc<IconImage>>,
     pub timeline: Option<Timeline>,
+    /// Shuffle and repeat, when the player lets them change.
+    pub shuffle: Option<bool>,
+    pub repeat: Option<Repeat>,
+    /// The playing app's AppUserModelID ("Spotify.exe", a browser's).
+    pub app: String,
 }
 
 fn read_artwork(thumbnail: IRandomAccessStreamReference) -> Option<Arc<IconImage>> {
@@ -418,6 +436,24 @@ impl Current {
             timeline,
             previous: controls.IsPreviousEnabled().unwrap_or(false),
             next: controls.IsNextEnabled().unwrap_or(false),
+            shuffle: controls.IsShuffleEnabled().unwrap_or(false).then(|| {
+                info.IsShuffleActive()
+                    .ok()
+                    .and_then(|v| v.Value().ok())
+                    .unwrap_or(false)
+            }),
+            repeat: controls.IsRepeatEnabled().unwrap_or(false).then(|| {
+                match info.AutoRepeatMode().ok().and_then(|v| v.Value().ok()) {
+                    Some(windows::Media::MediaPlaybackAutoRepeatMode::Track) => Repeat::One,
+                    Some(windows::Media::MediaPlaybackAutoRepeatMode::List) => Repeat::All,
+                    _ => Repeat::Off,
+                }
+            }),
+            app: self
+                .session
+                .SourceAppUserModelId()
+                .map(|id| id.to_string_lossy())
+                .unwrap_or_default(),
             toggle: controls.IsPlayPauseToggleEnabled().unwrap_or(false)
                 || if playing {
                     controls.IsPauseEnabled()
@@ -432,6 +468,32 @@ impl Current {
         let operation = match control {
             Control::Previous => self.session.TrySkipPreviousAsync(),
             Control::Next => self.session.TrySkipNextAsync(),
+            Control::Shuffle => {
+                let on = self
+                    .session
+                    .GetPlaybackInfo()
+                    .ok()
+                    .and_then(|info| info.IsShuffleActive().ok())
+                    .and_then(|v| v.Value().ok())
+                    .unwrap_or(false);
+                self.session.TryChangeShuffleActiveAsync(!on)
+            }
+            Control::Repeat => {
+                use windows::Media::MediaPlaybackAutoRepeatMode as Mode;
+                let now = self
+                    .session
+                    .GetPlaybackInfo()
+                    .ok()
+                    .and_then(|info| info.AutoRepeatMode().ok())
+                    .and_then(|v| v.Value().ok())
+                    .unwrap_or(Mode::None);
+                let next = match now {
+                    Mode::None => Mode::List,
+                    Mode::List => Mode::Track,
+                    _ => Mode::None,
+                };
+                self.session.TryChangeAutoRepeatModeAsync(next)
+            }
             Control::PlayPause => {
                 let Ok(info) = self.session.GetPlaybackInfo() else {
                     return;

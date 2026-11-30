@@ -17,7 +17,7 @@ use norbanner_theme::Color;
 use crate::{
     actions::{Action, Desk},
     icons,
-    media::Control,
+    media::{Control, Repeat},
     render::paint::TextStyle,
     state::{self, format_date},
     strings::text,
@@ -25,7 +25,9 @@ use crate::{
 };
 
 /// Kinds the toolbar can add, in its order.
-pub const KINDS: [&str; 6] = ["clock", "music", "lyrics", "calendar", "notes", "system"];
+pub const KINDS: [&str; 7] = [
+    "clock", "music", "lyrics", "calendar", "notes", "system", "claude",
+];
 
 /// Size of an icon's cell on the desktop, in logical pixels.
 pub const CELL: (f32, f32) = (84.0, 96.0);
@@ -123,6 +125,7 @@ pub fn draw(
             "calendar" => month(ui, widget, inner),
             "notes" => notes(ui, widget, inner, i, view),
             "system" => system(ui, widget, inner),
+            "claude" => claude(ui, widget, inner),
             _ => {}
         }
         ui.p.end_tilt(tilt);
@@ -329,6 +332,11 @@ fn sung_line(ui: &Ui) -> Option<(String, Option<String>)> {
 }
 
 fn music(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
+    match widget.style.as_str() {
+        "crystal" => return music_glass(ui, widget, card, r),
+        "wave" => return music_wave(ui, widget, card, r),
+        _ => {}
+    }
     let t = *ui.t;
     let p = *ui.pal;
     let (main, on_main, _) = accent(ui, widget);
@@ -633,6 +641,691 @@ fn lyrics(ui: &mut Ui, widget: &Widget, r: Rect) {
     }
 }
 
+// ---- music: glass and wave -------------------------------------------------
+
+/// Shuffle: two crossing paths with arrowheads, drawn (the icon font has no
+/// such glyph).
+fn draw_shuffle(ui: &mut Ui, cx: f32, cy: f32, size: f32, c: Color) {
+    let h = size * 0.36;
+    let w = 1.8;
+    ui.p.line((cx - h, cy - h * 0.7), (cx + h, cy + h * 0.7), w, c);
+    ui.p.line((cx - h, cy + h * 0.7), (cx + h, cy - h * 0.7), w, c);
+    let a = h * 0.45;
+    for (tip, dir) in [
+        ((cx + h, cy - h * 0.7), -1.0),
+        ((cx + h, cy + h * 0.7), 1.0),
+    ] {
+        ui.p.line(tip, (tip.0 - a, tip.1), w, c);
+        ui.p.line(tip, (tip.0, tip.1 - dir * a), w, c);
+    }
+}
+
+/// Repeat: a loop with an arrow; `one` adds a dot for "this song".
+fn draw_repeat(ui: &mut Ui, cx: f32, cy: f32, size: f32, c: Color, one: bool) {
+    let (hw, hh) = (size * 0.36, size * 0.24);
+    let w = 1.8;
+    ui.p.line((cx - hw, cy - hh), (cx + hw, cy - hh), w, c);
+    ui.p.line((cx + hw, cy - hh), (cx + hw, cy + hh * 0.3), w, c);
+    ui.p.line((cx + hw, cy + hh), (cx - hw, cy + hh), w, c);
+    ui.p.line((cx - hw, cy + hh), (cx - hw, cy - hh * 0.3), w, c);
+    let a = hh * 0.8;
+    ui.p.line((cx + hw, cy - hh), (cx + hw - a, cy - hh - a), w, c);
+    ui.p.line((cx - hw, cy + hh), (cx - hw + a, cy + hh + a), w, c);
+    if one {
+        ui.p.circle(cx, cy, size * 0.09, c);
+    }
+}
+
+/// A toggle drawn by hand (shuffle or repeat): accent when on.
+fn toggle_button(
+    ui: &mut Ui,
+    b: Rect,
+    on: bool,
+    main: Color,
+    action: Action,
+    kind: Control,
+    repeat: Repeat,
+) {
+    let p = *ui.pal;
+    let colour = if on { main } else { p.on_surface_variant };
+    ui.button(b, b.w / 2.0, p.on_surface, action);
+    let (cx, cy) = b.center();
+    match kind {
+        Control::Shuffle => draw_shuffle(ui, cx, cy, b.w * 0.8, colour),
+        _ => draw_repeat(ui, cx, cy, b.w * 0.8, colour, repeat == Repeat::One),
+    }
+    if on {
+        ui.p.circle(cx, b.bottom() - 2.0, 1.6, main);
+    }
+}
+
+/// Little bars that dance with the music (a step per second while it
+/// plays, so it costs nothing between).
+fn equalizer(ui: &mut Ui, right: f32, top: f32, h: f32, playing: bool, c: Color) {
+    let second = ui.state.clock.second as f32;
+    let (bar, gap) = (3.0, 3.0);
+    for i in 0..4 {
+        let level = if playing {
+            0.35 + 0.65 * (((second * 1.7 + i as f32 * 2.3).sin() + 1.0) / 2.0)
+        } else {
+            0.25
+        };
+        let bh = (h * level).max(3.0);
+        let x = right - (4 - i) as f32 * (bar + gap) + gap;
+        ui.p.rect(Rect::new(x, top + h - bh, bar, bh), bar / 2.0, c);
+    }
+}
+
+/// Previous, play/pause, next, with shuffle and repeat on the sides when
+/// the player offers them, across `row`.
+#[allow(clippy::too_many_arguments)]
+fn transport(
+    ui: &mut Ui,
+    track: Option<&crate::media::Track>,
+    row: Rect,
+    main: Color,
+    play_fill: Color,
+    play_ink: Color,
+) {
+    let p = *ui.pal;
+    let size = row.h;
+    let small = size * 0.62;
+    let playing = track.is_some_and(|t| t.playing);
+    let (cx, cy) = row.center();
+    let step = (row.w / 4.6).min(size * 1.5);
+    // Play in the middle.
+    let play = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
+    if track.is_some_and(|t| t.toggle) {
+        ui.p.glow(play, size / 2.0, main.with_alpha(0.45), 10.0);
+        ui.icon_button(
+            play,
+            if playing {
+                icons::PAUSE
+            } else {
+                icons::PLAY_ARROW
+            },
+            size * 0.52,
+            1.0,
+            Some(play_fill),
+            play_ink,
+            Action::Media(Control::PlayPause),
+        );
+    } else {
+        ui.p.icon(icons::PLAY_ARROW, cx, cy, size * 0.52, 1.0, p.outline);
+    }
+    let side = |ui: &mut Ui, dx: f32, glyph: char, control: Control, enabled: bool| {
+        let b = Rect::new(cx + dx - small / 2.0, cy - small / 2.0, small, small);
+        if enabled {
+            ui.icon_button(
+                b,
+                glyph,
+                small * 0.7,
+                1.0,
+                None,
+                p.on_surface,
+                Action::Media(control),
+            );
+        } else {
+            ui.p.icon(glyph, cx + dx, cy, small * 0.7, 1.0, p.outline);
+        }
+    };
+    side(
+        ui,
+        -step,
+        icons::SKIP_PREVIOUS,
+        Control::Previous,
+        track.is_some_and(|t| t.previous),
+    );
+    side(
+        ui,
+        step,
+        icons::SKIP_NEXT,
+        Control::Next,
+        track.is_some_and(|t| t.next),
+    );
+    if let Some(on) = track.and_then(|t| t.shuffle) {
+        let b = Rect::new(
+            cx - step * 2.0 - small / 2.0,
+            cy - small / 2.0,
+            small,
+            small,
+        );
+        toggle_button(
+            ui,
+            b,
+            on,
+            main,
+            Action::Media(Control::Shuffle),
+            Control::Shuffle,
+            Repeat::Off,
+        );
+    }
+    if let Some(mode) = track.and_then(|t| t.repeat) {
+        let b = Rect::new(
+            cx + step * 2.0 - small / 2.0,
+            cy - small / 2.0,
+            small,
+            small,
+        );
+        toggle_button(
+            ui,
+            b,
+            mode != Repeat::Off,
+            main,
+            Action::Media(Control::Repeat),
+            Control::Repeat,
+            mode,
+        );
+    }
+}
+
+fn position_of(track: Option<&crate::media::Track>) -> (f32, f32) {
+    track
+        .and_then(|t| t.timeline)
+        .map_or((0.0, 0.0), |timeline| {
+            (
+                timeline.position_at(Instant::now()).as_secs_f32(),
+                timeline.duration.as_secs_f32(),
+            )
+        })
+}
+
+fn art_key(track: Option<&crate::media::Track>) -> u64 {
+    state::image_key(&format!(
+        "cover:{}:{}",
+        track.map_or("", |t| &t.title),
+        track
+            .and_then(|t| t.artwork.as_ref())
+            .map_or(0, |a| a.width)
+    ))
+}
+
+fn title_and_artist(track: Option<&crate::media::Track>) -> (String, String) {
+    let s = text();
+    match track {
+        Some(track) => (
+            track.title.clone(),
+            if track.artist.is_empty() {
+                s.unknown_artist.to_string()
+            } else {
+                track.artist.clone()
+            },
+        ),
+        None => (s.nothing_playing.to_string(), String::new()),
+    }
+}
+
+/// Glass: the cover beside the title, a dancing equalizer, the times
+/// around the progress bar, and the controls in a row below.
+fn music_glass(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, _, _) = accent(ui, widget);
+    let track = ui.state.media.clone();
+    let track = track.as_ref();
+    let radius = t.rounding.extra_large;
+    if let Some(art) = track.and_then(|t| t.artwork.clone())
+        && widget.background != "none"
+    {
+        ui.p.faded(0.22, |painter| {
+            painter.image(art_key(track), &art, card, radius)
+        });
+    }
+    let (title, artist) = title_and_artist(track);
+    let playing = track.is_some_and(|t| t.playing);
+    // Rows: header (cover + names), times and bar, controls.
+    let controls_h = (r.h * 0.3).clamp(30.0, 46.0);
+    let time_h = 16.0;
+    let cover = (r.h - controls_h - time_h - t.spacing.medium * 2.0).clamp(36.0, 72.0);
+    let head = Rect::new(r.x, r.y, r.w, cover);
+    let cover_rect = Rect::new(head.x, head.y, cover, cover);
+    match track.and_then(|t| t.artwork.clone()) {
+        Some(art) => {
+            ui.p.image(art_key(track), &art, cover_rect, t.rounding.medium)
+        }
+        None => {
+            ui.p.rect(cover_rect, t.rounding.medium, main.with_alpha(0.85));
+            let (cx, cy) = cover_rect.center();
+            ui.p.icon(icons::MUSIC_NOTE, cx, cy, cover * 0.45, 1.0, p.on_primary);
+        }
+    }
+    let eq_w = 4.0 * 6.0;
+    let text_x = cover_rect.right() + t.spacing.large;
+    let text_w = head.right() - text_x - eq_w - t.spacing.medium;
+    let (cy, line) = (head.y + head.h / 2.0, t.font.large * 1.35);
+    ui.p.text(
+        &title,
+        Rect::new(text_x, cy - line, text_w, line),
+        TextStyle::new(t.font.large).weight(650.0),
+        p.on_surface,
+    );
+    ui.p.text(
+        &artist,
+        Rect::new(text_x, cy, text_w, line * 0.85),
+        TextStyle::new(t.font.normal),
+        p.on_surface_variant,
+    );
+    equalizer(ui, head.right(), cy - 10.0, 20.0, playing, main);
+    // Times and bar.
+    let y = head.bottom() + t.spacing.medium;
+    let (position, duration) = position_of(track);
+    let style = TextStyle::new(t.font.smaller);
+    let left = format_time(position);
+    let right = if duration > 0.0 {
+        format!("-{}", format_time(duration - position))
+    } else {
+        String::new()
+    };
+    let (lw, _) = ui.p.measure(&left, style);
+    let (rw, _) = ui.p.measure("-00:00", style);
+    ui.p.text(
+        &left,
+        Rect::new(r.x, y, lw, time_h),
+        style,
+        p.on_surface_variant,
+    );
+    ui.p.text(
+        &right,
+        Rect::new(r.right() - rw, y, rw, time_h),
+        style,
+        p.on_surface_variant,
+    );
+    let bar = Rect::new(
+        r.x + lw + 10.0,
+        y + time_h / 2.0 - 2.0,
+        r.w - lw - rw - 20.0,
+        4.0,
+    );
+    ui.p.rect(bar, 2.0, p.on_surface.with_alpha(0.16));
+    let done = if duration > 0.0 {
+        (position / duration).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if done > 0.0 {
+        ui.p.rect(
+            Rect::new(bar.x, bar.y, (bar.w * done).max(4.0), 4.0),
+            2.0,
+            p.on_surface.with_alpha(0.85),
+        );
+    }
+    // Controls.
+    let row = Rect::new(r.x, r.bottom() - controls_h, r.w, controls_h);
+    transport(ui, track, row, main, p.on_surface, p.surface);
+}
+
+/// Wave: the player's app and name on top, the title beside a large play
+/// button, and a wavy progress line between previous and next.
+fn music_wave(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, _, container) = accent(ui, widget);
+    let track = ui.state.media.clone();
+    let track = track.as_ref();
+    let radius = t.rounding.extra_large;
+    if let Some(art) = track.and_then(|t| t.artwork.clone())
+        && widget.background != "none"
+    {
+        ui.p.faded(0.55, |painter| {
+            painter.image(art_key(track), &art, card, radius)
+        });
+        ui.p.rect(card, radius, p.surface.with_alpha(0.45));
+    }
+    let (title, artist) = title_and_artist(track);
+    let playing = track.is_some_and(|t| t.playing);
+    // Top: the app's icon and name.
+    let badge = 26.0;
+    let app = track.map(|t| t.app.clone()).unwrap_or_default();
+    let app_id = format!("shell:AppsFolder\\{app}");
+    let app_name = ui.state.icons.name(&app_id).unwrap_or_else(|| {
+        app.trim_end_matches(".exe")
+            .rsplit(['\\', '!', '.'])
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    });
+    let b = Rect::new(r.x, r.y, badge, badge);
+    ui.p.circle(
+        b.x + badge / 2.0,
+        b.y + badge / 2.0,
+        badge / 2.0,
+        p.surface_container_highest,
+    );
+    match (!app.is_empty())
+        .then(|| ui.state.icons.get(&app_id))
+        .flatten()
+    {
+        Some(icon) => {
+            ui.p.image_fit(state::image_key(&app_id), &icon, b.inset(4.0))
+        }
+        None => ui.p.icon(
+            icons::MUSIC_NOTE,
+            b.x + badge / 2.0,
+            b.y + badge / 2.0,
+            16.0,
+            1.0,
+            main,
+        ),
+    }
+    if !app_name.is_empty() {
+        let style = TextStyle::new(t.font.smaller).weight(600.0);
+        let (w, _) = ui.p.measure(&app_name, style);
+        let chip = Rect::new(r.right() - w - 20.0, r.y + 1.0, w + 20.0, badge - 2.0);
+        ui.p.rect(chip, chip.h / 2.0, p.on_surface.with_alpha(0.08));
+        ui.p.rect(
+            chip.inset(0.5),
+            chip.h / 2.0,
+            Color::rgba(0.0, 0.0, 0.0, 0.0),
+        );
+        ui.p.text(&app_name, chip, style.center(), p.on_surface);
+    }
+    // Middle: title and artist beside the big play button.
+    let bottom_h = 30.0;
+    let mid = Rect::new(
+        r.x,
+        b.bottom() + t.spacing.small,
+        r.w,
+        r.bottom() - bottom_h - b.bottom() - t.spacing.medium,
+    );
+    let button = mid.h.clamp(34.0, 56.0);
+    let play = Rect::new(
+        mid.right() - button,
+        mid.y + (mid.h - button) / 2.0,
+        button,
+        button,
+    );
+    if track.is_some_and(|t| t.toggle) {
+        ui.p.rect(play, button * 0.32, container);
+        ui.button(
+            play,
+            button * 0.32,
+            p.on_primary_container,
+            Action::Media(Control::PlayPause),
+        );
+        let (cx, cy) = play.center();
+        ui.p.icon(
+            if playing {
+                icons::PAUSE
+            } else {
+                icons::PLAY_ARROW
+            },
+            cx,
+            cy,
+            button * 0.5,
+            1.0,
+            p.on_primary_container,
+        );
+    }
+    let text_w = play.x - mid.x - t.spacing.medium;
+    let line = t.font.large * 1.4;
+    let cy = mid.y + mid.h / 2.0;
+    ui.p.text(
+        &title.to_uppercase(),
+        Rect::new(mid.x, cy - line, text_w, line),
+        TextStyle::new(t.font.large).weight(750.0),
+        p.on_surface,
+    );
+    ui.p.text(
+        &artist.to_uppercase(),
+        Rect::new(mid.x, cy, text_w, line * 0.8),
+        TextStyle::new(t.font.smaller).weight(500.0),
+        p.on_surface_variant,
+    );
+    // Bottom: previous, the wave, next, shuffle, repeat.
+    let row = Rect::new(r.x, r.bottom() - bottom_h, r.w, bottom_h);
+    let s = bottom_h * 0.8;
+    let (_, rcy) = row.center();
+    let mut x = row.x;
+    let prev = Rect::new(x, rcy - s / 2.0, s, s);
+    if track.is_some_and(|t| t.previous) {
+        ui.icon_button(
+            prev,
+            icons::SKIP_PREVIOUS,
+            s * 0.75,
+            1.0,
+            None,
+            p.on_surface,
+            Action::Media(Control::Previous),
+        );
+    }
+    x += s + 6.0;
+    let toggles = usize::from(track.and_then(|t| t.shuffle).is_some())
+        + usize::from(track.and_then(|t| t.repeat).is_some());
+    let right_w = s * (1 + toggles) as f32 + 6.0 * (1 + toggles) as f32;
+    let wave = Rect::new(x, rcy - 6.0, row.right() - right_w - x - 6.0, 12.0);
+    let (position, duration) = position_of(track);
+    let done = if duration > 0.0 {
+        (position / duration).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let split = wave.x + wave.w * done;
+    // Played: a gentle wave that drifts while playing; to come: flat.
+    let phase = if playing {
+        ui.state.clock.second as f32 * 1.3
+    } else {
+        0.0
+    };
+    let mut last = (wave.x, rcy);
+    let mut px = wave.x;
+    while px < split {
+        let nx = (px + 3.0).min(split);
+        let ny = rcy + (nx / 7.0 + phase).sin() * 3.0;
+        ui.p.line(last, (nx, ny), 2.4, main);
+        last = (nx, ny);
+        px = nx;
+    }
+    ui.p.line(
+        (split, rcy),
+        (wave.right(), rcy),
+        2.4,
+        p.on_surface.with_alpha(0.25),
+    );
+    ui.p.circle(split, rcy, 5.0, main);
+    let mut x = wave.right() + 6.0;
+    let next = Rect::new(x, rcy - s / 2.0, s, s);
+    if track.is_some_and(|t| t.next) {
+        ui.icon_button(
+            next,
+            icons::SKIP_NEXT,
+            s * 0.75,
+            1.0,
+            None,
+            p.on_surface,
+            Action::Media(Control::Next),
+        );
+    }
+    x += s + 6.0;
+    if let Some(on) = track.and_then(|t| t.shuffle) {
+        toggle_button(
+            ui,
+            Rect::new(x, rcy - s / 2.0, s, s),
+            on,
+            main,
+            Action::Media(Control::Shuffle),
+            Control::Shuffle,
+            Repeat::Off,
+        );
+        x += s + 6.0;
+    }
+    if let Some(mode) = track.and_then(|t| t.repeat) {
+        toggle_button(
+            ui,
+            Rect::new(x, rcy - s / 2.0, s, s),
+            mode != Repeat::Off,
+            main,
+            Action::Media(Control::Repeat),
+            Control::Repeat,
+            mode,
+        );
+    }
+}
+
+// ---- Claude ----------------------------------------------------------------
+
+/// Claude Code's tokens: today in large, the last five hours and the week,
+/// and a bar for each of the last seven days.
+fn claude(ui: &mut Ui, widget: &Widget, r: Rect) {
+    use norbanner_shell::claude_usage::short;
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, _, _) = accent(ui, widget);
+    // Header: the name and the model last used.
+    let head = t.font.normal * 1.6;
+    ui.p.icon(
+        icons::TERMINAL,
+        r.x + 9.0,
+        r.y + head / 2.0,
+        18.0,
+        1.0,
+        main,
+    );
+    ui.p.text(
+        "Claude Code",
+        Rect::new(r.x + 24.0, r.y, r.w * 0.6, head),
+        TextStyle::new(t.font.normal).weight(650.0),
+        p.on_surface,
+    );
+    let Some(usage) = ui.state.claude.clone() else {
+        ui.p.text(
+            crate::strings::word("reading"),
+            Rect::new(r.x, r.y + head, r.w, r.h - head),
+            TextStyle::new(t.font.normal).center(),
+            p.on_surface_variant,
+        );
+        return;
+    };
+    if !usage.found {
+        ui.p.text(
+            crate::strings::word("no_claude"),
+            Rect::new(r.x, r.y + head, r.w, r.h - head),
+            TextStyle::new(t.font.normal).center().wrap(),
+            p.on_surface_variant,
+        );
+        return;
+    }
+    let model = usage.model.trim_start_matches("claude-").to_string();
+    if !model.is_empty() {
+        let style = TextStyle::new(t.font.smaller).weight(600.0);
+        let (w, _) = ui.p.measure(&model, style);
+        let chip = Rect::new(r.right() - w - 16.0, r.y + 2.0, w + 16.0, head - 4.0);
+        ui.p.rect(chip, chip.h / 2.0, main.with_alpha(0.18));
+        ui.p.text(&model, chip, style.center(), main);
+    }
+    let body = Rect::new(
+        r.x,
+        r.y + head + t.spacing.small,
+        r.w,
+        r.h - head - t.spacing.small,
+    );
+    let chart_style = widget.style == "chart";
+    let chart_w = if chart_style {
+        body.w
+    } else {
+        (body.w * 0.42).min(150.0)
+    };
+    // Today, large.
+    let numbers = Rect::new(
+        body.x,
+        body.y,
+        if chart_style {
+            body.w
+        } else {
+            body.w - chart_w - t.spacing.medium
+        },
+        if chart_style { body.h * 0.42 } else { body.h },
+    );
+    let big = (numbers.h * 0.42).clamp(18.0, 44.0);
+    ui.p.text_gradient(
+        &short(usage.today.all()),
+        Rect::new(numbers.x, numbers.y, numbers.w, big * 1.2),
+        TextStyle::new(big).weight(750.0),
+        main,
+        p.secondary,
+    );
+    ui.p.text(
+        crate::strings::word("tokens_today"),
+        Rect::new(
+            numbers.x,
+            numbers.y + big * 1.2,
+            numbers.w,
+            t.font.smaller * 1.5,
+        ),
+        TextStyle::new(t.font.smaller).weight(500.0),
+        p.on_surface_variant,
+    );
+    // The last five hours and the week, one per line, the number in the
+    // accent.
+    let line_h = t.font.smaller * 1.5;
+    let mut y = numbers.y + big * 1.2 + t.font.smaller * 1.6;
+    for (key, n) in [
+        ("last_5h", usage.five_hours.all()),
+        ("week", usage.week.all()),
+    ] {
+        if y + line_h > numbers.bottom() + 1.0 {
+            break;
+        }
+        let style = TextStyle::new(t.font.smaller);
+        let label = crate::strings::word(key);
+        let (lw, _) = ui.p.measure(label, style);
+        ui.p.text(
+            label,
+            Rect::new(numbers.x, y, lw, line_h),
+            style,
+            p.on_surface_variant,
+        );
+        ui.p.text(
+            &short(n),
+            Rect::new(numbers.x + lw + 8.0, y, numbers.w - lw - 8.0, line_h),
+            style.weight(650.0),
+            p.on_surface,
+        );
+        y += line_h;
+    }
+    // Seven days of bars, today brightest.
+    let chart = if chart_style {
+        Rect::new(
+            body.x,
+            numbers.bottom() + t.spacing.small,
+            body.w,
+            body.bottom() - numbers.bottom() - t.spacing.small,
+        )
+    } else {
+        Rect::new(body.right() - chart_w, body.y, chart_w, body.h)
+    };
+    let label_h = 14.0;
+    let most = usage.days.iter().copied().max().unwrap_or(0).max(1) as f32;
+    let slot = chart.w / 7.0;
+    let first = (ui.state.clock.weekday + 1) % 7;
+    for (i, &n) in usage.days.iter().enumerate() {
+        let x = chart.x + slot * i as f32;
+        let full = chart.h - label_h - 2.0;
+        let h = (full * n as f32 / most).max(3.0);
+        let bar = Rect::new(x + slot * 0.2, chart.y + full - h, slot * 0.6, h);
+        let today = i == 6;
+        ui.p.rect(
+            bar,
+            bar.w.min(6.0) / 2.0,
+            if today { main } else { main.with_alpha(0.35) },
+        );
+        let wd = (first + i as u32) % 7;
+        let name = format_date(2023, 1, 1 + wd, "ddd");
+        let initial: String = name.chars().take(1).collect::<String>().to_uppercase();
+        ui.p.text(
+            &initial,
+            Rect::new(x, chart.bottom() - label_h, slot, label_h),
+            TextStyle::new(10.0)
+                .center()
+                .weight(if today { 700.0 } else { 400.0 }),
+            if today {
+                p.on_surface
+            } else {
+                p.on_surface_variant
+            },
+        );
+    }
+}
+
 // ---- calendar ------------------------------------------------------------
 
 fn month(ui: &mut Ui, widget: &Widget, r: Rect) {
@@ -902,6 +1595,7 @@ fn toolbar(ui: &mut Ui, bounds: Rect, screen: u32) {
         s.w_calendar,
         s.w_notes,
         s.w_system,
+        "Claude",
     ];
     let style = TextStyle::new(t.font.normal).weight(500.0).center();
     let chip_h = 40.0;

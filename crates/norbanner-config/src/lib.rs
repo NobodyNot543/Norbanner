@@ -326,7 +326,8 @@ section!(Paths {
 section!(
     /// One widget on the desktop.
     Widget {
-        /// `clock`, `music`, `calendar`, `notes` or `system`.
+        /// `clock`, `music`, `lyrics`, `calendar`, `notes`, `system` or
+        /// `claude` (Claude Code's tokens).
         kind: String = "clock".into(),
         /// How it looks; each kind has its own (see `WIDGET_STYLES`).
         style: String = String::new(),
@@ -356,7 +357,8 @@ section!(
 /// Styles each widget kind offers, the first being its default.
 pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
     ("clock", &["digital", "analog", "stacked"]),
-    ("music", &["card", "cover", "minimal"]),
+    ("music", &["crystal", "wave", "card", "cover", "minimal"]),
+    ("claude", &["summary", "chart"]),
     ("lyrics", &["lines", "single"]),
     ("calendar", &["month"]),
     ("notes", &["paper"]),
@@ -428,11 +430,12 @@ impl Widget {
 pub fn widget_min_size(kind: &str) -> (f32, f32) {
     match kind {
         "clock" => (140.0, 90.0),
-        "music" => (260.0, 110.0),
+        "music" => (280.0, 120.0),
         "calendar" => (230.0, 230.0),
         "notes" => (180.0, 140.0),
         "system" => (220.0, 110.0),
         "lyrics" => (260.0, 90.0),
+        "claude" => (230.0, 140.0),
         _ => (120.0, 80.0),
     }
 }
