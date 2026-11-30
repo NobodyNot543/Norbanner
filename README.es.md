@@ -114,7 +114,9 @@ Norbanner se construyó a partir de dos proyectos de código abierto:
   colaboradores: el diseño que sigue Norbanner.
 
 Fuentes: [Rubik](https://fonts.google.com/specimen/Rubik)
-(OFL) y [Material Symbols](https://fonts.google.com/icons) (Apache 2.0).
+(OFL), [Material Symbols](https://fonts.google.com/icons) (Apache 2.0) y
+Faith Collapsing de nihilschiz (gratuita, no se vende; sus condiciones están
+en `assets/fonts/FaithCollapsing-READ-ME.txt`).
 Ciencia del color: [material-colors](https://crates.io/crates/material-colors).
 
 ## Licencia

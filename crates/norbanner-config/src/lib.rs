@@ -369,6 +369,8 @@ pub const WIDGET_FONTS: &[&str] = &[
     "Segoe Print",
     "Gabriola",
     "Ink Free",
+    // Ships with Norbanner (see `assets/fonts/FaithCollapsing-READ-ME.txt`).
+    "Faith Collapsing",
 ];
 
 /// Styles each widget kind offers, the first being its default.

@@ -106,7 +106,7 @@ cd apps\settings; pnpm test; pnpm build
 | `crates/norbanner-theme` | Material You colour schemes |
 | `crates/norbanner-config` | `shell.json` schema and persistence |
 | `crates/norbanner-shell` | Windows services |
-| `assets/fonts` | Rubik and a Material Symbols Rounded subset (`scripts/subset-icons.py`) |
+| `assets/fonts` | Rubik, a Material Symbols Rounded subset (`scripts/subset-icons.py`) and Faith Collapsing |
 | `norbanner` | Website |
 
 ## Privacy
@@ -130,7 +130,9 @@ Norbanner was built from two open-source projects:
   contributors: the design Norbanner follows.
 
 Fonts: [Rubik](https://fonts.google.com/specimen/Rubik)
-(OFL) and [Material Symbols](https://fonts.google.com/icons) (Apache 2.0).
+(OFL), [Material Symbols](https://fonts.google.com/icons) (Apache 2.0) and
+Faith Collapsing by nihilschiz (free, not for sale; its terms are in
+`assets/fonts/FaithCollapsing-READ-ME.txt`).
 Colour science: [material-colors](https://crates.io/crates/material-colors)
 (MIT/Apache 2.0).
 
