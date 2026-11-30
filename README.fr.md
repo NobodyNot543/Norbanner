@@ -11,7 +11,7 @@
 
 </div>
 
-![Norbanner sous Windows : la barre à gauche et le panneau ouvert en haut](assets/screenshots/norbanner-desktop.jpg)
+![Norbanner sous Windows : la barre à gauche et, sur son propre bureau, une horloge, les paroles en direct et un widget de musique](assets/screenshots/norbanner-desktop.jpg)
 
 Norbanner apporte l'allure et le comportement de
 [Caelestia](https://github.com/caelestia-dots/shell), le shell Quickshell pour

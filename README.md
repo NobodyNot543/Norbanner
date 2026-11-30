@@ -11,7 +11,7 @@
 
 </div>
 
-![Norbanner on Windows: the bar on the left and the dashboard open at the top](assets/screenshots/norbanner-desktop.jpg)
+![Norbanner on Windows: the bar on the left, and on its own desktop a clock, live lyrics and a music widget](assets/screenshots/norbanner-desktop.jpg)
 
 Norbanner brings the look and feel of [Caelestia](https://github.com/caelestia-dots/shell),
 the Quickshell shell for Hyprland, to Windows 10 and 11. It is written in Rust on
