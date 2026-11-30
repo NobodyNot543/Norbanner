@@ -39,6 +39,9 @@ pub enum Mode {
     Line,
     /// Whole lines, fading into each other.
     Fade,
+    /// Each word swept by a soft light, lifting and glowing as it is sung
+    /// (see `lyric_fx`).
+    Beautiful,
 }
 
 impl Mode {
@@ -47,6 +50,7 @@ impl Mode {
             "word" => Self::Word,
             "line" => Self::Line,
             "fade" => Self::Fade,
+            "beautiful" => Self::Beautiful,
             _ => Self::Sweep,
         }
     }
@@ -133,6 +137,16 @@ fn progress(since: Instant, length: Duration, anim_scale: f32, now: Instant) -> 
 /// motion, far below the screen's rate (the island is all that changes).
 pub const WAVE_FRAME: Duration = Duration::from_millis(66);
 
+/// How often the island redraws while a song plays: smoother for the
+/// Beautiful lyrics, which move every frame.
+pub fn frame(animation: &str) -> Duration {
+    if Mode::from(animation) == Mode::Beautiful {
+        Duration::from_millis(33)
+    } else {
+        WAVE_FRAME
+    }
+}
+
 /// Whether anything on the island is still moving (frames are needed).
 pub fn moving(view: &LyricsView, anim_scale: f32, now: Instant) -> bool {
     progress(view.changed, LINE, anim_scale, now) < 1.0
@@ -171,6 +185,9 @@ pub fn draw(ui: &mut Ui, rect: Rect) {
     let line_p = Curve::EmphasizedDecel.ease(progress(view.changed, LINE, scale, now));
     let word_p = Curve::StandardDecel.ease(progress(view.word_changed, WORD, scale, now));
     let mode = Mode::from(ui.config.dashboard.lyrics_animation.as_str());
+    if mode == Mode::Beautiful && super::lyric_fx::island(ui, inner) {
+        return;
+    }
     // Fade swaps lines in place; the others slide them up.
     let rise = if mode == Mode::Fade {
         0.0

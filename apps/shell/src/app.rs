@@ -3050,7 +3050,8 @@ impl App {
                     SetTimer(
                         Some(self.control),
                         TIMER_WAVE,
-                        crate::modules::lyrics::WAVE_FRAME.as_millis() as u32,
+                        crate::modules::lyrics::frame(&self.config.dashboard.lyrics_animation)
+                            .as_millis() as u32,
                         None,
                     );
                 } else {

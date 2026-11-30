@@ -9,7 +9,7 @@ export const VARIANTS = [
 ] as const;
 export type VariantId = typeof VARIANTS[number];
 
-export const LYRICS_ANIMATIONS = ["sweep", "word", "line", "fade"] as const;
+export const LYRICS_ANIMATIONS = ["beautiful", "sweep", "word", "line", "fade"] as const;
 export type LyricsAnimation = typeof LYRICS_ANIMATIONS[number];
 
 export interface Entry { id: string; enabled: boolean }

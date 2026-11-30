@@ -60,7 +60,7 @@ function hoverLabel(t: Texts, value: HoverEffect): string {
 }
 
 function lyricsAnimationLabel(t: Texts, value: LyricsAnimation): string {
-  return { sweep: t.lyricsSweep, word: t.lyricsWord, line: t.lyricsLine, fade: t.lyricsFade }[value];
+  return { beautiful: t.lyricsBeautiful, sweep: t.lyricsSweep, word: t.lyricsWord, line: t.lyricsLine, fade: t.lyricsFade }[value];
 }
 
 const HOTKEYS = ["super", "alt+space", "ctrl+space", "none"] as const;

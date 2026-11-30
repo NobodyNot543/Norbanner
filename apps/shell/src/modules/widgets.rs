@@ -1166,6 +1166,11 @@ fn lyrics(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     let t = *ui.t;
     let p = *ui.pal;
     let (main, _, _) = accent(ui, widget);
+    if widget.style == "beautiful"
+        && super::lyric_fx::widget(ui, card, r, t.rounding.extra_large, &widget.font)
+    {
+        return;
+    }
     ambient_wash(ui, widget, card, 0.5);
     let track = ui.state.media.clone();
     let mut area = r;

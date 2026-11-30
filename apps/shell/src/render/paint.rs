@@ -832,6 +832,83 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// Text coloured `from` up to `x1` and `to` from `x2`, blending in
+    /// between: a soft edge sweeping across a word as it is sung.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_sweep(
+        &mut self,
+        text: &str,
+        rect: Rect,
+        style: TextStyle,
+        (x1, x2): (f32, f32),
+        from: Color,
+        to: Color,
+    ) {
+        if text.is_empty() {
+            return;
+        }
+        let Some(layout) = self.layout(text, style, rect.w, rect.h) else {
+            return;
+        };
+        let o = self.opacity;
+        let (from, to) = (from.with_alpha(from.a * o), to.with_alpha(to.a * o));
+        let Some(brush) = self.gradient((x1, rect.y), (x2.max(x1 + 0.5), rect.y), from, to) else {
+            return;
+        };
+        let brush: ID2D1Brush = brush.into();
+        // SAFETY: Drawing between BeginDraw and EndDraw.
+        unsafe {
+            let _ = layout.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            self.gpu.dc.DrawTextLayout(
+                Vector2 {
+                    X: rect.x,
+                    Y: rect.y,
+                },
+                &layout,
+                &brush,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            );
+        }
+    }
+
+    /// Fills `rect` (rounded) with `image` enlarged by `zoom` and turned by
+    /// `degrees` around the rectangle's middle: a slowly turning backdrop.
+    pub fn image_turned(
+        &mut self,
+        key: u64,
+        image: &IconImage,
+        rect: Rect,
+        radius: f32,
+        degrees: f32,
+        zoom: f32,
+    ) {
+        let Some(bitmap) = self.bitmap(key, image) else {
+            return;
+        };
+        let (iw, ih) = (image.width as f32, image.height as f32);
+        let scale = (rect.w / iw).max(rect.h / ih) * zoom;
+        let (cx, cy) = rect.center();
+        // SAFETY: As in `image`.
+        unsafe {
+            let Ok(brush): windows::core::Result<ID2D1BitmapBrush1> =
+                self.gpu.dc.CreateBitmapBrush(&bitmap, None, None)
+            else {
+                return;
+            };
+            brush.SetInterpolationMode1(D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            brush.SetOpacity(self.opacity);
+            brush.SetTransform(
+                &(Matrix3x2::translation(-iw / 2.0, -ih / 2.0)
+                    * Matrix3x2::scale(scale, scale)
+                    * Matrix3x2::rotation(degrees)
+                    * Matrix3x2::translation(cx, cy)),
+            );
+            self.gpu
+                .dc
+                .FillRoundedRectangle(&rounded(rect, radius), &brush);
+        }
+    }
+
     pub fn clip(&mut self, r: Rect) {
         // SAFETY: Balanced by `unclip`.
         unsafe {
