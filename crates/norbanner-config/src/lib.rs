@@ -446,15 +446,25 @@ impl Widget {
 
 /// Smallest size of each widget kind, in logical pixels.
 #[must_use]
-pub fn widget_min_size(kind: &str) -> (f32, f32) {
-    match kind {
-        "clock" => (140.0, 90.0),
-        "music" => (240.0, 72.0),
-        "calendar" => (230.0, 230.0),
-        "notes" => (180.0, 140.0),
-        "system" => (220.0, 110.0),
-        "lyrics" => (260.0, 90.0),
-        "claude" => (230.0, 140.0),
+pub fn widget_min_size(kind: &str, style: &str) -> (f32, f32) {
+    // Each style needs its own room: below it, its parts would overlap.
+    match (kind, style) {
+        ("clock", "analog") => (170.0, 170.0),
+        ("clock", "stacked") => (160.0, 210.0),
+        ("clock", _) => (230.0, 120.0),
+        ("music", "wave") => (360.0, 160.0),
+        ("music", "vinyl") => (400.0, 170.0),
+        ("music", "poster") => (230.0, 320.0),
+        ("music", "pill") => (280.0, 76.0),
+        ("music", _) => (330.0, 150.0),
+        ("lyrics", "lines") => (300.0, 140.0),
+        ("lyrics", _) => (280.0, 100.0),
+        ("calendar", _) => (240.0, 240.0),
+        ("notes", _) => (190.0, 150.0),
+        ("system", "bars") => (250.0, 160.0),
+        ("system", _) => (270.0, 130.0),
+        ("claude", "chart") => (270.0, 200.0),
+        ("claude", _) => (270.0, 160.0),
         _ => (120.0, 80.0),
     }
 }
@@ -597,7 +607,7 @@ impl Config {
             if !matches!(w.background.as_str(), "glass" | "solid" | "none") {
                 w.background = "glass".into();
             }
-            let (min_w, min_h) = widget_min_size(&w.kind);
+            let (min_w, min_h) = widget_min_size(&w.kind, &w.style);
             w.width = w.width.clamp(min_w, 2000.0);
             w.height = w.height.clamp(min_h, 2000.0);
             w.x = w.x.clamp(0.0, 0.98);

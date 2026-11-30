@@ -648,7 +648,7 @@ impl App {
                 widget.y = y / bounds.h;
             }
             Grab::Resize => {
-                let (min_w, min_h) = widget_min_size(&widget.kind);
+                let (min_w, min_h) = widget_min_size(&widget.kind, &widget.style);
                 widget.width = snap(drag.start.w + dx).clamp(min_w, bounds.w - drag.start.x);
                 widget.height = snap(drag.start.h + dy).clamp(min_h, bounds.h - drag.start.y);
             }
@@ -924,6 +924,10 @@ impl App {
                     1 => {
                         if let Some(style) = styles.get(k) {
                             w.style = (*style).to_string();
+                            // Grown to what the new style needs.
+                            let (min_w, min_h) = widget_min_size(&w.kind, style);
+                            w.width = w.width.max(min_w);
+                            w.height = w.height.max(min_h);
                         }
                     }
                     2 => {
@@ -958,6 +962,8 @@ impl App {
                     }
                     _ => return,
                 }
+                // A widget that grew may now sit on another: it moves aside.
+                self.settle_after_resize(i, index);
                 self.save_desktop();
                 // Lyrics may have just been asked for.
                 self.sync_lyrics();
@@ -1058,6 +1064,30 @@ impl App {
         }
     }
 
+    /// A widget that grew (a new style needs more room) and now touches
+    /// another moves to the nearest free place.
+    fn settle_after_resize(&mut self, i: usize, index: usize) {
+        let Some(r) = self
+            .config
+            .desktop
+            .widgets
+            .get(index)
+            .map(|w| widgets::rect_of(w, self.desks[i].bounds()))
+        else {
+            return;
+        };
+        self.settle_widget(
+            i,
+            Drag {
+                widget: index,
+                grab: Grab::Move,
+                from: (0.0, 0.0),
+                start: r,
+                moved: true,
+            },
+        );
+    }
+
     /// After a move or resize: a widget that ended up on another moves to
     /// the nearest free place (or, resized, goes back to its size).
     fn settle_widget(&mut self, i: usize, drag: Drag) {
@@ -1112,13 +1142,13 @@ impl App {
                 }
             }
             Desk::Add(kind, screen) => {
-                let (min_w, min_h) = widget_min_size(&kind);
                 let style = WIDGET_STYLES
                     .iter()
                     .find(|(k, _)| *k == kind)
                     .and_then(|(_, styles)| styles.first())
                     .copied()
                     .unwrap_or_default();
+                let (min_w, min_h) = widget_min_size(&kind, style);
                 // New widgets cascade from the middle, so they never stack.
                 let n = self
                     .config
