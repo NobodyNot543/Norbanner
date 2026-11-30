@@ -452,6 +452,20 @@ fn widget(kind: &str, x: f32, y: f32, width: f32, height: f32) -> Widget {
 }
 
 section!(
+    /// A category box on the desktop, as the user left it.
+    FenceSetting {
+        /// Top-left corner as a fraction of the screen; below 0 the shell
+        /// places it.
+        x: f32 = -1.0,
+        y: f32 = -1.0,
+        /// Columns of icons; 0 picks them from how many there are.
+        columns: u32 = 0,
+        /// Only the title shows.
+        collapsed: bool = false,
+    }
+);
+
+section!(
     /// Norbanner's own desktop: widgets over the wallpaper, behind windows.
     Desktop {
         /// Norbanner's own desktop in place of Windows': the wallpaper, the
@@ -469,6 +483,8 @@ section!(
         /// Categories the user gave items (id, lowercase → category key),
         /// over the ones guessed from their names.
         icon_categories: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new(),
+        /// Each category box's place, columns and state, by category key.
+        fences: std::collections::BTreeMap<String, FenceSetting> = std::collections::BTreeMap::new(),
         widgets: Vec<Widget> = vec![
             widget("clock", 0.05, 0.08, 330.0, 170.0),
             widget("music", 0.05, 0.3, 360.0, 150.0),

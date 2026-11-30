@@ -444,6 +444,22 @@ pub fn word(key: &str) -> &str {
 
 /// English, Spanish, French, Portuguese.
 const WORDS: &[(&str, [&str; 4])] = &[
+    ("columns", ["Columns", "Columnas", "Colonnes", "Colunas"]),
+    (
+        "columns_auto",
+        ["Automatic", "Automáticas", "Automatiques", "Automáticas"],
+    ),
+    ("collapse", ["Collapse", "Contraer", "Replier", "Recolher"]),
+    ("expand", ["Expand", "Expandir", "Déplier", "Expandir"]),
+    (
+        "place_automatically",
+        [
+            "Place automatically",
+            "Colocar automáticamente",
+            "Placer automatiquement",
+            "Posicionar automaticamente",
+        ],
+    ),
     (
         "group_folders",
         ["Folders", "Carpetas", "Dossiers", "Pastas"],

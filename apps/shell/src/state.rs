@@ -231,10 +231,10 @@ impl Icons {
             let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
             let cache = norbanner_shell::icon_cache::IconCache::new(cache_dir);
             while let Ok(id) = worker_rx.recv() {
-                let icon = cache
-                    .get(&id, 64)
-                    .ok()
-                    .map(|visual| (visual.icon, visual.name));
+                let icon = cache.get(&id, 64).ok().map(|mut visual| {
+                    norbanner_shell::icons::tidy(&mut visual.icon);
+                    (visual.icon, visual.name)
+                });
                 if worker_tx.send((id, icon)).is_err() {
                     break;
                 }

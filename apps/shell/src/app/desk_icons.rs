@@ -4,6 +4,7 @@
 
 use std::time::Instant;
 
+use norbanner_config::FenceSetting;
 use norbanner_core::geom::Rect;
 use norbanner_shell::desktop_items;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyState, VK_CONTROL};
@@ -13,7 +14,7 @@ use crate::{
     desktop::DesktopLayer,
     menu::Entry,
     modules::{
-        categories::{DESK_GROUPS, desk_group},
+        categories::{DESK_GROUPS, DeskGroup, desk_group},
         widgets::{self, CELL, DeskIcon, Fence},
     },
     strings::word,
@@ -29,6 +30,16 @@ pub struct IconDrag {
     pub layer: usize,
     pub from: (f32, f32),
     /// It has moved far enough to be a drag rather than a click.
+    pub moved: bool,
+}
+
+/// A category box held by the pointer.
+#[derive(Clone, Debug)]
+pub struct FenceDrag {
+    pub key: String,
+    pub layer: usize,
+    pub from: (f32, f32),
+    pub start: Rect,
     pub moved: bool,
 }
 
@@ -111,32 +122,86 @@ impl App {
             .filter(|w| w.screen == 0)
             .map(|w| widgets::rect_of(w, bounds))
             .collect();
-        let mut icons = Vec::new();
-        let mut fences = Vec::new();
-        let (mut x, mut y, mut column_w) = (work.x + FENCE_PAD, work.y + FENCE_PAD, 0.0_f32);
-        for group in DESK_GROUPS {
-            let members: Vec<_> = self
-                .desk_items
-                .iter()
-                .filter(|item| desk_group(item, &self.config.desktop.icon_categories) == group)
-                .collect();
-            if members.is_empty() {
+        // Each group's members and box size.
+        struct Group<'a> {
+            group: DeskGroup,
+            members: Vec<&'a desktop_items::DesktopItem>,
+            cols: u32,
+            size: (f32, f32),
+            setting: FenceSetting,
+        }
+        let groups: Vec<Group> = DESK_GROUPS
+            .into_iter()
+            .filter_map(|group| {
+                let members: Vec<_> = self
+                    .desk_items
+                    .iter()
+                    .filter(|item| desk_group(item, &self.config.desktop.icon_categories) == group)
+                    .collect();
+                if members.is_empty() {
+                    return None;
+                }
+                let setting = self
+                    .config
+                    .desktop
+                    .fences
+                    .get(group.key())
+                    .cloned()
+                    .unwrap_or_default();
+                let n = members.len();
+                let cols = if setting.columns > 0 {
+                    setting.columns.min(n as u32).max(1)
+                } else {
+                    (match n {
+                        1..=2 => n,
+                        3..=6 => 2,
+                        _ => 3,
+                    }) as u32
+                };
+                let rows = n.div_ceil(cols as usize) as u32;
+                let w = (cols as f32 * CELL.0 + FENCE_PAD * 2.0).max(150.0);
+                let h = if setting.collapsed {
+                    FENCE_HEAD
+                } else {
+                    FENCE_HEAD + rows as f32 * CELL.1 + FENCE_PAD
+                };
+                Some(Group {
+                    group,
+                    members,
+                    cols,
+                    size: (w, h),
+                    setting,
+                })
+            })
+            .collect();
+        let mut rects: Vec<Option<Rect>> = vec![None; groups.len()];
+        // Boxes the user placed keep their place (moved aside only if a
+        // widget now sits there).
+        for (n, g) in groups.iter().enumerate() {
+            if g.setting.x < 0.0 || g.setting.y < 0.0 {
                 continue;
             }
-            let n = members.len();
-            let cols = match n {
-                1..=2 => n,
-                3..=6 => 2,
-                _ => 3,
-            } as u32;
-            let rows = n.div_ceil(cols as usize) as u32;
-            let w = cols as f32 * CELL.0 + FENCE_PAD * 2.0;
-            let h = FENCE_HEAD + rows as f32 * CELL.1 + FENCE_PAD;
-            // Down the column, past widgets and boxes, then the next column.
+            let want = Rect::new(
+                g.setting.x * bounds.w,
+                g.setting.y * bounds.h,
+                g.size.0,
+                g.size.1,
+            );
+            let rect = widgets::free_spot(want, work, &taken).unwrap_or(want);
+            taken.push(rect);
+            rects[n] = Some(rect);
+        }
+        // The others flow down and across the screen around everything.
+        let (mut x, mut y, mut column_w) = (work.x + FENCE_PAD, work.y + FENCE_PAD, 0.0_f32);
+        for (n, g) in groups.iter().enumerate() {
+            if rects[n].is_some() {
+                continue;
+            }
+            let (w, h) = g.size;
             let mut spot = None;
             for _ in 0..400 {
                 if y + h > work.bottom() - FENCE_PAD && y > work.y + FENCE_PAD {
-                    x += column_w + FENCE_GAP;
+                    x += column_w.max(w) + FENCE_GAP;
                     y = work.y + FENCE_PAD;
                     column_w = 0.0;
                 }
@@ -155,29 +220,172 @@ impl App {
             y = rect.bottom() + FENCE_GAP;
             column_w = column_w.max(w);
             taken.push(rect);
-            for (k, item) in members.iter().enumerate() {
-                let (c, r) = (k as u32 % cols, k as u32 / cols);
-                icons.push(DeskIcon {
-                    id: item.id.clone(),
-                    name: item.name.clone(),
-                    rect: Rect::new(
-                        rect.x + FENCE_PAD + c as f32 * CELL.0,
-                        rect.y + FENCE_HEAD + r as f32 * CELL.1,
-                        CELL.0,
-                        CELL.1,
-                    ),
-                    selected: selected(&item.id),
-                });
+            rects[n] = Some(rect);
+        }
+        let mut icons = Vec::new();
+        let mut fences = Vec::new();
+        for (g, rect) in groups.iter().zip(rects) {
+            let Some(rect) = rect else { continue };
+            if !g.setting.collapsed {
+                for (k, item) in g.members.iter().enumerate() {
+                    let (c, r) = (k as u32 % g.cols, k as u32 / g.cols);
+                    icons.push(DeskIcon {
+                        id: item.id.clone(),
+                        name: item.name.clone(),
+                        rect: Rect::new(
+                            rect.x + FENCE_PAD + c as f32 * CELL.0,
+                            rect.y + FENCE_HEAD + r as f32 * CELL.1,
+                            CELL.0,
+                            CELL.1,
+                        ),
+                        selected: selected(&item.id),
+                    });
+                }
             }
             fences.push(Fence {
                 rect,
-                title: group.label().to_string(),
-                glyph: group.glyph(),
-                key: group.key(),
-                count: n,
+                title: g.group.label().to_string(),
+                glyph: g.group.glyph(),
+                key: g.group.key(),
+                count: g.members.len(),
+                collapsed: g.setting.collapsed,
             });
         }
         (icons, fences)
+    }
+
+    /// A press on a box's title: gets ready to move it (or, on its arrow,
+    /// folds it).
+    pub(super) fn press_fence(&mut self, i: usize, at: (f32, f32)) -> bool {
+        let Some((key, rect)) = self.desks[i]
+            .fences
+            .iter()
+            .find(|(_, r)| r.contains(at.0, at.1) && at.1 < r.y + FENCE_HEAD)
+            .cloned()
+        else {
+            return false;
+        };
+        if at.0 > rect.right() - 30.0 {
+            self.edit_fence(&key, |f| f.collapsed = !f.collapsed);
+            return true;
+        }
+        self.desk_fence_drag = Some(FenceDrag {
+            key,
+            layer: i,
+            from: at,
+            start: rect,
+            moved: false,
+        });
+        true
+    }
+
+    /// Moves a box being dragged.
+    pub(super) fn drag_fence(&mut self, i: usize, at: (f32, f32)) -> bool {
+        let Some(drag) = self.desk_fence_drag.as_mut().filter(|d| d.layer == i) else {
+            return false;
+        };
+        let (dx, dy) = (at.0 - drag.from.0, at.1 - drag.from.1);
+        if !drag.moved && dx * dx + dy * dy < 25.0 {
+            return true;
+        }
+        drag.moved = true;
+        let drag = drag.clone();
+        let bounds = self.desks[i].bounds();
+        let snap = |v: f32| (v / widgets::GRID).round() * widgets::GRID;
+        let x = snap(drag.start.x + dx).clamp(0.0, (bounds.w - drag.start.w).max(0.0));
+        let y = snap(drag.start.y + dy).clamp(0.0, (bounds.h - drag.start.h).max(0.0));
+        let setting = self.config.desktop.fences.entry(drag.key).or_default();
+        setting.x = x / bounds.w;
+        setting.y = y / bounds.h;
+        self.desks[i].dirty = true;
+        true
+    }
+
+    /// Lets go of a box: it stays where it was dropped.
+    pub(super) fn drop_fence(&mut self) -> bool {
+        let Some(drag) = self.desk_fence_drag.take() else {
+            return false;
+        };
+        if drag.moved {
+            self.save_fences();
+        }
+        self.mark_desks_dirty();
+        true
+    }
+
+    fn edit_fence(&mut self, key: &str, change: impl FnOnce(&mut FenceSetting)) {
+        change(
+            self.config
+                .desktop
+                .fences
+                .entry(key.to_string())
+                .or_default(),
+        );
+        self.save_fences();
+        self.mark_desks_dirty();
+    }
+
+    fn save_fences(&mut self) {
+        let fences = self.config.desktop.fences.clone();
+        self.save_config(|c| c.desktop.fences = fences);
+    }
+
+    /// A box's menu: its columns, folding it, letting the shell place it
+    /// again, and how the desktop is organized.
+    pub(super) fn fence_menu(&mut self, i: usize, key: &str, at: (i32, i32)) {
+        let setting = self
+            .config
+            .desktop
+            .fences
+            .get(key)
+            .cloned()
+            .unwrap_or_default();
+        let columns: Vec<Entry> = (0..=5)
+            .map(|n| {
+                let label = if n == 0 {
+                    word("columns_auto").to_string()
+                } else {
+                    n.to_string()
+                };
+                Entry::Check(900 + n, label, setting.columns == n)
+            })
+            .collect();
+        let entries = vec![
+            Entry::SubIcon(word("columns").into(), crate::icons::APPS, columns),
+            Entry::Icon(
+                910,
+                word(if setting.collapsed {
+                    "expand"
+                } else {
+                    "collapse"
+                })
+                .into(),
+                crate::icons::EXPAND_LESS,
+            ),
+            Entry::Icon(
+                911,
+                word("place_automatically").into(),
+                crate::icons::CACHED,
+            ),
+            Entry::Separator,
+            self.organize_entry(),
+        ];
+        let Some(chosen) =
+            crate::menu::show_entries(self.menu_ctx(), self.desks[i].hwnd, at.0, at.1, &entries)
+        else {
+            return;
+        };
+        match chosen {
+            n @ 900..=905 => self.edit_fence(key, |f| f.columns = n - 900),
+            910 => self.edit_fence(key, |f| f.collapsed = !f.collapsed),
+            911 => self.edit_fence(key, |f| {
+                f.x = -1.0;
+                f.y = -1.0;
+            }),
+            n => {
+                self.organize(n);
+            }
+        }
     }
 
     /// A press on an item: picks it (Ctrl adds or removes it) and gets

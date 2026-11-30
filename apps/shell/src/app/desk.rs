@@ -491,7 +491,7 @@ impl App {
     pub(super) fn desk_mouse_move(&mut self, i: usize, x: i32, y: i32) {
         let (lx, ly) = self.desks[i].to_logical(x, y);
         self.desks[i].pointer = Some((lx, ly));
-        if self.drag_band(i, (lx, ly)) {
+        if self.drag_band(i, (lx, ly)) || self.drag_fence(i, (lx, ly)) {
             return;
         }
         if let Some(drag) = &mut self.desk_icon_drag
@@ -573,6 +573,7 @@ impl App {
                 .map(|(id, _)| id.clone());
             match icon {
                 Some(id) => self.press_icon(i, id, (lx, ly)),
+                None if self.press_fence(i, (lx, ly)) => {}
                 None => self.press_empty(i, (lx, ly)),
             }
             return;
@@ -614,6 +615,9 @@ impl App {
         }
         if self.desk_band.take().is_some() {
             self.mark_desks_dirty();
+            return;
+        }
+        if self.drop_fence() {
             return;
         }
         if let Some(drag) = self.desk_icon_drag.take() {
@@ -663,6 +667,14 @@ impl App {
                 self.mark_desks_dirty();
             }
             return self.icon_menu(i, at);
+        }
+        let fence = self.desks[i]
+            .fences
+            .iter()
+            .find(|(_, r)| r.contains(lx, ly))
+            .map(|(key, _)| key.clone());
+        if let Some(key) = fence {
+            return self.fence_menu(i, &key, at);
         }
         self.desktop_menu(i, at);
     }

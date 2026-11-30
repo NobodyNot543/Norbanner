@@ -577,6 +577,7 @@ pub struct App {
     desk_band: Option<desk_icons::Band>,
     desk_click: Option<(Instant, String)>,
     desk_icon_drag: Option<desk_icons::IconDrag>,
+    desk_fence_drag: Option<desk_icons::FenceDrag>,
     /// Follows Claude Code's logs between refreshes, on a worker.
     claude: Arc<std::sync::Mutex<norbanner_shell::claude_usage::Tracker>>,
     claude_busy: Arc<std::sync::atomic::AtomicBool>,
@@ -701,6 +702,7 @@ impl App {
             desk_band: None,
             desk_click: None,
             desk_icon_drag: None,
+            desk_fence_drag: None,
             claude: Arc::default(),
             claude_busy: Arc::default(),
             tokens,
@@ -1372,6 +1374,7 @@ impl App {
             saved.desktop.widgets.clone_from(&config.desktop.widgets);
             saved.desktop.icons = config.desktop.icons;
             saved.desktop.arrange.clone_from(&config.desktop.arrange);
+            saved.desktop.fences.clone_from(&config.desktop.fences);
             saved
                 .desktop
                 .icon_categories
@@ -1386,6 +1389,7 @@ impl App {
                 self.config.desktop.widgets = saved.desktop.widgets;
                 self.config.desktop.icons = saved.desktop.icons;
                 self.config.desktop.arrange = saved.desktop.arrange;
+                self.config.desktop.fences = saved.desktop.fences;
                 self.config.desktop.icon_categories = saved.desktop.icon_categories;
                 self.config.desktop.icon_cells = saved.desktop.icon_cells;
                 self.config.theme = saved.theme;

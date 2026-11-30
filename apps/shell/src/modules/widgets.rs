@@ -40,6 +40,8 @@ pub struct Fence {
     /// The category's key (see `DeskGroup::key`).
     pub key: &'static str,
     pub count: usize,
+    /// Only the title shows.
+    pub collapsed: bool,
 }
 
 /// What the desktop draws under its widgets: the items, their category
@@ -226,6 +228,26 @@ fn draw_fence(ui: &mut Ui, fence: &Fence, bounds: Rect) {
     let style = TextStyle::new(13.0).weight(650.0);
     let count = fence.count.to_string();
     let (cw, _) = ui.p.measure(&count, style);
+    // The fold arrow at the end of the title; the title is the handle
+    // that moves the box.
+    let arrow = (head.right() - 8.0, head.y + head.h / 2.0);
+    let hovered = ui.hovered(Rect::new(r.right() - 30.0, r.y, 30.0, 34.0));
+    let turn = if fence.collapsed { 180.0 } else { 0.0 };
+    ui.p.rotated(turn, arrow.0, arrow.1, |painter| {
+        painter.icon(
+            icons::EXPAND_LESS,
+            arrow.0,
+            arrow.1,
+            18.0,
+            0.0,
+            if hovered {
+                p.primary
+            } else {
+                p.on_surface_variant
+            },
+        );
+    });
+    let head = Rect::new(head.x, head.y, head.w - 22.0, head.h);
     ui.p.text(
         &fence.title,
         Rect::new(head.x + 24.0, head.y, head.w - 24.0 - cw - 8.0, head.h),

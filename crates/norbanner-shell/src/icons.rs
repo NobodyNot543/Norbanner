@@ -186,6 +186,34 @@ fn premultiply(bgra: &mut [u8]) {
     }
 }
 
+/// Makes an icon safe to draw over anything: colours never brighter than
+/// their alpha allows (Windows hands some icons with such pixels, which
+/// show as a glowing edge), and without the faint one-pixel ring the shell
+/// draws around small icons it enlarges.
+pub fn tidy(image: &mut IconImage) {
+    let (w, h) = (image.width as usize, image.height as usize);
+    if w < 3 || h < 3 || image.bgra.len() < w * h * 4 {
+        return;
+    }
+    let ring: Vec<usize> = (0..w)
+        .flat_map(|x| [x, (h - 1) * w + x])
+        .chain((1..h - 1).flat_map(|y| [y * w, y * w + w - 1]))
+        .collect();
+    let faint = ring.iter().all(|&i| image.bgra[i * 4 + 3] <= 48)
+        && ring.iter().filter(|&&i| image.bgra[i * 4 + 3] > 0).count() > ring.len() / 2;
+    if faint {
+        for &i in &ring {
+            image.bgra[i * 4..i * 4 + 4].fill(0);
+        }
+    }
+    for px in image.bgra.as_chunks_mut::<4>().0 {
+        let a = px[3];
+        px[0] = px[0].min(a);
+        px[1] = px[1].min(a);
+        px[2] = px[2].min(a);
+    }
+}
+
 /// The picture of a menu item (`hbmpItem`), which stays the menu's: it is
 /// read, not freed. `None` for the system's placeholder values.
 #[must_use]
@@ -265,6 +293,30 @@ fn read_bits(bitmap: &OwnedBitmap) -> Option<(u32, u32, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tidy_removes_the_ring_and_bright_edges() {
+        let mut bgra = Vec::new();
+        for y in 0..4 {
+            for x in 0..4 {
+                let edge = x == 0 || y == 0 || x == 3 || y == 3;
+                bgra.extend_from_slice(if edge {
+                    &[85, 85, 85, 30]
+                } else {
+                    &[200, 10, 10, 100]
+                });
+            }
+        }
+        let mut image = IconImage {
+            width: 4,
+            height: 4,
+            bgra,
+        };
+        tidy(&mut image);
+        assert_eq!(&image.bgra[0..4], &[0, 0, 0, 0]);
+        let middle = (4 + 1) * 4;
+        assert_eq!(&image.bgra[middle..middle + 4], &[100, 10, 10, 100]);
+    }
 
     #[test]
     fn premultiply_should_scale_colors_by_alpha() {
