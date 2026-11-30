@@ -333,255 +333,397 @@ fn sung_line(ui: &Ui) -> Option<(String, Option<String>)> {
 
 fn music(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     match widget.style.as_str() {
-        "crystal" => return music_glass(ui, widget, card, r),
-        "wave" => return music_wave(ui, widget, card, r),
-        _ => {}
+        "wave" => music_wave(ui, widget, card, r),
+        "vinyl" => music_vinyl(ui, widget, card, r),
+        "poster" => music_poster(ui, widget, card, r),
+        "pill" => music_pill(ui, widget, r),
+        _ => music_glass(ui, widget, card, r),
     }
+}
+
+/// The cover, rounded, or the theme's colour with a note when there is
+/// none.
+fn cover_art(
+    ui: &mut Ui,
+    track: Option<&crate::media::Track>,
+    rect: Rect,
+    radius: f32,
+    main: Color,
+) {
+    match track.and_then(|t| t.artwork.clone()) {
+        Some(art) => ui.p.image(art_key(track), &art, rect, radius),
+        None => {
+            ui.p.rect(rect, radius, main.with_alpha(0.85));
+            let (cx, cy) = rect.center();
+            ui.p.icon(
+                icons::MUSIC_NOTE,
+                cx,
+                cy,
+                rect.w.min(rect.h) * 0.42,
+                1.0,
+                ui.pal.on_primary,
+            );
+        }
+    }
+}
+
+/// A thin progress bar with the times beside or under it.
+fn progress_line(
+    ui: &mut Ui,
+    widget: &Widget,
+    track: Option<&crate::media::Track>,
+    r: Rect,
+    main: Color,
+) -> f32 {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let mut used = 0.0;
+    let (position, duration) = position_of(track);
+    if widget.shows("progress") {
+        let bar = Rect::new(r.x, r.y, r.w, 4.0);
+        ui.p.rect(bar, 2.0, p.on_surface.with_alpha(0.15));
+        let done = if duration > 0.0 {
+            (position / duration).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if done > 0.0 {
+            ui.p.rect_gradient(
+                Rect::new(bar.x, bar.y, (bar.w * done).max(4.0), 4.0),
+                2.0,
+                main,
+                p.secondary,
+            );
+        }
+        used += 4.0 + t.spacing.small;
+    }
+    if widget.shows("time") && duration > 0.0 {
+        let h = t.font.smaller * 1.4;
+        let style = TextStyle::new(t.font.smaller);
+        let y = r.y + used;
+        ui.p.text(
+            &format_time(position),
+            Rect::new(r.x, y, r.w / 2.0, h),
+            style,
+            p.on_surface_variant,
+        );
+        let total = format_time(duration);
+        let (tw, _) = ui.p.measure(&total, style);
+        ui.p.text(
+            &total,
+            Rect::new(r.right() - tw, y, tw, h),
+            style,
+            p.on_surface_variant,
+        );
+        used += h;
+    }
+    used
+}
+
+/// Vinyl: the cover with a record peeking out behind it, turning slowly
+/// while the song plays; the names, a thin bar and the controls beside.
+fn music_vinyl(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, _, _) = accent(ui, widget);
+    let track = ui.state.media.clone();
+    let track = track.as_ref();
+    if let Some(art) = track.and_then(|t| t.artwork.clone())
+        && widget.background != "none"
+    {
+        ui.p.faded(0.18, |painter| {
+            painter.image(art_key(track), &art, card, t.rounding.extra_large)
+        });
+    }
+    let side = r.h.min(r.w * 0.42);
+    let cover = Rect::new(r.x, r.y + (r.h - side) / 2.0, side, side);
+    // The record: grooves, a sheen, and the cover as its label, turned
+    // with the song (a few degrees a second).
+    let radius = side * 0.48;
+    let (dcx, dcy) = (cover.x + side * 0.62, cover.y + side / 2.0);
+    let (position, _) = position_of(track);
+    let turn = position * 14.0;
+    ui.p.circle(dcx, dcy, radius, Color::rgba(0.06, 0.06, 0.07, 1.0));
+    for k in 1..7 {
+        let g = radius * (0.42 + k as f32 * 0.085);
+        ui.p.arc(dcx, dcy, g, 0.0, TAU, 0.8, Color::rgba(1.0, 1.0, 1.0, 0.05));
+    }
+    ui.p.rotated(turn, dcx, dcy, |painter| {
+        painter.arc(
+            dcx,
+            dcy,
+            radius * 0.8,
+            -0.5,
+            0.9,
+            radius * 0.12,
+            Color::rgba(1.0, 1.0, 1.0, 0.07),
+        );
+        painter.arc(
+            dcx,
+            dcy,
+            radius * 0.8,
+            PI - 0.5,
+            0.9,
+            radius * 0.12,
+            Color::rgba(1.0, 1.0, 1.0, 0.07),
+        );
+    });
+    let label = Rect::new(
+        dcx - radius * 0.36,
+        dcy - radius * 0.36,
+        radius * 0.72,
+        radius * 0.72,
+    );
+    ui.p.rotated(turn, dcx, dcy, |painter| {
+        if let Some(art) = track.and_then(|t| t.artwork.clone()) {
+            painter.image(art_key(track), &art, label, label.w / 2.0);
+        } else {
+            painter.circle(dcx, dcy, label.w / 2.0, main);
+        }
+    });
+    ui.p.circle(dcx, dcy, radius * 0.05, p.surface);
+    // The sleeve in front.
+    ui.p.glow(
+        cover,
+        t.rounding.medium,
+        Color::rgba(0.0, 0.0, 0.0, 0.5),
+        10.0,
+    );
+    cover_art(ui, track, cover, t.rounding.medium, main);
+    // Names, bar and controls.
+    let x = dcx + radius + t.spacing.large;
+    let w = r.right() - x;
+    let (title, artist) = title_and_artist(track);
+    let controls_h = if widget.shows("controls") {
+        (r.h * 0.3).clamp(28.0, 42.0)
+    } else {
+        0.0
+    };
+    let line = t.font.large * 1.35;
+    let mut y = r.y + (r.h * 0.08).min(8.0);
+    if widget.shows("title") {
+        ui.p.text(
+            &title,
+            Rect::new(x, y, w, line),
+            TextStyle::new(t.font.large).weight(700.0),
+            p.on_surface,
+        );
+        y += line;
+    }
+    if widget.shows("artist") {
+        ui.p.text(
+            &artist,
+            Rect::new(x, y, w, line * 0.8),
+            TextStyle::new(t.font.normal).weight(500.0),
+            main,
+        );
+        y += line * 0.8;
+    }
+    y += t.spacing.small;
+    let room = r.bottom() - controls_h - y;
+    if room > 4.0 {
+        progress_line(ui, widget, track, Rect::new(x, y, w, room), main);
+    }
+    if controls_h > 0.0 {
+        let row = Rect::new(x, r.bottom() - controls_h, w, controls_h);
+        transport(ui, track, row, main, main, p.on_primary);
+    }
+}
+
+/// Poster: the cover large on top fading into the card, then the names,
+/// the times and the controls; side by side when the widget is wide.
+fn music_poster(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, _, _) = accent(ui, widget);
+    let track = ui.state.media.clone();
+    let track = track.as_ref();
+    let (title, artist) = title_and_artist(track);
+    let controls_h = if widget.shows("controls") {
+        (r.w * 0.13).clamp(30.0, 46.0)
+    } else {
+        0.0
+    };
+    let wide = r.w > r.h * 1.25;
+    let (art_rect, text_rect) = if wide {
+        let side = card.h;
+        (
+            Rect::new(card.x, card.y, side, side),
+            Rect::new(
+                card.x + side + t.spacing.large,
+                r.y,
+                r.right() - card.x - side - t.spacing.large,
+                r.h,
+            ),
+        )
+    } else {
+        let h = (card.h * 0.55).min(card.w);
+        (
+            Rect::new(card.x, card.y, card.w, h),
+            Rect::new(
+                r.x,
+                card.y + h + t.spacing.small,
+                r.w,
+                r.bottom() - card.y - h - t.spacing.small,
+            ),
+        )
+    };
+    let radius = t.rounding.extra_large;
+    // The cover fills its part of the card and melts into it.
+    ui.p.clip(art_rect);
+    cover_art(ui, track, art_rect.inset(-1.0), radius, main);
+    ui.p.unclip();
+    let fade = if wide {
+        Rect::new(
+            art_rect.right() - art_rect.w * 0.35,
+            art_rect.y,
+            art_rect.w * 0.35,
+            art_rect.h,
+        )
+    } else {
+        Rect::new(
+            art_rect.x,
+            art_rect.bottom() - art_rect.h * 0.4,
+            art_rect.w,
+            art_rect.h * 0.4,
+        )
+    };
+    let under = match widget.background.as_str() {
+        "none" => p.surface.with_alpha(0.0),
+        _ => p.surface_container.with_alpha(0.9),
+    };
+    if wide {
+        ui.p.rect(fade, 0.0, under.with_alpha(under.a * 0.5));
+    } else {
+        ui.p.rect_gradient(fade, 0.0, under.with_alpha(0.0), under);
+    }
+    let mut y = text_rect.y;
+    let line = t.font.large * 1.4;
+    if widget.shows("title") {
+        ui.p.text(
+            &title,
+            Rect::new(text_rect.x, y, text_rect.w, line),
+            TextStyle::new(t.font.large * 1.1).weight(750.0),
+            p.on_surface,
+        );
+        y += line;
+    }
+    if widget.shows("artist") {
+        ui.p.text(
+            &artist,
+            Rect::new(text_rect.x, y, text_rect.w, line * 0.8),
+            TextStyle::new(t.font.normal).weight(500.0),
+            main,
+        );
+        y += line * 0.8;
+    }
+    y += t.spacing.small;
+    let room = text_rect.bottom() - controls_h - y;
+    if room > 4.0 {
+        progress_line(
+            ui,
+            widget,
+            track,
+            Rect::new(text_rect.x, y, text_rect.w, room),
+            main,
+        );
+    }
+    if controls_h > 0.0 {
+        let row = Rect::new(
+            text_rect.x,
+            text_rect.bottom() - controls_h,
+            text_rect.w,
+            controls_h,
+        );
+        transport(ui, track, row, main, main, p.on_primary);
+    }
+}
+
+/// Pill: small and round: the cover turning in a circle, the names, and
+/// play with the song's progress as a ring around it.
+fn music_pill(ui: &mut Ui, widget: &Widget, r: Rect) {
     let t = *ui.t;
     let p = *ui.pal;
     let (main, on_main, _) = accent(ui, widget);
     let track = ui.state.media.clone();
-    let s = text();
-    let art = track.as_ref().and_then(|t| t.artwork.clone());
-    let art_key = state::image_key(&format!(
-        "cover:{}:{}",
-        track.as_ref().map_or("", |t| &t.title),
-        art.as_ref().map_or(0, |a| a.width)
-    ));
-    let style = widget.style.as_str();
-    // The cover tints the card: ambient light from the album.
-    if let Some(art) = &art
-        && widget.background != "none"
-    {
-        let radius = t.rounding.extra_large;
-        let amount = if style == "cover" { 1.0 } else { 0.28 };
-        ui.p.faded(amount, |painter| painter.image(art_key, art, card, radius));
-        if style == "cover" {
-            // Darker towards the bottom, where the text sits.
-            let fade = Rect::new(card.x, card.y + card.h * 0.3, card.w, card.h * 0.7);
-            ui.p.rect_gradient(
-                fade,
-                radius,
-                p.surface.with_alpha(0.0),
-                p.surface.with_alpha(0.92),
-            );
+    let track = track.as_ref();
+    let (title, artist) = title_and_artist(track);
+    let playing = track.is_some_and(|t| t.playing);
+    let side = r.h.min(64.0);
+    let (ccx, ccy) = (r.x + side / 2.0, r.y + r.h / 2.0);
+    let (position, duration) = position_of(track);
+    // The cover, round, turning slowly.
+    ui.p.rotated(position * 14.0, ccx, ccy, |painter| {
+        let rect = Rect::new(ccx - side / 2.0, ccy - side / 2.0, side, side);
+        match track.and_then(|t| t.artwork.clone()) {
+            Some(art) => painter.image(art_key(track), &art, rect, side / 2.0),
+            None => painter.circle(ccx, ccy, side / 2.0, main),
         }
-    }
-    let cover_on = widget.shows("cover") && style == "card";
-    let cover = if cover_on { r.h.min(r.w * 0.38) } else { 0.0 };
-    if cover_on {
-        let cover_rect = Rect::new(r.x, r.y + (r.h - cover) / 2.0, cover, cover);
-        ui.p.glow(cover_rect, t.rounding.large, main.with_alpha(0.55), 14.0);
-        match &art {
-            Some(art) => ui.p.image(art_key, art, cover_rect, t.rounding.large),
-            None => {
-                ui.p.rect(cover_rect, t.rounding.large, p.surface_container_high);
-                let (cx, cy) = cover_rect.center();
-                ui.p.icon(
-                    icons::MUSIC_NOTE,
-                    cx,
-                    cy,
-                    cover * 0.4,
-                    1.0,
-                    p.on_surface_variant,
-                );
-            }
-        }
-    }
-    let centered = style != "card";
-    let gap = if cover_on { t.spacing.large } else { 0.0 };
-    let x = r.x + cover + gap;
-    let w = r.w - cover - gap;
-    let (title, artist) = match &track {
-        Some(track) => (
-            track.title.clone(),
-            if track.artist.is_empty() {
-                s.unknown_artist.to_string()
-            } else {
-                track.artist.clone()
-            },
-        ),
-        None => (s.nothing_playing.to_string(), String::new()),
-    };
-    let lyric = if widget.shows("lyrics") {
-        sung_line(ui)
-    } else {
-        None
-    };
-    let title_h = if widget.shows("title") {
-        t.font.large * 1.45
-    } else {
-        0.0
-    };
-    let mut artist_h = if widget.shows("artist") {
-        t.font.normal * 1.4
-    } else {
-        0.0
-    };
-    let mut lyric_h = if lyric.is_some() {
-        t.font.normal * 1.5
-    } else {
-        0.0
-    };
-    let bar_h = if widget.shows("progress") { 5.0 } else { 0.0 };
-    let mut time_h = if widget.shows("time") {
-        t.font.smaller * 1.5
-    } else {
-        0.0
-    };
-    let gaps = t.spacing.small * 3.0;
-    // Everything must fit the card: drop the times, then the lyric line,
-    // then the artist, and shrink the buttons to what is left.
-    let text_h = |time_h: f32, lyric_h: f32, artist_h: f32| {
-        title_h + artist_h + lyric_h + bar_h + time_h + gaps
-    };
-    let wanted_play = (r.h * 0.33).clamp(30.0, 56.0);
-    let controls_on = widget.shows("controls");
-    let needs = |text: f32| text + if controls_on { 30.0 } else { 0.0 };
-    if needs(text_h(time_h, lyric_h, artist_h)) > r.h {
-        time_h = 0.0;
-    }
-    if needs(text_h(time_h, lyric_h, artist_h)) > r.h {
-        lyric_h = 0.0;
-    }
-    if needs(text_h(time_h, lyric_h, artist_h)) > r.h {
-        artist_h = 0.0;
-    }
-    let lyric = if lyric_h > 0.0 { lyric } else { None };
-    let room = r.h - text_h(time_h, lyric_h, artist_h);
-    let play = if controls_on {
-        wanted_play.min(room).max(0.0)
-    } else {
-        0.0
-    };
-    let controls_h = if play >= 24.0 { play } else { 0.0 };
-    let button = play * 0.8;
-    let total = text_h(time_h, lyric_h, artist_h) + controls_h;
-    let mut y = if style == "cover" {
-        (r.bottom() - total).max(r.y)
-    } else {
-        r.y + (r.h - total).max(0.0) / 2.0
-    };
-    let align = |style: TextStyle| if centered { style.center() } else { style };
-    if title_h > 0.0 {
-        ui.p.text(
-            &title,
-            Rect::new(x, y, w, title_h),
-            align(TextStyle::new(t.font.large).weight(650.0)),
-            p.on_surface,
-        );
-        y += title_h;
-    }
-    if artist_h > 0.0 {
-        ui.p.text(
-            &artist,
-            Rect::new(x, y, w, artist_h),
-            align(TextStyle::new(t.font.normal).weight(500.0)),
-            main,
-        );
-        y += artist_h;
-    }
-    if let Some((line, _)) = &lyric {
-        ui.p.text(
-            line,
-            Rect::new(x, y, w, lyric_h),
-            align(TextStyle::new(t.font.normal)),
-            p.on_surface_variant,
-        );
-        y += lyric_h;
-    }
-    y += t.spacing.small;
-    let timeline = track.as_ref().and_then(|t| t.timeline);
-    let (position, duration) = timeline.map_or((0.0, 0.0), |timeline| {
-        (
-            timeline.position_at(Instant::now()).as_secs_f32(),
-            timeline.duration.as_secs_f32(),
-        )
     });
-    let done = if duration > 0.0 {
-        (position / duration).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    if bar_h > 0.0 {
-        let bar = Rect::new(x, y, w, bar_h);
-        ui.p.rect(bar, bar_h / 2.0, p.on_surface.with_alpha(0.15));
-        let filled = (bar.w * done).max(bar_h);
-        ui.p.rect_gradient(
-            Rect::new(bar.x, bar.y, filled, bar_h),
-            bar_h / 2.0,
+    ui.p.circle(ccx, ccy, side * 0.08, p.surface);
+    // Play, with a ring of the song's progress.
+    let play = side * 0.78;
+    let pcx = r.right() - play / 2.0;
+    let ring = play / 2.0 + 4.0;
+    ui.p.arc(pcx, ccy, ring, 0.0, TAU, 3.0, p.on_surface.with_alpha(0.14));
+    if duration > 0.0 && widget.shows("progress") {
+        ui.p.arc(
+            pcx,
+            ccy,
+            ring,
+            0.0,
+            TAU * (position / duration).clamp(0.0, 1.0),
+            3.0,
             main,
-            p.secondary,
-        );
-        ui.p.circle(bar.x + filled, bar.y + bar_h / 2.0, bar_h * 1.3, main);
-        y += bar_h + t.spacing.small;
-    }
-    if time_h > 0.0 && duration > 0.0 {
-        let style = TextStyle::new(t.font.smaller);
-        ui.p.text(
-            &format_time(position),
-            Rect::new(x, y, w / 2.0, time_h),
-            style,
-            p.on_surface_variant,
-        );
-        let total_text = format_time(duration);
-        let (tw, _) = ui.p.measure(&total_text, style);
-        ui.p.text(
-            &total_text,
-            Rect::new(x + w - tw, y, tw, time_h),
-            style,
-            p.on_surface_variant,
         );
     }
-    y += time_h + t.spacing.small;
-    if controls_h > 0.0 {
-        let playing = track.as_ref().is_some_and(|t| t.playing);
-        let row = button * 2.0 + play + t.spacing.medium * 2.0;
-        let mut bx = if centered { x + (w - row) / 2.0 } else { x };
-        let controls = [
-            (
-                icons::SKIP_PREVIOUS,
-                Control::Previous,
-                track.as_ref().is_some_and(|t| t.previous),
-                button,
-            ),
-            (
-                if playing {
-                    icons::PAUSE
-                } else {
-                    icons::PLAY_ARROW
-                },
-                Control::PlayPause,
-                track.as_ref().is_some_and(|t| t.toggle),
-                play,
-            ),
-            (
-                icons::SKIP_NEXT,
-                Control::Next,
-                track.as_ref().is_some_and(|t| t.next),
-                button,
-            ),
-        ];
-        for (glyph, control, enabled, size) in controls {
-            let b = Rect::new(bx, y + (play - size) / 2.0, size, size);
-            let is_play = control == Control::PlayPause;
-            if is_play && enabled {
-                ui.p.glow(b, size / 2.0, main.with_alpha(0.6), 10.0);
-            }
-            let (bg, fg) = if is_play {
-                (Some(main), on_main)
+    let play_rect = Rect::new(pcx - play / 2.0, ccy - play / 2.0, play, play);
+    if track.is_some_and(|t| t.toggle) {
+        ui.icon_button(
+            play_rect,
+            if playing {
+                icons::PAUSE
             } else {
-                (None, p.on_surface)
-            };
-            if enabled {
-                ui.icon_button(b, glyph, size * 0.55, 1.0, bg, fg, Action::Media(control));
-            } else {
-                let (cx, cy) = b.center();
-                ui.p.icon(glyph, cx, cy, size * 0.55, 1.0, p.outline);
-            }
-            bx += size + t.spacing.medium;
-        }
+                icons::PLAY_ARROW
+            },
+            play * 0.5,
+            1.0,
+            Some(main),
+            on_main,
+            Action::Media(Control::PlayPause),
+        );
     }
+    // Next, when there is room.
+    let mut right = pcx - ring - 6.0;
+    let small = play * 0.6;
+    if widget.shows("controls") && r.w > 300.0 && track.is_some_and(|t| t.next) {
+        let b = Rect::new(right - small, ccy - small / 2.0, small, small);
+        ui.icon_button(
+            b,
+            icons::SKIP_NEXT,
+            small * 0.75,
+            1.0,
+            None,
+            p.on_surface,
+            Action::Media(Control::Next),
+        );
+        right = b.x - 4.0;
+    }
+    let x = r.x + side + t.spacing.large;
+    let w = (right - x).max(0.0);
+    let line = t.font.normal * 1.5;
+    ui.p.text(
+        &title,
+        Rect::new(x, ccy - line, w, line),
+        TextStyle::new(t.font.normal * 1.08).weight(700.0),
+        p.on_surface,
+    );
+    ui.p.text(
+        &artist,
+        Rect::new(x, ccy, w, line * 0.9),
+        TextStyle::new(t.font.smaller).weight(500.0),
+        main,
+    );
 }
 
 // ---- lyrics --------------------------------------------------------------

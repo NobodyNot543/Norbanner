@@ -446,6 +446,9 @@ pub fn word(key: &str) -> &str {
 const WORDS: &[(&str, [&str; 4])] = &[
     ("crystal", ["Glass", "Cristal", "Verre", "Vidro"]),
     ("wave", ["Wave", "Onda", "Onde", "Onda"]),
+    ("vinyl", ["Vinyl", "Vinilo", "Vinyle", "Vinil"]),
+    ("poster", ["Poster", "Póster", "Affiche", "Pôster"]),
+    ("pill", ["Pill", "Cápsula", "Pilule", "Cápsula"]),
     ("summary", ["Summary", "Resumen", "Résumé", "Resumo"]),
     ("chart", ["Chart", "Gráfico", "Graphique", "Gráfico"]),
     (

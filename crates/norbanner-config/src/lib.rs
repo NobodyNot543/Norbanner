@@ -357,7 +357,7 @@ section!(
 /// Styles each widget kind offers, the first being its default.
 pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
     ("clock", &["digital", "analog", "stacked"]),
-    ("music", &["crystal", "wave", "card", "cover", "minimal"]),
+    ("music", &["crystal", "wave", "vinyl", "poster", "pill"]),
     ("claude", &["summary", "chart"]),
     ("lyrics", &["lines", "single"]),
     ("calendar", &["month"]),
@@ -430,7 +430,7 @@ impl Widget {
 pub fn widget_min_size(kind: &str) -> (f32, f32) {
     match kind {
         "clock" => (140.0, 90.0),
-        "music" => (280.0, 120.0),
+        "music" => (240.0, 72.0),
         "calendar" => (230.0, 230.0),
         "notes" => (180.0, 140.0),
         "system" => (220.0, 110.0),
