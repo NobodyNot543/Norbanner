@@ -889,12 +889,15 @@ impl App {
                 word("font_theme").into(),
                 widget.font.is_empty(),
             )];
+            // Windows' picks and the fonts the user installed (ids 601…699).
             fonts.extend(
-                norbanner_config::WIDGET_FONTS
-                    .iter()
+                crate::render::paint::faces()
+                    .into_iter()
+                    .take(99)
                     .enumerate()
                     .map(|(n, f)| {
-                        Entry::Check(601 + n as u32, (*f).to_string(), widget.font == *f)
+                        let chosen = widget.font == f;
+                        Entry::Check(601 + n as u32, f, chosen)
                     }),
             );
             entries.push(Entry::SubIcon(
@@ -975,9 +978,9 @@ impl App {
                     6 => {
                         w.font = match k {
                             0 => String::new(),
-                            k => norbanner_config::WIDGET_FONTS
+                            k => crate::render::paint::faces()
                                 .get(k - 1)
-                                .map(|f| (*f).to_string())
+                                .cloned()
                                 .unwrap_or_default(),
                         };
                     }

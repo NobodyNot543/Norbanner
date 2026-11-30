@@ -27,6 +27,7 @@ pub mod tracker;
 pub mod tray_apps;
 pub mod updates;
 pub mod user;
+pub mod user_fonts;
 pub mod userassist;
 pub mod wallpaper;
 pub mod watch;

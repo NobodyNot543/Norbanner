@@ -94,14 +94,18 @@ impl TextStyle {
         self
     }
 
-    /// In the font named `name` (one of `WIDGET_FONTS`); the theme's
+    /// In the font named `name` (one of `faces()`); the theme's
     /// otherwise.
     #[must_use]
     pub fn face(mut self, name: &str) -> Self {
-        self.face = norbanner_config::WIDGET_FONTS
-            .iter()
-            .position(|f| *f == name)
-            .map_or(0, |i| i as u8 + 1);
+        self.face = if name.is_empty() {
+            0
+        } else {
+            faces()
+                .iter()
+                .position(|f| f == name)
+                .map_or(0, |i| (i + 1).min(255) as u8)
+        };
         self
     }
 
@@ -110,6 +114,36 @@ impl TextStyle {
         self.mono = true;
         self
     }
+}
+
+/// Fonts widgets can use: Windows' own picks (`WIDGET_FONTS`), then the
+/// ones the user installed, read again at most every half minute.
+pub fn faces() -> Vec<String> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LIST: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+    let Ok(mut list) = LIST.lock() else {
+        return norbanner_config::WIDGET_FONTS
+            .iter()
+            .map(|f| (*f).to_string())
+            .collect();
+    };
+    if let Some((at, names)) = list.as_ref()
+        && at.elapsed() < Duration::from_secs(30)
+    {
+        return names.clone();
+    }
+    let mut names: Vec<String> = norbanner_config::WIDGET_FONTS
+        .iter()
+        .map(|f| (*f).to_string())
+        .collect();
+    for name in norbanner_shell::user_fonts::installed() {
+        if !names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+            names.push(name);
+        }
+    }
+    *list = Some((Instant::now(), names.clone()));
+    names
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -389,9 +423,10 @@ impl<'a> Painter<'a> {
                 Family::Sans => cache.sans.clone(),
                 Family::Mono => cache.mono.clone(),
                 Family::Icon => fonts::ICON_FAMILY.to_string(),
-                Family::Face(n) => norbanner_config::WIDGET_FONTS
+                Family::Face(n) => faces()
                     .get(usize::from(n.saturating_sub(1)))
-                    .map_or_else(|| cache.sans.clone(), |f| (*f).to_string()),
+                    .cloned()
+                    .unwrap_or_else(|| cache.sans.clone()),
             };
             let mut axes = vec![DWRITE_FONT_AXIS_VALUE {
                 axisTag: fonts::WEIGHT,

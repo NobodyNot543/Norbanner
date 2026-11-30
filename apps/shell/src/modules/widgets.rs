@@ -2706,12 +2706,13 @@ fn inspector(ui: &mut Ui, bounds: Rect, index: usize, widget: &Widget, at: Rect)
                 Action::Desk(Desk::SetFont(index, String::new())),
                 String::new(),
             )];
-            items.extend(norbanner_config::WIDGET_FONTS.iter().map(|f| {
+            items.extend(crate::render::paint::faces().into_iter().map(|f| {
+                let chosen = widget.font == f;
                 (
-                    (*f).to_string(),
-                    widget.font == *f,
-                    Action::Desk(Desk::SetFont(index, (*f).to_string())),
-                    (*f).to_string(),
+                    f.clone(),
+                    chosen,
+                    Action::Desk(Desk::SetFont(index, f.clone())),
+                    f,
                 )
             }));
             y = chips(ui, x + pad, y, inner_w, items) + 14.0;
