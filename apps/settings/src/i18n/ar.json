@@ -167,5 +167,8 @@
   "logoDefault": "شعار Norbanner",
   "workspacesApps": "التطبيقات لكل مساحة عمل",
   "wallpaperFromPc": "من جهازي",
-  "wallpaperFromPcLabel": "اختيار صورة من هذا الكمبيوتر خلفيةً"
+  "wallpaperFromPcLabel": "اختيار صورة من هذا الكمبيوتر خلفيةً",
+  "desktop": "سطح المكتب",
+  "desktopHint": "سطح مكتب Norbanner الخاص مع أدوات: ساعات وموسيقى وتقويم وملاحظات والنظام. عدّله لإضافتها ونقلها وتغيير شكلها.",
+  "editDesktop": "تعديل سطح المكتب"
 }

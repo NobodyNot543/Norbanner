@@ -167,5 +167,8 @@
   "logoDefault": "Norbanner's logo",
   "workspacesApps": "Apps per workspace",
   "wallpaperFromPc": "From my PC",
-  "wallpaperFromPcLabel": "Choose an image on this computer as the wallpaper"
+  "wallpaperFromPcLabel": "Choose an image on this computer as the wallpaper",
+  "desktop": "Desktop",
+  "desktopHint": "Norbanner's own desktop with widgets: clocks, music, calendar, notes and system. Edit it to add, move and restyle them.",
+  "editDesktop": "Edit desktop"
 }

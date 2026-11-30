@@ -600,6 +600,59 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// Fills `rect` (rounded) with the part of `image` that falls there
+    /// when the whole image covers `full`: a window onto a picture laid
+    /// over the screen, as frosted glass shows the wallpaper behind it.
+    pub fn image_window(
+        &mut self,
+        key: u64,
+        image: &IconImage,
+        full: Rect,
+        rect: Rect,
+        radius: f32,
+    ) {
+        let Some(bitmap) = self.bitmap(key, image) else {
+            return;
+        };
+        let (iw, ih) = (image.width as f32, image.height as f32);
+        let scale = (full.w / iw).max(full.h / ih);
+        let ox = full.x + (full.w - iw * scale) / 2.0;
+        let oy = full.y + (full.h - ih * scale) / 2.0;
+        // SAFETY: As in `image`.
+        unsafe {
+            let Ok(brush): windows::core::Result<ID2D1BitmapBrush1> =
+                self.gpu.dc.CreateBitmapBrush(&bitmap, None, None)
+            else {
+                return;
+            };
+            brush.SetInterpolationMode1(D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            brush.SetOpacity(self.opacity);
+            brush.SetTransform(&(Matrix3x2::scale(scale, scale) * Matrix3x2::translation(ox, oy)));
+            self.gpu
+                .dc
+                .FillRoundedRectangle(&rounded(rect, radius), &brush);
+        }
+    }
+
+    /// A straight line from `a` to `b` with round ends.
+    pub fn line(&mut self, a: (f32, f32), b: (f32, f32), width: f32, c: Color) {
+        if c.a <= 0.0 || width <= 0.0 {
+            return;
+        }
+        let Some(brush) = self.brush(c) else { return };
+        let stroke = self.round_stroke();
+        // SAFETY: Drawing between BeginDraw and EndDraw.
+        unsafe {
+            self.gpu.dc.DrawLine(
+                Vector2 { X: a.0, Y: a.1 },
+                Vector2 { X: b.0, Y: b.1 },
+                &brush,
+                width,
+                stroke.as_ref(),
+            );
+        }
+    }
+
     /// Draws `image` fitted inside `rect` without cropping (app icons).
     pub fn image_fit(&mut self, key: u64, image: &IconImage, rect: Rect) {
         let Some(bitmap) = self.bitmap(key, image) else {

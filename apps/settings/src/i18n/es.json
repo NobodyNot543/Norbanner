@@ -167,5 +167,8 @@
   "logoDefault": "Logo de Norbanner",
   "workspacesApps": "Apps por escritorio",
   "wallpaperFromPc": "Desde mi PC",
-  "wallpaperFromPcLabel": "Elegir una imagen de este equipo como fondo"
+  "wallpaperFromPcLabel": "Elegir una imagen de este equipo como fondo",
+  "desktop": "Escritorio",
+  "desktopHint": "El escritorio propio de Norbanner con widgets: relojes, música, calendario, notas y sistema. Edítalo para añadirlos, moverlos y cambiar su estilo.",
+  "editDesktop": "Editar escritorio"
 }

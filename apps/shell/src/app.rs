@@ -78,6 +78,8 @@ use crate::{
     ui::{HitKind, Slider},
 };
 
+mod desk;
+
 pub const HEALTH_CHECK: u32 = WM_APP + 1;
 pub const WM_AUDIO: u32 = WM_APP + 10;
 pub const WM_NETWORK: u32 = WM_APP + 11;
@@ -251,6 +253,7 @@ pub fn is_known_command(command: &str) -> bool {
             | ["scheme", "variant" | "mode", _]
             | ["mpris", "playPause" | "next" | "previous"]
             | ["lyrics", "toggle"]
+            | ["desktop", "edit", "on" | "off"]
             | ["workspace", _]
             | ["osd", "show"]
             | ["update", "available", _]
@@ -493,6 +496,34 @@ fn open_uri(uri: &str) {
     }
 }
 
+/// The text on the clipboard, if any.
+fn clipboard_text(owner: HWND) -> Option<String> {
+    use windows::Win32::System::DataExchange::GetClipboardData;
+    // SAFETY: The clipboard is opened and closed here; the block is only
+    // read while locked.
+    unsafe {
+        OpenClipboard(Some(owner)).ok()?;
+        let text = GetClipboardData(u32::from(CF_UNICODETEXT.0))
+            .ok()
+            .and_then(|data| {
+                let block = windows::Win32::Foundation::HGLOBAL(data.0);
+                let source = GlobalLock(block).cast::<u16>();
+                if source.is_null() {
+                    return None;
+                }
+                let mut len = 0;
+                while *source.add(len) != 0 {
+                    len += 1;
+                }
+                let text = String::from_utf16_lossy(std::slice::from_raw_parts(source, len));
+                let _ = GlobalUnlock(block);
+                Some(text)
+            });
+        let _ = CloseClipboard();
+        text
+    }
+}
+
 fn copy_to_clipboard(owner: HWND, text: &str) {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: The global block is sized for the text and handed to the
@@ -518,6 +549,12 @@ pub struct App {
     gpu: Gpu,
     control: HWND,
     screens: Vec<Screen>,
+    /// Norbanner's desktop, one layer per screen (see `desk`).
+    desks: Vec<crate::desktop::DesktopLayer>,
+    /// The desktop is being edited.
+    desk_editing: bool,
+    /// The notes widget being written in.
+    desk_note: Option<usize>,
     config: Config,
     config_path: PathBuf,
     config_stamp: Option<SystemTime>,
@@ -630,6 +667,9 @@ impl App {
             gpu,
             control,
             screens: Vec::new(),
+            desks: Vec::new(),
+            desk_editing: false,
+            desk_note: None,
             tokens,
             theme: Theme::default(),
             wallpaper_source: None,
@@ -693,6 +733,7 @@ impl App {
             taskbar::take_over();
         }
         app.sync_screens()?;
+        app.sync_desks();
         app.refresh_all();
         app.start_workers();
         app.recompute_theme();
@@ -916,6 +957,7 @@ impl App {
         for screen in &mut self.screens {
             screen.dirty = true;
         }
+        self.mark_desks_dirty();
     }
 
     /// Creates, moves or removes screens to match the monitors.
@@ -1236,7 +1278,12 @@ impl App {
         if config.bar.pins != self.config.bar.pins {
             self.rebuild_pins(config.bar.pins.clone());
         }
+        let desktop_changed = config.desktop != self.config.desktop;
         self.config = config;
+        if desktop_changed {
+            self.desk_note = None;
+            self.sync_desks();
+        }
         self.config_stamp = std::fs::metadata(&self.config_path)
             .and_then(|m| m.modified())
             .ok();
@@ -1271,9 +1318,11 @@ impl App {
             saved.theme = config.theme.clone();
             saved.dashboard.lyrics = config.dashboard.lyrics;
             saved.bar.pins.clone_from(&config.bar.pins);
+            saved.desktop.widgets.clone_from(&config.desktop.widgets);
             saved
         }) {
             Ok(saved) => {
+                self.config.desktop.widgets = saved.desktop.widgets;
                 self.config.theme = saved.theme;
                 self.config.dashboard.lyrics = saved.dashboard.lyrics;
                 self.config.bar.pins = saved.bar.pins;
@@ -1283,6 +1332,7 @@ impl App {
                 self.config.theme = config.theme;
                 self.config.dashboard.lyrics = config.dashboard.lyrics;
                 self.config.bar.pins = config.bar.pins;
+                self.config.desktop.widgets = config.desktop.widgets;
             }
         }
         self.config_stamp = std::fs::metadata(&self.config_path)
@@ -1999,6 +2049,7 @@ impl App {
             Action::FocusWindow(hwnd) => shell_launcher::activate(&[hwnd]),
             Action::CloseWindow(hwnd) => shell_launcher::close(&[hwnd]),
             Action::TogglePin(app_id) => self.toggle_pin(&app_id),
+            Action::Desk(action) => self.desk_perform(action),
             Action::CalendarMonth(delta) => {
                 for screen in &mut self.screens {
                     if screen.dashboard.wanted {
@@ -2120,6 +2171,9 @@ impl App {
             ["mpris", "next"] => self.perform(Action::Media(Control::Next)),
             ["mpris", "previous"] => self.perform(Action::Media(Control::Previous)),
             ["lyrics", "toggle"] => self.perform(Action::ToggleLyrics),
+            ["desktop", "edit", on] => {
+                self.perform(Action::Desk(crate::actions::Desk::Edit(*on != "off")))
+            }
             ["workspace", n] => {
                 if let Ok(n) = n.parse::<usize>() {
                     desktops::go_to(n.saturating_sub(1));
@@ -2133,6 +2187,25 @@ impl App {
 
     pub fn handle(&mut self, event: Event) {
         let now = Instant::now();
+        // The desktop's own windows.
+        match event {
+            Event::MouseMove { hwnd, x, y } if let Some(i) = self.desk_index(hwnd) => {
+                return self.desk_mouse_move(i, x, y);
+            }
+            Event::MouseDown { hwnd, x, y, right } if let Some(i) = self.desk_index(hwnd) => {
+                return self.desk_mouse_down(i, x, y, right);
+            }
+            Event::MouseUp { hwnd, x, y, right } if let Some(i) = self.desk_index(hwnd) => {
+                return self.desk_mouse_up(i, x, y, right);
+            }
+            Event::Wheel { hwnd, .. } if self.desk_index(hwnd).is_some() => return,
+            Event::Deactivated { hwnd } if self.desk_index(hwnd).is_some() => {
+                return self.finish_note();
+            }
+            Event::Key { vk, ctrl, .. } if self.note_key(vk, ctrl) => return,
+            Event::Char(c) if self.note_char(c) => return,
+            _ => {}
+        }
         match event {
             Event::MouseMove { hwnd, x, y } => {
                 if let Some(i) = self.screen_index(hwnd) {
@@ -2255,7 +2328,9 @@ impl App {
                 }
             }
             Event::DisplayChange => {
-                if let Err(error) = self.sync_screens() {
+                let synced = self.sync_screens();
+                self.sync_desks();
+                if let Err(error) = synced {
                     norbanner_shell::log::line(&format!(
                         "could not follow the displays: {error:#}"
                     ));
@@ -2263,7 +2338,10 @@ impl App {
                 self.reserve_space();
                 self.mark_all_dirty();
             }
-            Event::Timer(TIMER_POLL) => self.poll_pointer(),
+            Event::Timer(TIMER_POLL) => {
+                self.poll_pointer();
+                self.desk_poll();
+            }
             Event::Timer(TIMER_SECOND) => self.second(),
             Event::Timer(TIMER_WINDOWS) => {
                 // SAFETY: One-shot: stop it.
@@ -2271,6 +2349,10 @@ impl App {
                     let _ = KillTimer(Some(self.control), TIMER_WINDOWS);
                 }
                 self.refresh_desktops();
+                self.keep_desks_low();
+                for desk in &mut self.desks {
+                    desk.check_covered();
+                }
             }
             Event::Timer(TIMER_WALLPAPER) => {
                 // SAFETY: One-shot: stop it.
@@ -2302,7 +2384,13 @@ impl App {
             }
             Event::VolumeKey(step) => self.perform(Action::VolumeStep(step)),
             Event::Hotkey(_) => {}
-            Event::Foreground => self.refresh_active(),
+            Event::Foreground => {
+                self.refresh_active();
+                self.keep_desks_low();
+                for desk in &mut self.desks {
+                    desk.check_covered();
+                }
+            }
             Event::WindowsChanged => {
                 // Bursts of window events: refresh once they settle.
                 // SAFETY: Timer on our own window.
@@ -2526,13 +2614,17 @@ impl App {
             self.wallpaper_changed(false);
         }
         let show_seconds = self.config.bar.clock.show_seconds;
-        if clock.minute != self.state.clock.minute
-            || show_seconds
-            || clock.day != self.state.clock.day
-        {
+        let minute_changed =
+            clock.minute != self.state.clock.minute || clock.day != self.state.clock.day;
+        if minute_changed {
             self.mark_all_dirty();
+        } else if show_seconds {
+            for screen in &mut self.screens {
+                screen.dirty = true;
+            }
         }
         self.state.clock = clock;
+        self.desk_second(minute_changed);
         let battery = system::battery();
         if battery != self.state.battery {
             self.state.battery = battery;
@@ -2799,6 +2891,7 @@ impl App {
                 screen.dirty = true;
             }
         }
+        self.draw_desks(now);
         let mut animating = false;
         let playing = self
             .state
@@ -2863,7 +2956,7 @@ impl App {
 
     pub fn wants_frame(&self) -> bool {
         let now = Instant::now();
-        self.screens.iter().any(|s| s.dirty || s.animating(now))
+        self.screens.iter().any(|s| s.dirty || s.animating(now)) || self.desk_wants_frame()
     }
 }
 

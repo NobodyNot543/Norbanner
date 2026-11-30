@@ -167,5 +167,8 @@
   "logoDefault": "Norbanner লোগো",
   "workspacesApps": "প্রতি ওয়ার্কস্পেসে অ্যাপ",
   "wallpaperFromPc": "আমার PC থেকে",
-  "wallpaperFromPcLabel": "এই কম্পিউটারের একটি ছবি ওয়ালপেপার করুন"
+  "wallpaperFromPcLabel": "এই কম্পিউটারের একটি ছবি ওয়ালপেপার করুন",
+  "desktop": "ডেস্কটপ",
+  "desktopHint": "উইজেটসহ Norbanner-এর নিজস্ব ডেস্কটপ: ঘড়ি, সংগীত, ক্যালেন্ডার, নোট ও সিস্টেম। যোগ, সরানো ও স্টাইল বদলাতে এটি সম্পাদনা করুন।",
+  "editDesktop": "ডেস্কটপ সম্পাদনা করুন"
 }

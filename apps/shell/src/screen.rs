@@ -61,7 +61,7 @@ use crate::{
     ui::{Ctx, Hit, HitKind, Ui},
 };
 
-const CLASS: windows::core::PCWSTR = w!("NorbannerShellSurface");
+pub(crate) const CLASS: windows::core::PCWSTR = w!("NorbannerShellSurface");
 /// Not in `WindowsAndMessaging` (it lives with the common controls).
 const WM_MOUSELEAVE: u32 = 0x02A3;
 

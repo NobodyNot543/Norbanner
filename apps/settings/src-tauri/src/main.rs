@@ -224,6 +224,15 @@ fn open_release_notes(url: String) -> Result<(), String> {
     launcher::open(&url).map_err(|error| error.to_string())
 }
 
+/// Puts the desktop in edit mode, where widgets are added and arranged.
+#[tauri::command]
+fn edit_desktop() -> Result<(), String> {
+    match shell_link::send("desktop edit on") {
+        Some(1) => Ok(()),
+        _ => Err("Norbanner is not running".into()),
+    }
+}
+
 /// A fixed destination: this command cannot launch arbitrary frontend input.
 #[tauri::command]
 async fn open_repository() -> Result<(), String> {
@@ -482,6 +491,7 @@ fn main() {
             install_update,
             open_release_notes,
             open_repository,
+            edit_desktop,
             wallpaper_preview,
             pick_logo,
             logo_preview,

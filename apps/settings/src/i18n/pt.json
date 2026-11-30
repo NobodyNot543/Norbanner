@@ -167,5 +167,8 @@
   "logoDefault": "Logo do Norbanner",
   "workspacesApps": "Apps por área de trabalho",
   "wallpaperFromPc": "Do meu PC",
-  "wallpaperFromPcLabel": "Escolher uma imagem deste computador como fundo"
+  "wallpaperFromPcLabel": "Escolher uma imagem deste computador como fundo",
+  "desktop": "Área de trabalho",
+  "desktopHint": "A área de trabalho do Norbanner com widgets: relógios, música, calendário, notas e sistema. Edite-a para adicioná-los, movê-los e mudar seu estilo.",
+  "editDesktop": "Editar área de trabalho"
 }

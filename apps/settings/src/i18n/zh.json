@@ -167,5 +167,8 @@
   "logoDefault": "Norbanner 标志",
   "workspacesApps": "每个工作区的应用",
   "wallpaperFromPc": "从我的电脑",
-  "wallpaperFromPcLabel": "选择这台电脑上的图片作为壁纸"
+  "wallpaperFromPcLabel": "选择这台电脑上的图片作为壁纸",
+  "desktop": "桌面",
+  "desktopHint": "Norbanner 自己的桌面小组件：时钟、音乐、日历、便签和系统。编辑桌面即可添加、移动和更改样式。",
+  "editDesktop": "编辑桌面"
 }

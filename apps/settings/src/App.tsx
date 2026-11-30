@@ -4,7 +4,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   checkUpdate, defaultConfig, forgetWallpaperPreview, getAutostart, installUpdate, loadConfig, loadWallpaperPreview, logoPreview, merge,
-  openReleaseNotes, openRepository, pickLogo, saveConfig, schemePreview, setAutostart,
+  editDesktop, openReleaseNotes, openRepository, pickLogo, saveConfig, schemePreview, setAutostart,
   LYRICS_ANIMATIONS, VARIANTS, type Config, type LyricsAnimation, type Palette, type Patch, type UpdateInfo,
 } from "./config";
 import { Card, ColourInput, ListEditor, Row, Segmented, Select, Slider, Stepper, SubRow, Toggle } from "./controls";
@@ -315,6 +315,15 @@ export function App() {
       </Card>
     </>,
     panels: <>
+      <Card title={t.desktop}>
+        <Row label={t.enabled} hint={t.desktopHint}>
+          <Toggle label={t.desktop} checked={config.desktop?.enabled ?? true}
+            onChange={(enabled) => change({ desktop: { enabled } })} />
+        </Row>
+        <SubRow open={config.desktop?.enabled ?? true} label={t.editDesktop}>
+          <button type="button" className="tonal-button" onClick={() => void editDesktop()}>{t.editDesktop}</button>
+        </SubRow>
+      </Card>
       <Card title={t.dashboard}>
         <Row label={t.enabled} hint={t.dashboardHint}>
           <Toggle label={t.dashboard} checked={config.dashboard.enabled}

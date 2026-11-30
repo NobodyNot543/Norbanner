@@ -68,10 +68,27 @@ pub enum Action {
     CloseWindow(isize),
     /// Pins an app to the bar, or unpins it (an app's id or a window's).
     TogglePin(String),
+    /// Something done to the desktop's widgets.
+    Desk(Desk),
     CalendarMonth(i32),
     SetWallpaper(std::path::PathBuf),
     SetVariant(String),
     SetMode(bool),
     CopyText(String),
     Quit,
+}
+
+/// What can be done to the desktop's widgets.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Desk {
+    /// Starts or ends editing the desktop.
+    Edit(bool),
+    /// Adds a widget of this kind on this screen (0 = main).
+    Add(String, u32),
+    Remove(usize),
+    CycleStyle(usize),
+    CycleColor(usize),
+    CycleBackground(usize),
+    /// Starts writing in this notes widget.
+    WriteNote(usize),
 }

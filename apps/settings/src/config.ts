@@ -64,6 +64,8 @@ export interface Config {
     brightnessIncrement: number; weatherLocation: string; useFahrenheit: boolean;
   };
   paths: { wallpaperDir: string };
+  /** Norbanner's own desktop; its widgets are arranged on the desktop itself. */
+  desktop: { enabled: boolean };
 }
 
 /** A nested partial: only what changes is sent; objects merge on save. */
@@ -115,6 +117,8 @@ export const installUpdate = () => invoke<void>("install_update");
 export const openReleaseNotes = (url: string) => invoke<void>("open_release_notes", { url });
 /** Fixed project URL, opened only when the user asks. */
 export const openRepository = () => invoke<void>("open_repository");
+/** Puts the desktop in edit mode (the shell must be running). */
+export const editDesktop = () => invoke<void>("edit_desktop");
 
 let wallpaperRequest: Promise<string | null> | undefined;
 /** One bounded native read per Settings process, including React StrictMode. */

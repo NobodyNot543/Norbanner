@@ -502,6 +502,12 @@ fn commands(rest: &str, config: &Config) -> Vec<Item> {
             Kind::Complete("variant ".into()),
         ),
         command(
+            s.action_desktop,
+            s.action_desktop_desc,
+            icons::SCHEDULE,
+            Kind::Run(Action::Desk(crate::actions::Desk::Edit(true))),
+        ),
+        command(
             s.action_dark,
             s.action_dark_desc,
             icons::DARK_MODE,
@@ -561,6 +567,7 @@ fn commands(rest: &str, config: &Config) -> Vec<Item> {
         "calc",
         "wallpaper",
         "variant",
+        "widgets",
         "dark",
         "light",
         "lock",

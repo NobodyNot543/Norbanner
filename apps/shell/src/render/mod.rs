@@ -170,14 +170,41 @@ impl Gpu {
         dpi: f32,
         content: impl FnOnce(&mut Painter),
     ) -> Result<()> {
+        self.frame_over(surface, Some(scene), dpi, content)
+    }
+
+    /// Draws one frame of `content` alone over a transparent surface (the
+    /// desktop's widgets), then presents.
+    pub fn frame_clear(
+        &self,
+        surface: &mut Surface,
+        dpi: f32,
+        content: impl FnOnce(&mut Painter),
+    ) -> Result<()> {
+        self.frame_over(surface, None, dpi, content)
+    }
+
+    fn frame_over(
+        &self,
+        surface: &mut Surface,
+        scene: Option<&BlobScene>,
+        dpi: f32,
+        content: impl FnOnce(&mut Painter),
+    ) -> Result<()> {
         if surface.views.is_none() {
             surface.create_views(self)?;
         }
         let Some(views) = &surface.views else {
             return Ok(());
         };
-        self.blob
-            .draw(&self.ctx, &views.rtv, surface.width, surface.height, scene)?;
+        match scene {
+            Some(scene) => {
+                self.blob
+                    .draw(&self.ctx, &views.rtv, surface.width, surface.height, scene)?;
+            }
+            // SAFETY: Clears our own render target to transparent.
+            None => unsafe { self.ctx.ClearRenderTargetView(&views.rtv, &[0.0; 4]) },
+        }
         // SAFETY: The target bitmap belongs to this device; it is unset
         // before the swap chain can be resized.
         unsafe {

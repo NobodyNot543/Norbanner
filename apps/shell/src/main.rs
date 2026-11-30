@@ -9,6 +9,7 @@
 //! - `norbanner`                      starts the shell
 //! - `norbanner shell <command>`      sends a command to the running shell,
 //!   e.g. `norbanner shell drawers toggle launcher`
+//!   or `norbanner shell desktop edit on`
 //! - `norbanner --quit`               closes the running shell
 //! - `norbanner --restore`            restores the Windows taskbar and work area
 //! - `norbanner --recover`            replaces a stuck shell with a fresh one
@@ -21,6 +22,7 @@ mod actions;
 mod app;
 mod backdrop;
 mod bluetooth;
+mod desktop;
 mod events;
 mod exclusive;
 mod flyouts;

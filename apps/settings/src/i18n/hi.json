@@ -167,5 +167,8 @@
   "logoDefault": "Norbanner लोगो",
   "workspacesApps": "प्रति वर्कस्पेस ऐप्स",
   "wallpaperFromPc": "मेरे PC से",
-  "wallpaperFromPcLabel": "इस कंप्यूटर की कोई छवि वॉलपेपर बनाएँ"
+  "wallpaperFromPcLabel": "इस कंप्यूटर की कोई छवि वॉलपेपर बनाएँ",
+  "desktop": "डेस्कटॉप",
+  "desktopHint": "Norbanner का अपना डेस्कटॉप, विजेट के साथ: घड़ियाँ, संगीत, कैलेंडर, नोट्स और सिस्टम। उन्हें जोड़ने, हटाने और शैली बदलने के लिए इसे संपादित करें।",
+  "editDesktop": "डेस्कटॉप संपादित करें"
 }

@@ -324,6 +324,75 @@ section!(Paths {
 });
 
 section!(
+    /// One widget on the desktop.
+    Widget {
+        /// `clock`, `music`, `calendar`, `notes` or `system`.
+        kind: String = "clock".into(),
+        /// How it looks; each kind has its own (see `WIDGET_STYLES`).
+        style: String = String::new(),
+        /// Theme colour it is drawn in: `primary`, `secondary` or `tertiary`.
+        color: String = "primary".into(),
+        /// Card behind it: `glass` (frosted wallpaper), `solid` or `none`.
+        background: String = "glass".into(),
+        /// Which screen: 0 is the main one, then the others left to right.
+        screen: u32 = 0,
+        /// Top-left corner as a fraction of the screen (0–1), so widgets keep
+        /// their place when the resolution changes.
+        x: f32 = 0.1,
+        y: f32 = 0.1,
+        /// Size in logical pixels.
+        width: f32 = 300.0,
+        height: f32 = 160.0,
+        /// The text of a `notes` widget.
+        text: String = String::new(),
+    }
+);
+
+/// Styles each widget kind offers, the first being its default.
+pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
+    ("clock", &["digital", "analog", "stacked"]),
+    ("music", &["card", "minimal"]),
+    ("calendar", &["month"]),
+    ("notes", &["paper"]),
+    ("system", &["rings", "bars"]),
+];
+
+/// Smallest size of each widget kind, in logical pixels.
+#[must_use]
+pub fn widget_min_size(kind: &str) -> (f32, f32) {
+    match kind {
+        "clock" => (140.0, 90.0),
+        "music" => (260.0, 110.0),
+        "calendar" => (230.0, 230.0),
+        "notes" => (180.0, 140.0),
+        "system" => (220.0, 110.0),
+        _ => (120.0, 80.0),
+    }
+}
+
+fn widget(kind: &str, x: f32, y: f32, width: f32, height: f32) -> Widget {
+    Widget {
+        kind: kind.into(),
+        x,
+        y,
+        width,
+        height,
+        ..Widget::default()
+    }
+}
+
+section!(
+    /// Norbanner's own desktop: widgets over the wallpaper, behind windows.
+    Desktop {
+        enabled: bool = true,
+        widgets: Vec<Widget> = vec![
+            widget("clock", 0.05, 0.08, 330.0, 170.0),
+            widget("music", 0.05, 0.3, 360.0, 150.0),
+        ],
+    }
+);
+
+section!(
     /// The whole configuration.
     Config {
         version: u32 = CURRENT_VERSION,
@@ -338,6 +407,7 @@ section!(
         session: Session = Session::default(),
         services: Services = Services::default(),
         paths: Paths = Paths::default(),
+        desktop: Desktop = Desktop::default(),
     }
 );
 
@@ -369,6 +439,26 @@ impl Config {
             "sweep" | "word" | "line" | "fade"
         ) {
             self.dashboard.lyrics_animation = "sweep".into();
+        }
+        for w in &mut self.desktop.widgets {
+            let styles = WIDGET_STYLES
+                .iter()
+                .find(|(kind, _)| *kind == w.kind)
+                .map_or(&[][..], |(_, styles)| *styles);
+            if !styles.contains(&w.style.as_str()) {
+                w.style = styles.first().copied().unwrap_or_default().into();
+            }
+            if !matches!(w.color.as_str(), "primary" | "secondary" | "tertiary") {
+                w.color = "primary".into();
+            }
+            if !matches!(w.background.as_str(), "glass" | "solid" | "none") {
+                w.background = "glass".into();
+            }
+            let (min_w, min_h) = widget_min_size(&w.kind);
+            w.width = w.width.clamp(min_w, 2000.0);
+            w.height = w.height.clamp(min_h, 2000.0);
+            w.x = w.x.clamp(0.0, 0.98);
+            w.y = w.y.clamp(0.0, 0.98);
         }
         let s = &mut self.services;
         s.max_volume = s.max_volume.clamp(0.1, 1.0);
