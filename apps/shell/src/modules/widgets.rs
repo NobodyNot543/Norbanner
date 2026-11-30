@@ -180,7 +180,28 @@ pub fn draw(
             icon.rect.w,
             icon.rect.h,
         );
+        // Held up: a little larger, a shadow under it, a soft glow.
+        let (cx, cy) = moved.center();
+        ui.p.glow(
+            Rect::new(
+                moved.x + 14.0,
+                moved.y + 18.0,
+                moved.w - 28.0,
+                moved.h - 26.0,
+            ),
+            16.0,
+            Color::rgba(0.0, 0.0, 0.0, 0.45),
+            14.0,
+        );
+        ui.p.glow(
+            moved.inset(10.0),
+            16.0,
+            ui.pal.primary.with_alpha(0.35),
+            12.0,
+        );
+        ui.p.push_scale(1.1, cx, cy);
         desk_icon(ui, icon, moved, 0.0);
+        ui.p.pop_transform();
     }
     if let Some(band) = extras.band {
         ui.p.rect(band, 4.0, ui.pal.primary.with_alpha(0.18));
@@ -349,8 +370,9 @@ fn drop_places(ui: &mut Ui, slots: &[Rect], targets: &[Rect], fade: f32) {
         return;
     };
     // Cells light up around the pointer only, brighter the nearer they
-    // are, their edges glowing in a ripple that runs outwards from it.
-    const REACH: f32 = 260.0;
+    // are (and farther out than before), their edges glowing in a ripple
+    // that runs outwards from it.
+    const REACH: f32 = 400.0;
     let time = anim_time(ui.now);
     for slot in slots {
         let (cx, cy) = slot.center();
@@ -359,24 +381,22 @@ fn drop_places(ui: &mut Ui, slots: &[Rect], targets: &[Rect], fade: f32) {
         if near <= 0.0 {
             continue;
         }
-        let near = near * near * fade;
-        let ripple = 0.5 + 0.5 * (time * 7.0 - d / 38.0).sin();
-        let r = slot.inset(8.0);
-        ui.p.rect(r, 14.0, p.primary.with_alpha(0.07 * near));
+        let near = near.powf(1.5) * fade;
+        let ripple = 0.5 + 0.5 * (time * 7.0 - d / 42.0).sin();
+        let r = slot.inset(7.0);
+        ui.p.glow(
+            r,
+            16.0,
+            p.primary.with_alpha((0.18 + 0.3 * ripple) * near),
+            10.0,
+        );
+        ui.p.rect(r, 16.0, p.primary.with_alpha(0.13 * near));
         ui.p.outline(
             r,
-            14.0,
-            1.5,
-            p.primary.with_alpha((0.25 + 0.55 * ripple) * near),
+            16.0,
+            1.8,
+            p.primary.with_alpha((0.45 + 0.55 * ripple) * near),
         );
-        if ripple > 0.75 {
-            ui.p.glow(
-                r,
-                14.0,
-                p.primary.with_alpha(0.25 * (ripple - 0.75) * 4.0 * near),
-                8.0,
-            );
-        }
     }
     // Where the items will land: lit, with a bright, breathing edge.
     let breath = 0.5 + 0.5 * (time * 5.0).sin();
@@ -384,11 +404,11 @@ fn drop_places(ui: &mut Ui, slots: &[Rect], targets: &[Rect], fade: f32) {
         let r = target.inset(5.0);
         ui.p.glow(
             r,
-            16.0,
-            p.primary.with_alpha((0.45 + 0.25 * breath) * fade),
-            16.0,
+            18.0,
+            p.primary.with_alpha((0.6 + 0.3 * breath) * fade),
+            22.0,
         );
-        ui.p.rect(r, 16.0, p.primary.with_alpha(0.22 * fade));
+        ui.p.rect(r, 18.0, p.primary.with_alpha(0.3 * fade));
         ui.p.outline(
             r,
             16.0,
