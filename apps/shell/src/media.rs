@@ -156,9 +156,10 @@ fn read_artwork(thumbnail: IRandomAccessStreamReference) -> Option<Arc<IconImage
     }
     let mut bytes = vec![0; size as usize];
     reader.ReadBytes(&mut bytes).ok()?;
-    imagery::decode(&bytes, 128, 16_000_000)
-        .map(imagery::circular)
-        .map(Arc::new)
+    // Square, as published: each widget gives it its own shape (round in
+    // the dashboard and on the record, rounded corners elsewhere), large
+    // enough for a poster.
+    imagery::decode(&bytes, 384, 16_000_000).map(Arc::new)
 }
 
 #[derive(Clone)]
