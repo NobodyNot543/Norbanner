@@ -6,6 +6,50 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.43]
+
+### English
+
+- Beautiful lyrics, for the lyrics widget and the island: large lines that
+  glide on a spring like Apple Music, each word filling with light as it
+  is sung, the lines around out of focus, three breathing dots through
+  pauses and the cover's colours turning behind; drawn at 60 frames a
+  second while a song plays.
+- A desktop editor: a click chooses a widget and a glass inspector holds
+  its style, colour (the theme's or twelve of your own), background, 3D
+  tilt (shown live), font, parts, original size and removal.
+- Liquid glass, a new background for every widget.
+- Widgets on the bare wallpaper pick light or dark text to read over it,
+  in either theme, and covers stay whole in every music style.
+- Fonts you install on Windows join the widget fonts, and Faith
+  Collapsing by nihilschiz ships with Norbanner.
+- The background apps bubble shows only the icons, with a right-click
+  menu to open, show in folder or close an app.
+- Dragging icons lights the cells around the pointer brighter and
+  farther, and the dragged icons look picked up.
+
+### Español
+
+- Letras Beautiful, para el widget de letra y la isla: líneas grandes que
+  se deslizan con resorte como en Apple Music, cada palabra llenándose de
+  luz al cantarla, las líneas de alrededor desenfocadas, tres puntos que
+  respiran en las pausas y los colores de la carátula girando detrás; a
+  60 imágenes por segundo mientras suena una canción.
+- Un editor del escritorio: un clic elige un widget y un inspector de
+  vidrio reúne su estilo, color (los del tema o doce propios), fondo,
+  inclinación 3D (vista en vivo), fuente, partes, tamaño original y
+  quitarlo.
+- Vidrio líquido, un fondo nuevo para todos los widgets.
+- Los widgets sobre el fondo de pantalla eligen texto claro u oscuro
+  para leerse sobre él, en cualquier tema, y las carátulas se ven
+  completas en todos los estilos de música.
+- Las fuentes que instales en Windows se suman a las de los widgets, y
+  Faith Collapsing de nihilschiz viene con Norbanner.
+- La burbuja de apps en segundo plano muestra solo los iconos, con un
+  menú de clic derecho para abrir, mostrar en la carpeta o cerrar.
+- Al arrastrar iconos, las casillas alrededor del puntero se iluminan
+  más y más lejos, y los iconos arrastrados se ven levantados.
+
 ## [0.1.42]
 
 ### English
