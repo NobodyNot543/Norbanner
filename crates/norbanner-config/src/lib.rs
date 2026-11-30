@@ -469,6 +469,31 @@ pub fn widget_min_size(kind: &str, style: &str) -> (f32, f32) {
     }
 }
 
+/// The size each style is designed at, in logical pixels: a widget takes it
+/// when added or when its style changes (the user may resize it after).
+#[must_use]
+pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
+    match (kind, style) {
+        ("clock", "analog") => (240.0, 240.0),
+        ("clock", "stacked") => (220.0, 300.0),
+        ("clock", _) => (340.0, 160.0),
+        ("music", "wave") => (420.0, 180.0),
+        ("music", "vinyl") => (480.0, 200.0),
+        ("music", "poster") => (260.0, 380.0),
+        ("music", "pill") => (360.0, 84.0),
+        ("music", _) => (380.0, 180.0),
+        ("lyrics", "lines") => (480.0, 180.0),
+        ("lyrics", _) => (480.0, 130.0),
+        ("calendar", _) => (280.0, 280.0),
+        ("notes", _) => (260.0, 220.0),
+        ("system", "bars") => (300.0, 180.0),
+        ("system", _) => (330.0, 150.0),
+        ("claude", "chart") => (330.0, 230.0),
+        ("claude", _) => (330.0, 180.0),
+        _ => (240.0, 160.0),
+    }
+}
+
 fn widget(kind: &str, x: f32, y: f32, width: f32, height: f32) -> Widget {
     Widget {
         kind: kind.into(),
@@ -768,6 +793,17 @@ pub fn parse_hex(text: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_style_is_designed_at_least_at_its_minimum() {
+        for (kind, styles) in WIDGET_STYLES {
+            for style in *styles {
+                let (w, h) = widget_size(kind, style);
+                let (min_w, min_h) = widget_min_size(kind, style);
+                assert!(w >= min_w && h >= min_h, "{kind}/{style}");
+            }
+        }
+    }
 
     #[test]
     fn partial_files_take_defaults() -> Result<(), serde_json::Error> {

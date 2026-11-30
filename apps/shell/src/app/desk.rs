@@ -4,7 +4,7 @@
 
 use std::{sync::Arc, thread, time::Instant};
 
-use norbanner_config::{WIDGET_PARTS, WIDGET_STYLES, Widget, widget_min_size};
+use norbanner_config::{WIDGET_PARTS, WIDGET_STYLES, Widget, widget_min_size, widget_size};
 use norbanner_core::geom::Rect;
 use norbanner_shell::desktop_items::{self, DesktopItem};
 use windows::Win32::{
@@ -924,10 +924,10 @@ impl App {
                     1 => {
                         if let Some(style) = styles.get(k) {
                             w.style = (*style).to_string();
-                            // Grown to what the new style needs.
-                            let (min_w, min_h) = widget_min_size(&w.kind, style);
-                            w.width = w.width.max(min_w);
-                            w.height = w.height.max(min_h);
+                            // Each style has its own designed size.
+                            let (width, height) = widget_size(&w.kind, style);
+                            w.width = width;
+                            w.height = height;
                         }
                     }
                     2 => {
@@ -1148,7 +1148,7 @@ impl App {
                     .and_then(|(_, styles)| styles.first())
                     .copied()
                     .unwrap_or_default();
-                let (min_w, min_h) = widget_min_size(&kind, style);
+                let (width, height) = widget_size(&kind, style);
                 // New widgets cascade from the middle, so they never stack.
                 let n = self
                     .config
@@ -1164,8 +1164,8 @@ impl App {
                     screen,
                     x: 0.35 + offset,
                     y: 0.25 + offset,
-                    width: (min_w * 1.3).round(),
-                    height: (min_h * 1.3).round(),
+                    width,
+                    height,
                     ..Widget::default()
                 };
                 // Never on top of another widget.
