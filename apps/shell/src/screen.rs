@@ -599,31 +599,37 @@ impl Screen {
             tray: {
                 let (tw, th) = tray::size(ctx);
                 let along = self.bar_state.tray.map_or(center_y, |r| r.center().1);
-                let along = clear_of_corners(inner, along, th, radius);
-                place(
+                let along = hug_edges(inner, along, th, radius);
+                melt_into_frame(
+                    place(
+                        inner,
+                        Edge::Left,
+                        along,
+                        tw,
+                        th,
+                        self.tray.progress(now),
+                        radius,
+                        k,
+                    ),
                     inner,
-                    Edge::Left,
-                    along,
-                    tw,
-                    th,
-                    self.tray.progress(now),
-                    radius,
-                    k,
                 )
             },
             wifi: {
                 let (fw, fh) = wifi::size(ctx);
                 let along = self.bar_state.network.map_or(center_y, |r| r.center().1);
-                let along = clear_of_corners(inner, along, fh, radius);
-                place(
+                let along = hug_edges(inner, along, fh, radius);
+                melt_into_frame(
+                    place(
+                        inner,
+                        Edge::Left,
+                        along,
+                        fw,
+                        fh,
+                        self.wifi.progress(now),
+                        radius,
+                        k,
+                    ),
                     inner,
-                    Edge::Left,
-                    along,
-                    fw,
-                    fh,
-                    self.wifi.progress(now),
-                    radius,
-                    k,
                 )
             },
             update: {
@@ -884,17 +890,38 @@ fn is_dark(palette: &Palette) -> bool {
 }
 
 /// Draws a drawer's content clipped to the part that has come out.
-/// Moves a side bubble of height `h` centred at `along` so it stays a
-/// corner's radius away from the frame's top and bottom: touching them, its
-/// shape would melt into the frame's corner and look torn.
-fn clear_of_corners(inner: Rect, along: f32, h: f32, radius: f32) -> f32 {
-    let low = inner.y + radius + h / 2.0;
-    let high = inner.bottom() - radius - h / 2.0;
+/// Keeps a side bubble of height `h` centred at `along` inside the frame;
+/// near the top or bottom it goes all the way, to melt into that edge.
+fn hug_edges(inner: Rect, along: f32, h: f32, radius: f32) -> f32 {
+    let low = inner.y + h / 2.0;
+    let high = inner.bottom() - h / 2.0;
     if low > high {
-        inner.y + inner.h / 2.0
-    } else {
-        along.clamp(low, high)
+        return inner.y + inner.h / 2.0;
     }
+    let along = along.clamp(low, high);
+    if along > high - radius * 1.5 {
+        high
+    } else if along < low + radius * 1.5 {
+        low
+    } else {
+        along
+    }
+}
+
+/// A side bubble that reaches the frame's top or bottom continues into it,
+/// so the surface joins them with a smooth curve instead of a cut.
+fn melt_into_frame(mut placement: Placement, inner: Rect) -> Placement {
+    const REACH: f32 = 200.0;
+    if let Some(blob) = &mut placement.blob {
+        if blob.rect.bottom() >= inner.bottom() - 0.5 {
+            blob.rect.h += REACH;
+        }
+        if blob.rect.y <= inner.y + 0.5 {
+            blob.rect.y -= REACH;
+            blob.rect.h += REACH;
+        }
+    }
+    placement
 }
 
 fn drawer(ui: &mut Ui, placement: &Placement, f: impl FnOnce(&mut Ui, Rect)) {
