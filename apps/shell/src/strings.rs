@@ -587,6 +587,129 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
+        "bt_looking",
+        ["Looking…", "Buscando…", "Recherche…", "Procurando…"],
+    ),
+    (
+        "bt_no_adapter",
+        [
+            "No Bluetooth on this computer",
+            "Este equipo no tiene Bluetooth",
+            "Pas de Bluetooth sur cet ordinateur",
+            "Este computador não tem Bluetooth",
+        ],
+    ),
+    (
+        "bt_off",
+        [
+            "Bluetooth is off",
+            "El Bluetooth está apagado",
+            "Le Bluetooth est désactivé",
+            "O Bluetooth está desligado",
+        ],
+    ),
+    (
+        "bt_none",
+        [
+            "No devices. Search to find some nearby.",
+            "No hay dispositivos. Busca para encontrar los de cerca.",
+            "Aucun appareil. Lancez une recherche à proximité.",
+            "Nenhum dispositivo. Pesquise para encontrar os próximos.",
+        ],
+    ),
+    (
+        "bt_my_devices",
+        [
+            "My devices",
+            "Mis dispositivos",
+            "Mes appareils",
+            "Meus dispositivos",
+        ],
+    ),
+    ("bt_nearby", ["Nearby", "Cerca", "À proximité", "Por perto"]),
+    (
+        "bt_searching",
+        [
+            "Searching for devices…",
+            "Buscando dispositivos…",
+            "Recherche d'appareils…",
+            "Procurando dispositivos…",
+        ],
+    ),
+    (
+        "bt_settings",
+        [
+            "Bluetooth settings",
+            "Configuración de Bluetooth",
+            "Paramètres Bluetooth",
+            "Configurações de Bluetooth",
+        ],
+    ),
+    ("bt_audio", ["Audio", "Audio", "Audio", "Áudio"]),
+    ("bt_keyboard", ["Keyboard", "Teclado", "Clavier", "Teclado"]),
+    ("bt_mouse", ["Mouse", "Ratón", "Souris", "Mouse"]),
+    ("bt_gamepad", ["Controller", "Mando", "Manette", "Controle"]),
+    ("bt_phone", ["Phone", "Teléfono", "Téléphone", "Telefone"]),
+    (
+        "bt_computer",
+        ["Computer", "Ordenador", "Ordinateur", "Computador"],
+    ),
+    ("bt_watch", ["Watch", "Reloj", "Montre", "Relógio"]),
+    (
+        "bt_device",
+        ["Device", "Dispositivo", "Appareil", "Dispositivo"],
+    ),
+    (
+        "bt_connected",
+        ["Connected", "Conectado", "Connecté", "Conectado"],
+    ),
+    ("bt_paired", ["Paired", "Vinculado", "Associé", "Pareado"]),
+    (
+        "bt_working",
+        ["One moment…", "Un momento…", "Un instant…", "Um momento…"],
+    ),
+    ("bt_pair", ["Pair", "Vincular", "Associer", "Parear"]),
+    (
+        "bt_unpair",
+        ["Remove", "Desvincular", "Dissocier", "Remover"],
+    ),
+    (
+        "bt_wakes",
+        [
+            "It connects by itself when it is on and nearby.",
+            "Se conecta solo cuando está encendido y cerca.",
+            "Il se connecte seul quand il est allumé et à proximité.",
+            "Conecta-se sozinho quando está ligado e por perto.",
+        ],
+    ),
+    (
+        "bt_pair_failed",
+        [
+            "Could not pair",
+            "No se pudo vincular",
+            "Association impossible",
+            "Não foi possível parear",
+        ],
+    ),
+    (
+        "bt_unpair_failed",
+        [
+            "Could not remove it",
+            "No se pudo desvincular",
+            "Dissociation impossible",
+            "Não foi possível remover",
+        ],
+    ),
+    (
+        "bt_switch_failed",
+        [
+            "It did not answer: is it on and nearby?",
+            "No respondió: ¿está encendido y cerca?",
+            "Pas de réponse : est-il allumé et à proximité ?",
+            "Não respondeu: está ligado e por perto?",
+        ],
+    ),
+    (
         "wifi_scanning",
         [
             "Looking for networks…",

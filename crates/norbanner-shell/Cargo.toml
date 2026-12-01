@@ -17,7 +17,10 @@ windows-future = "0.3"
 windows-collections = "0.3"
 windows = { workspace = true, features = [
     "Foundation",
+    "Devices_Enumeration",
     "Devices_Radios",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Media_KernelStreaming",
     "Devices_WiFi",
     "Security_Credentials",
     "Win32_NetworkManagement_WiFi",

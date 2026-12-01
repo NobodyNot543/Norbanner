@@ -276,7 +276,7 @@ pub fn draw(ui: &mut Ui, rect: Rect) {
 }
 
 /// Degrees for a spinning icon, a turn a second.
-fn spin(ui: &Ui) -> f32 {
+pub(crate) fn spin(ui: &Ui) -> f32 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     let start = *START.get_or_init(|| ui.now);
     (ui.now.duration_since(start).as_secs_f32() * 360.0) % 360.0
@@ -544,7 +544,7 @@ fn eye_glyph(ui: &mut Ui, cx: f32, cy: f32, size: f32, c: Color, open: bool) {
 }
 
 /// A switch: a track and a knob, on to the right in the accent.
-fn toggle(ui: &mut Ui, r: Rect, on: bool) {
+pub(crate) fn toggle(ui: &mut Ui, r: Rect, on: bool) {
     let pal = *ui.pal;
     let knob = r.h * 0.36;
     if on {
@@ -558,7 +558,7 @@ fn toggle(ui: &mut Ui, r: Rect, on: bool) {
 }
 
 /// A pill button: filled in the accent, or tonal.
-fn pill(ui: &mut Ui, r: Rect, label: &str, primary: bool, action: Action) {
+pub(crate) fn pill(ui: &mut Ui, r: Rect, label: &str, primary: bool, action: Action) {
     let t = *ui.t;
     let pal = *ui.pal;
     let over = ui.hovered(r);

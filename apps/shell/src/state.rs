@@ -149,6 +149,8 @@ pub struct SystemState {
     pub mixer: Vec<MixerEntry>,
     /// The Wi-Fi panel.
     pub wifi: WifiView,
+    /// The Bluetooth panel.
+    pub bt_panel: BluetoothView,
     /// Pictures of windows for the windows panel: the image cache key and
     /// the picture, per window handle.
     pub previews: HashMap<isize, (u64, Arc<IconImage>)>,
@@ -177,6 +179,21 @@ pub struct SystemState {
     /// A newer Norbanner on GitHub (its version), until the user opens
     /// Settings to install it or closes the bubble.
     pub update: Option<String>,
+}
+
+/// The Bluetooth panel's state.
+#[derive(Default)]
+pub struct BluetoothView {
+    /// The last look: the radio, paired devices and those found nearby.
+    pub report: Option<norbanner_shell::bluetooth::Report>,
+    /// Looking for devices nearby.
+    pub searching: bool,
+    /// The device whose row is open.
+    pub selected: Option<String>,
+    /// The device being paired, unpaired, connected or disconnected.
+    pub busy: Option<String>,
+    /// What went wrong with a device (its id and the words' key).
+    pub problem: Option<(String, &'static str)>,
 }
 
 /// The Wi-Fi panel's state.

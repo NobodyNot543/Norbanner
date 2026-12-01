@@ -4,6 +4,7 @@
 pub mod appbar;
 pub mod apps;
 pub mod autostart;
+pub mod bluetooth;
 pub mod brightness;
 pub mod claude_usage;
 pub mod desktop_items;

@@ -71,6 +71,18 @@ pub enum Action {
     WifiReveal,
     /// Windows' location settings (Wi-Fi lists depend on them).
     OpenLocationSettings,
+    /// Opens or closes the Bluetooth panel beside the bar's Bluetooth icon.
+    ToggleBluetooth,
+    /// Looks for Bluetooth devices nearby.
+    BluetoothSearch,
+    /// Turns the Bluetooth radio on or off.
+    BluetoothRadio(bool),
+    /// Opens (or closes) a device's row.
+    BluetoothSelect(String),
+    BluetoothPair(String),
+    BluetoothUnpair(String),
+    /// Connects (`true`) or disconnects a paired audio device.
+    BluetoothSwitch(String, bool),
     /// Opens the background apps bubble (a click on the tray button).
     ShowTrayBubble,
     /// Brings forward (or opens) a background app from the tray bubble.

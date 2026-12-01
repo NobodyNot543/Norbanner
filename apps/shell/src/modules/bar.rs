@@ -30,6 +30,8 @@ pub struct BarState {
     pub tray: Option<Rect>,
     /// The network icon last frame, for the Wi-Fi panel.
     pub network: Option<Rect>,
+    /// The Bluetooth icon last frame, for the Bluetooth panel.
+    pub bluetooth: Option<Rect>,
 }
 
 impl Default for BarState {
@@ -40,6 +42,7 @@ impl Default for BarState {
             app_tiles: Vec::new(),
             tray: None,
             network: None,
+            bluetooth: None,
         }
     }
 }
@@ -220,6 +223,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     state.app_tiles.clear();
     state.tray = None;
     state.network = None;
+    state.bluetooth = None;
     let mut y = bar.y + v_padding;
     for (entry, height) in entries.iter().zip(&heights) {
         if height.is_some_and(|h| h <= 0.0) {
@@ -765,7 +769,9 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState) {
                     (icons::BLUETOOTH_DISABLED, pal.outline)
                 };
                 ui.p.icon(icon, cx, cy, t.icon.small, 1.0, colour);
-                ui.click(cell, Action::OpenBluetoothSettings);
+                // The Bluetooth panel comes out beside it.
+                state.bluetooth = Some(cell);
+                ui.click(cell, Action::ToggleBluetooth);
             }
             Status::Battery => {
                 if let Some(battery) = ui.state.battery {

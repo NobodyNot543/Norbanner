@@ -47,6 +47,7 @@ use crate::{
     modules::{
         Drawer, Edge, Placement,
         bar::{self, BarState},
+        bluetooth,
         dashboard::{self, DashState},
         launcher::{self, LauncherState},
         lyrics, mixer,
@@ -221,6 +222,8 @@ pub struct Screen {
     pub update: Drawer,
     /// The Wi-Fi panel beside the bar's network icon.
     pub wifi: Drawer,
+    /// The Bluetooth panel beside the bar's Bluetooth icon.
+    pub bluetooth: Drawer,
     /// The panel listing an app's windows, beside its tile.
     pub windows: Drawer,
     /// Which app that panel lists, and the height it opens at.
@@ -267,6 +270,7 @@ pub struct Placements {
     pub tray: Placement,
     pub update: Placement,
     pub wifi: Placement,
+    pub bluetooth: Placement,
     pub windows: Placement,
     /// Where each drawer would be fully open (for hover triggers).
     pub dashboard_open: Rect,
@@ -326,6 +330,7 @@ impl Screen {
             osd: Drawer::default(),
             mixer: Drawer::default(),
             wifi: Drawer::default(),
+            bluetooth: Drawer::default(),
             lyrics: Drawer::default(),
             tray: Drawer::default(),
             update: Drawer::default(),
@@ -414,6 +419,7 @@ impl Screen {
             self.tray.set(false, anim_scale, now);
             self.update.set(false, anim_scale, now);
             self.wifi.set(false, anim_scale, now);
+            self.bluetooth.set(false, anim_scale, now);
             self.windows.set(false, anim_scale, now);
         } else if self.hidden {
             // SAFETY: Shows our own window again without focusing it.
@@ -435,6 +441,7 @@ impl Screen {
             || self.tray.animating(now)
             || self.update.animating(now)
             || self.wifi.animating(now)
+            || self.bluetooth.animating(now)
             || self.windows.animating(now)
             || self.bar_width.animating(now)
             || self.fullscreen.animating(now)
@@ -632,6 +639,24 @@ impl Screen {
                     inner,
                 )
             },
+            bluetooth: {
+                let (bw, bh) = bluetooth::size(ctx);
+                let along = self.bar_state.bluetooth.map_or(center_y, |r| r.center().1);
+                let along = hug_edges(inner, along, bh, radius);
+                melt_into_frame(
+                    place(
+                        inner,
+                        Edge::Left,
+                        along,
+                        bw,
+                        bh,
+                        self.bluetooth.progress(now),
+                        radius,
+                        k,
+                    ),
+                    inner,
+                )
+            },
             update: {
                 let (uw, uh) = update::size(ctx);
                 // At the bar's lower end, clear of the frame's corner.
@@ -691,6 +716,7 @@ impl Screen {
             self.placements.tray,
             self.placements.update,
             self.placements.wifi,
+            self.placements.bluetooth,
             self.placements.windows,
         ]
         .iter()
@@ -865,6 +891,7 @@ impl Screen {
             drawer(&mut ui, &placements.update, update::draw);
             drawer(&mut ui, &placements.tray, tray::draw);
             drawer(&mut ui, &placements.wifi, wifi::draw);
+            drawer(&mut ui, &placements.bluetooth, bluetooth::draw);
             let window_app = window_app.as_ref().map(|(_, app)| app);
             drawer(&mut ui, &placements.windows, |ui, r| {
                 window_list::draw(ui, r, window_app);

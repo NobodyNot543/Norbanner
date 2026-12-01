@@ -140,6 +140,11 @@ enum Work {
     Wifi(norbanner_shell::wifi::Report),
     /// How joining a network went.
     WifiJoined(String, norbanner_shell::wifi::Outcome),
+    /// A Bluetooth look; `true` when it included a search nearby.
+    Bluetooth(norbanner_shell::bluetooth::Report, bool),
+    /// How a change to a device went: its id, whether it worked, and the
+    /// words' key for when it did not.
+    BluetoothDone(String, bool, &'static str),
     Brightness(isize, f32),
     /// The bar's pins, rebuilt after `bar.pins` changed.
     Pins(Vec<norbanner_shell::pins::Pin>),
@@ -276,7 +281,7 @@ pub fn is_known_command(command: &str) -> bool {
             | ["desktop", "edit", "on" | "off"]
             | ["workspace", _]
             | ["osd", "show" | "mixer"]
-            | ["wifi", "toggle" | "open" | "close"]
+            | ["wifi" | "bluetooth", "toggle" | "open" | "close"]
             | ["update", "available", _]
     )
 }
@@ -664,6 +669,8 @@ pub struct App {
     mixer_pending: bool,
     /// When the Wi-Fi panel last asked for a scan.
     wifi_scanned: Option<Instant>,
+    /// When the Bluetooth panel last looked.
+    bluetooth_looked: Option<Instant>,
     pub quit: bool,
 }
 
@@ -786,6 +793,7 @@ impl App {
             mixer_asked: None,
             mixer_pending: false,
             wifi_scanned: None,
+            bluetooth_looked: None,
             quit: false,
             config_stamp: std::fs::metadata(&config_path)
                 .and_then(|m| m.modified())
@@ -1892,10 +1900,13 @@ impl App {
         self.state.wifi.password.clear();
         self.state.wifi.selected = None;
         self.state.wifi.reveal = false;
+        self.state.bt_panel.selected = None;
+        self.state.bt_panel.problem = None;
         for screen in &mut self.screens {
             screen.launcher.set(false, scale, now);
             screen.session.set(false, scale, now);
             screen.wifi.set(false, scale, now);
+            screen.bluetooth.set(false, scale, now);
             screen.set_activatable(false);
             screen.dirty = true;
         }
@@ -1928,6 +1939,80 @@ impl App {
         self.keyboard = Some(id);
         take_focus(hwnd);
         self.wifi_work(|| None);
+    }
+
+    /// Opens the Bluetooth panel on the pointer's screen (it takes the
+    /// keyboard, for Esc), or closes it. Opening looks for devices nearby.
+    fn toggle_bluetooth(&mut self) {
+        if self.screens.iter().any(|s| s.bluetooth.wanted) {
+            self.close_keyboard_drawers();
+            return;
+        }
+        let Some(i) = self.pointer_screen() else {
+            return;
+        };
+        self.close_keyboard_drawers();
+        let (scale, now) = (self.config.appearance.anim_scale, Instant::now());
+        let screen = &mut self.screens[i];
+        screen.bluetooth.set(true, scale, now);
+        screen.set_activatable(true);
+        screen.dirty = true;
+        let (hwnd, id) = (screen.hwnd, screen.id());
+        let front = tracker::foreground_window();
+        if !self.screens.iter().any(|s| s.id() == front) {
+            self.previous_front = front;
+        }
+        self.keyboard = Some(id);
+        take_focus(hwnd);
+        self.bluetooth_work(|| None, true);
+    }
+
+    /// Runs `job` (a Bluetooth change), then a quick look at the paired
+    /// devices, and with `search` a search nearby; off the UI thread.
+    fn bluetooth_work(
+        &mut self,
+        job: impl FnOnce() -> Option<Work> + Send + 'static,
+        search: bool,
+    ) {
+        self.bluetooth_looked = Some(Instant::now());
+        if search {
+            self.state.bt_panel.searching = true;
+        }
+        let tx = self.work_tx.clone();
+        let control = self.control.0 as isize;
+        let _ = thread::Builder::new()
+            .name("bluetooth".into())
+            .spawn(move || {
+                // SAFETY: COM for this worker thread only.
+                let _ = unsafe {
+                    CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED)
+                };
+                let post = || {
+                    // SAFETY: As in `start_workers`.
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                            Some(HWND(control as *mut _)),
+                            WM_WORKER,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
+                    }
+                };
+                if let Some(work) = job() {
+                    let _ = tx.send(work);
+                    post();
+                }
+                let _ = tx.send(Work::Bluetooth(
+                    norbanner_shell::bluetooth::look(None),
+                    false,
+                ));
+                post();
+                if search {
+                    let found = norbanner_shell::bluetooth::look(Some(Duration::from_secs(8)));
+                    let _ = tx.send(Work::Bluetooth(found, true));
+                    post();
+                }
+            });
     }
 
     /// Runs `job` (a Wi-Fi change) and then a scan, off the UI thread.
@@ -2442,6 +2527,86 @@ impl App {
                 self.close_keyboard_drawers();
                 open_uri("ms-settings:privacy-location");
             }
+            Action::ToggleBluetooth => self.toggle_bluetooth(),
+            Action::BluetoothSearch => {
+                if !self.state.bt_panel.searching {
+                    self.bluetooth_work(|| None, true);
+                    self.mark_all_dirty();
+                }
+            }
+            Action::BluetoothRadio(on) => {
+                if let Some(report) = &mut self.state.bt_panel.report {
+                    report.on = on;
+                    if !on {
+                        report.devices.clear();
+                    }
+                }
+                self.state.bt_panel.selected = None;
+                self.mark_all_dirty();
+                self.bluetooth_work(
+                    move || {
+                        norbanner_shell::bluetooth::set_radio(on);
+                        None
+                    },
+                    on,
+                );
+            }
+            Action::BluetoothSelect(id) => {
+                let view = &mut self.state.bt_panel;
+                view.selected = if view.selected.as_deref() == Some(id.as_str()) {
+                    None
+                } else {
+                    Some(id)
+                };
+                view.problem = None;
+                self.mark_all_dirty();
+            }
+            Action::BluetoothPair(id) => {
+                self.state.bt_panel.busy = Some(id.clone());
+                self.state.bt_panel.problem = None;
+                self.mark_all_dirty();
+                self.bluetooth_work(
+                    move || {
+                        let ok = norbanner_shell::bluetooth::pair(&id);
+                        Some(Work::BluetoothDone(id, ok, "bt_pair_failed"))
+                    },
+                    false,
+                );
+            }
+            Action::BluetoothUnpair(id) => {
+                self.state.bt_panel.busy = Some(id.clone());
+                self.state.bt_panel.problem = None;
+                self.mark_all_dirty();
+                self.bluetooth_work(
+                    move || {
+                        let ok = norbanner_shell::bluetooth::unpair(&id);
+                        Some(Work::BluetoothDone(id, ok, "bt_unpair_failed"))
+                    },
+                    false,
+                );
+            }
+            Action::BluetoothSwitch(id, connect) => {
+                let container = self.state.bt_panel.report.as_ref().and_then(|r| {
+                    r.devices
+                        .iter()
+                        .find(|d| d.id == id)
+                        .and_then(|d| d.container)
+                });
+                if let Some(container) = container {
+                    self.state.bt_panel.busy = Some(id.clone());
+                    self.state.bt_panel.problem = None;
+                    self.mark_all_dirty();
+                    self.bluetooth_work(
+                        move || {
+                            let ok = norbanner_shell::bluetooth::switch_audio(container, connect);
+                            // The link takes a moment to come up or go down.
+                            thread::sleep(Duration::from_secs(4));
+                            Some(Work::BluetoothDone(id, ok, "bt_switch_failed"))
+                        },
+                        false,
+                    );
+                }
+            }
             Action::ToggleMixer => {
                 let (scale, now) = (self.config.appearance.anim_scale, Instant::now());
                 if let Some(i) = self.pointer_screen() {
@@ -2590,6 +2755,7 @@ impl App {
                     "session" => self.screens.iter().any(|s| s.session.wanted),
                     "dashboard" => self.screens.iter().any(|s| s.dashboard.wanted),
                     "wifi" => self.screens.iter().any(|s| s.wifi.wanted),
+                    "bluetooth" => self.screens.iter().any(|s| s.bluetooth.wanted),
                     _ => false,
                 };
                 let want = match *verb {
@@ -2603,6 +2769,7 @@ impl App {
                         "session" => self.toggle_session(),
                         "dashboard" => self.toggle_dashboard(),
                         "wifi" => self.toggle_wifi(),
+                        "bluetooth" => self.toggle_bluetooth(),
                         _ => {}
                     }
                 }
@@ -2827,10 +2994,16 @@ impl App {
             }
             Event::Timer(TIMER_POLL) => {
                 self.mixer_tick();
-                // The Wi-Fi panel's spinner turns while it works.
+                // The Wi-Fi and Bluetooth panels' spinners turn while they
+                // work.
                 if self.state.wifi.scanning || self.state.wifi.joining.is_some() {
                     for screen in &mut self.screens {
                         screen.dirty |= screen.wifi.wanted;
+                    }
+                }
+                if self.state.bt_panel.searching || self.state.bt_panel.busy.is_some() {
+                    for screen in &mut self.screens {
+                        screen.dirty |= screen.bluetooth.wanted;
                     }
                 }
                 // The launcher's Settings button breathes until it is used.
@@ -2932,6 +3105,13 @@ impl App {
         let shown = self.config.launcher.max_shown as usize;
         let vk = windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY(vk);
         if self.screens.iter().any(|s| s.wifi.wanted) && self.wifi_key(vk, ctrl) {
+            return;
+        }
+        if self.screens.iter().any(|s| s.bluetooth.wanted) && vk == VK_ESCAPE {
+            if self.state.bt_panel.selected.take().is_none() {
+                self.close_keyboard_drawers();
+            }
+            self.mark_all_dirty();
             return;
         }
         if launcher_open {
@@ -3127,6 +3307,36 @@ impl App {
                     view.report = Some(report);
                     self.mark_all_dirty();
                 }
+                Work::Bluetooth(mut report, searched) => {
+                    let view = &mut self.state.bt_panel;
+                    if searched {
+                        view.searching = false;
+                    } else if let Some(old) = &view.report {
+                        // A quick look keeps what the last search found.
+                        let known: Vec<String> =
+                            report.devices.iter().map(|d| d.id.clone()).collect();
+                        report.devices.extend(
+                            old.devices
+                                .iter()
+                                .filter(|d| !d.paired && !known.contains(&d.id))
+                                .cloned(),
+                        );
+                    }
+                    if let Some(selected) = &view.selected
+                        && view.busy.is_none()
+                        && !report.devices.iter().any(|d| &d.id == selected)
+                    {
+                        view.selected = None;
+                    }
+                    view.report = Some(report);
+                    self.mark_all_dirty();
+                }
+                Work::BluetoothDone(id, ok, problem) => {
+                    let view = &mut self.state.bt_panel;
+                    view.busy = None;
+                    view.problem = (!ok).then_some((id, problem));
+                    self.mark_all_dirty();
+                }
                 Work::WifiJoined(ssid, outcome) => {
                     use norbanner_shell::wifi::Outcome;
                     let view = &mut self.state.wifi;
@@ -3213,6 +3423,17 @@ impl App {
                 .is_none_or(|at| at.elapsed() > Duration::from_secs(15))
         {
             self.wifi_work(|| None);
+        }
+        // The open Bluetooth panel looks at the paired devices now and then.
+        let bluetooth_open = self.screens.iter().any(|s| s.bluetooth.wanted);
+        if bluetooth_open
+            && !self.state.bt_panel.searching
+            && self.state.bt_panel.busy.is_none()
+            && self
+                .bluetooth_looked
+                .is_none_or(|at| at.elapsed() > Duration::from_secs(20))
+        {
+            self.bluetooth_work(|| None, false);
         }
         let clock = Clock::now();
         // Some changes (a slideshow, Spotlight) may not announce themselves.
