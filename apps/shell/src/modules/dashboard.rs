@@ -42,13 +42,21 @@ struct Layout {
 fn layout(ui: &Ctx) -> Layout {
     let t = ui.t;
     let cell = t.font.normal * 2.2;
+    // The cover style wants room: the song takes more width and the
+    // meters slim down to make it.
+    let front = ui.config.dashboard.media_style != "classic";
+    let (meter, media) = if front {
+        (28.0, t.dash_media_width * 1.45)
+    } else {
+        (36.0, t.dash_media_width)
+    };
     Layout {
         user_h: 64.0 + t.padding.large * 2.0,
         row_h: cell * 7.0 + t.font.large * 2.0 + t.padding.large * 2.0,
         date_w: t.dash_date_width,
         calendar_w: cell * 7.0 + t.padding.large * 2.0,
-        resources_w: 3.0 * 36.0 + t.padding.large * 2.0,
-        media_w: t.dash_media_width,
+        resources_w: 3.0 * meter + t.padding.large * 2.0,
+        media_w: media,
     }
 }
 
