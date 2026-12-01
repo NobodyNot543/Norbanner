@@ -6,6 +6,33 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.45]
+
+### English
+
+- The dashboard's song in the cover style, as the music widget's: the
+  cover fills a wider card with the title over it, a thin progress line
+  and the controls. Settings → Panels → Music style switches back to the
+  classic round cover.
+- A click on a song's cover brings the open window of a Microsoft Store
+  player (Spotify) forward instead of opening the app again.
+- The front music widget shows the song's progress.
+- The lyrics island keeps the Beautiful animation (it fell back to Sweep
+  when the configuration loaded).
+
+### Español
+
+- La canción del panel superior con el estilo portada, como el widget de
+  música: la carátula llena una tarjeta más ancha con el título encima,
+  una línea fina de progreso y los controles. Configuración → Paneles →
+  Estilo de la música vuelve a la carátula redonda clásica.
+- Un clic en la portada de la canción trae al frente la ventana abierta
+  de un reproductor de la Microsoft Store (Spotify) en lugar de abrir la
+  app otra vez.
+- El widget de música Portada muestra el progreso de la canción.
+- La isla de letras conserva la animación Beautiful (volvía a Barrido al
+  cargar la configuración).
+
 ## [0.1.44]
 
 ### English
