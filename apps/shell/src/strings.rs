@@ -568,6 +568,12 @@ const WORDS: &[(&str, [&str; 4])] = &[
     ("vinyl", ["Vinyl", "Vinilo", "Vinyle", "Vinil"]),
     ("poster", ["Poster", "Póster", "Affiche", "Pôster"]),
     ("pill", ["Pill", "Cápsula", "Pilule", "Cápsula"]),
+    ("spectrum", ["Spectrum", "Espectro", "Spectre", "Espectro"]),
+    ("record", ["Record", "Disco", "Disque", "Disco"]),
+    ("front", ["Front", "Portada", "Couverture", "Capa"]),
+    ("list", ["List", "Lista", "Liste", "Lista"]),
+    ("sticky", ["Sticky", "Pósit", "Post-it", "Post-it"]),
+    ("terminal", ["Terminal", "Terminal", "Terminal", "Terminal"]),
     ("summary", ["Summary", "Resumen", "Résumé", "Resumo"]),
     ("chart", ["Chart", "Gráfico", "Graphique", "Gráfico"]),
     (

@@ -376,7 +376,12 @@ pub const WIDGET_FONTS: &[&str] = &[
 /// Styles each widget kind offers, the first being its default.
 pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
     ("clock", &["digital", "analog", "stacked"]),
-    ("music", &["crystal", "wave", "vinyl", "poster", "pill"]),
+    (
+        "music",
+        &[
+            "crystal", "wave", "vinyl", "poster", "pill", "spectrum", "record", "front",
+        ],
+    ),
     ("claude", &["summary", "chart"]),
     (
         "lyrics",
@@ -391,7 +396,7 @@ pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
         ],
     ),
     ("calendar", &["month"]),
-    ("notes", &["paper"]),
+    ("notes", &["paper", "list", "sticky", "terminal"]),
     ("system", &["rings", "bars"]),
 ];
 
@@ -466,11 +471,16 @@ pub fn widget_min_size(kind: &str, style: &str) -> (f32, f32) {
         ("music", "vinyl") => (400.0, 170.0),
         ("music", "poster") => (230.0, 320.0),
         ("music", "pill") => (280.0, 76.0),
+        ("music", "spectrum") => (360.0, 150.0),
+        ("music", "record") => (400.0, 170.0),
+        ("music", "front") => (220.0, 320.0),
         ("music", _) => (330.0, 150.0),
         ("lyrics", "lines") => (300.0, 140.0),
         ("lyrics", "beautiful") => (320.0, 200.0),
         ("lyrics", _) => (280.0, 100.0),
         ("calendar", _) => (240.0, 240.0),
+        ("notes", "sticky") => (180.0, 180.0),
+        ("notes", "terminal") => (220.0, 140.0),
         ("notes", _) => (190.0, 150.0),
         ("system", "bars") => (250.0, 160.0),
         ("system", _) => (270.0, 130.0),
@@ -492,11 +502,16 @@ pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
         ("music", "vinyl") => (480.0, 200.0),
         ("music", "poster") => (260.0, 380.0),
         ("music", "pill") => (360.0, 84.0),
+        ("music", "spectrum") => (420.0, 170.0),
+        ("music", "record") => (480.0, 200.0),
+        ("music", "front") => (260.0, 380.0),
         ("music", _) => (380.0, 180.0),
         ("lyrics", "lines") => (480.0, 180.0),
         ("lyrics", "beautiful") => (520.0, 320.0),
         ("lyrics", _) => (480.0, 130.0),
         ("calendar", _) => (280.0, 280.0),
+        ("notes", "sticky") => (240.0, 240.0),
+        ("notes", "terminal") => (320.0, 200.0),
         ("notes", _) => (260.0, 220.0),
         ("system", "bars") => (300.0, 180.0),
         ("system", _) => (330.0, 150.0),

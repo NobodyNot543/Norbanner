@@ -248,14 +248,18 @@ pub fn draw(
         };
         // Turned in depth, while editing too: what is seen is what it is.
         let tilt = w_ui.p.begin_tilt(r, widget.tilt);
-        card(&mut w_ui, widget, r, bounds);
+        // Paper notes are their own card.
+        let paper = widget.kind == "notes" && matches!(widget.style.as_str(), "list" | "sticky");
+        if !paper {
+            card(&mut w_ui, widget, r, bounds);
+        }
         let inner = r.inset(w_ui.t.padding.large);
         match widget.kind.as_str() {
             "clock" => clock(&mut w_ui, widget, inner),
             "music" => music(&mut w_ui, widget, r, inner),
             "lyrics" => lyrics(&mut w_ui, widget, r, inner),
             "calendar" => month(&mut w_ui, widget, inner),
-            "notes" => notes(&mut w_ui, widget, inner, i, view),
+            "notes" => notes(&mut w_ui, widget, r, inner, i, view),
             "system" => system(&mut w_ui, widget, inner),
             "claude" => claude(&mut w_ui, widget, inner),
             _ => {}
@@ -752,6 +756,9 @@ fn music(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
         "vinyl" => music_vinyl(ui, widget, card, r),
         "poster" => music_poster(ui, widget, card, r),
         "pill" => music_pill(ui, widget, r),
+        "spectrum" => music_spectrum(ui, widget, card, r),
+        "record" => music_record(ui, widget, card, r),
+        "front" => music_front(ui, widget, card, r),
         _ => music_glass(ui, widget, card, r),
     }
 }
@@ -1141,6 +1148,358 @@ fn music_pill(ui: &mut Ui, widget: &Widget, r: Rect) {
         TextStyle::new(t.font.smaller).weight(500.0),
         main,
     );
+}
+
+/// Previous, play and next, centred in `row`: play filled in `main`, the
+/// others in `side_ink`.
+fn trio(
+    ui: &mut Ui,
+    track: Option<&crate::media::Track>,
+    row: Rect,
+    main: Color,
+    ink: Color,
+    side_ink: Color,
+) {
+    let size = row.h;
+    let small = size * 0.72;
+    let (cx, cy) = row.center();
+    let step = (size * 1.5).min(row.w / 3.0);
+    let playing = track.is_some_and(|t| t.playing);
+    let play = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
+    if track.is_some_and(|t| t.toggle) {
+        ui.p.glow(play, size / 2.0, main.with_alpha(0.4), 8.0);
+        ui.icon_button(
+            play,
+            if playing {
+                icons::PAUSE
+            } else {
+                icons::PLAY_ARROW
+            },
+            size * 0.55,
+            1.0,
+            Some(main),
+            ink,
+            Action::Media(Control::PlayPause),
+        );
+    } else {
+        ui.p.icon(
+            icons::PLAY_ARROW,
+            cx,
+            cy,
+            size * 0.55,
+            1.0,
+            side_ink.with_alpha(0.4),
+        );
+    }
+    for (dx, glyph, control, enabled) in [
+        (
+            -step,
+            icons::SKIP_PREVIOUS,
+            Control::Previous,
+            track.is_some_and(|t| t.previous),
+        ),
+        (
+            step,
+            icons::SKIP_NEXT,
+            Control::Next,
+            track.is_some_and(|t| t.next),
+        ),
+    ] {
+        let b = Rect::new(cx + dx - small / 2.0, cy - small / 2.0, small, small);
+        if enabled {
+            ui.icon_button(
+                b,
+                glyph,
+                small * 0.75,
+                1.0,
+                None,
+                side_ink,
+                Action::Media(control),
+            );
+        } else {
+            ui.p.icon(
+                glyph,
+                cx + dx,
+                cy,
+                small * 0.75,
+                1.0,
+                side_ink.with_alpha(0.35),
+            );
+        }
+    }
+}
+
+/// The song as a row of bars of a fixed shape (each song its own), lit up
+/// to where it has played and breathing while it plays.
+fn spectrum_bars(
+    ui: &mut Ui,
+    track: Option<&crate::media::Track>,
+    r: Rect,
+    main: Color,
+    playing: bool,
+) {
+    let p = *ui.pal;
+    let (position, duration) = position_of(track);
+    let done = if duration > 0.0 {
+        (position / duration).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let seed = track.map_or(7_u32, |t| {
+        t.title.bytes().fold(2_166_136_261_u32, |h, b| {
+            (h ^ u32::from(b)).wrapping_mul(16_777_619)
+        })
+    });
+    let (bar, gap) = (3.0_f32, 3.5_f32);
+    let count = ((r.w + gap) / (bar + gap)).floor().max(1.0) as usize;
+    let cy = r.y + r.h / 2.0;
+    let time = anim_time(Instant::now());
+    for i in 0..count {
+        let mut h = seed.wrapping_add((i as u32).wrapping_mul(2_654_435_761));
+        h ^= h >> 15;
+        h = h.wrapping_mul(2_246_822_519);
+        h ^= h >> 13;
+        let rnd = (h & 0xffff) as f32 / 65535.0;
+        let shape = 0.55 + 0.45 * (i as f32 * 0.35).sin().abs();
+        let mut amp = (0.22 + 0.78 * rnd) * shape;
+        if playing {
+            amp *= 0.82 + 0.18 * (time * 6.0 + i as f32 * 0.7).sin();
+        }
+        let bh = (r.h * amp).max(bar);
+        let x = r.x + i as f32 * (bar + gap);
+        let lit = (i as f32 + 0.5) / count as f32 <= done;
+        let c = if lit {
+            main
+        } else {
+            p.on_surface.with_alpha(0.28)
+        };
+        ui.p.rect(Rect::new(x, cy - bh / 2.0, bar, bh), bar / 2.0, c);
+    }
+}
+
+/// Spectrum: the cover beside the names, the song as a row of bars and
+/// the controls under them.
+fn music_spectrum(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, on_main, _) = accent(ui, widget);
+    let track = ui.state.media.clone();
+    let track = track.as_ref();
+    ambient_wash(ui, widget, card, 0.6);
+    let (title, artist) = title_and_artist(track);
+    let playing = track.is_some_and(|t| t.playing);
+    let side = if widget.shows("cover") {
+        r.h.min(r.w * 0.38)
+    } else {
+        0.0
+    };
+    if side > 0.0 {
+        let cover = Rect::new(r.x, r.y + (r.h - side) / 2.0, side, side);
+        ui.p.glow(
+            cover,
+            t.rounding.large,
+            Color::rgba(0.0, 0.0, 0.0, 0.35),
+            8.0,
+        );
+        cover_art(ui, track, cover, t.rounding.large, main);
+    }
+    let x = r.x + side + if side > 0.0 { t.spacing.large } else { 0.0 };
+    let w = r.right() - x;
+    let mut y = r.y;
+    let line = t.font.large * 1.45;
+    if widget.shows("title") {
+        ui.p.text(
+            &title,
+            Rect::new(x, y, w, line),
+            TextStyle::new(t.font.large * 1.15)
+                .weight(750.0)
+                .face(&widget.font),
+            p.on_surface,
+        );
+        y += line;
+    }
+    if widget.shows("artist") {
+        ui.p.text(
+            &artist,
+            Rect::new(x, y, w, line * 0.75),
+            TextStyle::new(t.font.normal).weight(500.0),
+            p.on_surface_variant,
+        );
+        y += line * 0.75;
+    }
+    let controls_h = if widget.shows("controls") {
+        (r.h * 0.24).clamp(26.0, 38.0)
+    } else {
+        0.0
+    };
+    let top = y + t.spacing.small;
+    let bars = Rect::new(
+        x,
+        top,
+        w,
+        (r.bottom() - controls_h - t.spacing.small - top).max(0.0),
+    );
+    if widget.shows("progress") && bars.h > 8.0 {
+        spectrum_bars(ui, track, bars, main, playing);
+    }
+    if controls_h > 0.0 {
+        let row = Rect::new(x, r.bottom() - controls_h, w, controls_h);
+        trio(ui, track, row, main, on_main, p.on_surface);
+    }
+}
+
+/// Record: the whole disc, its grooves catching the light and the cover as
+/// its label, turning while the song plays; the names, the bar with its
+/// times and the controls beside it.
+fn music_record(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, on_main, _) = accent(ui, widget);
+    let track = ui.state.media.clone();
+    let track = track.as_ref();
+    ambient_wash(ui, widget, card, 0.5);
+    let d = r.h.min(r.w * 0.42);
+    let radius = d / 2.0;
+    let (dcx, dcy) = (r.x + radius, r.y + r.h / 2.0);
+    let (position, _) = position_of(track);
+    let turn = position * 40.0;
+    let white = |a: f32| Color::rgba(1.0, 1.0, 1.0, a);
+    ui.p.glow(
+        Rect::new(dcx - radius, dcy - radius, d, d),
+        radius,
+        Color::rgba(0.0, 0.0, 0.0, 0.5),
+        10.0,
+    );
+    ui.p.circle(dcx, dcy, radius, Color::rgba(0.05, 0.05, 0.06, 1.0));
+    for k in 0..14 {
+        let g = radius * (0.5 + k as f32 * 0.034);
+        let a = if k % 3 == 0 { 0.08 } else { 0.045 };
+        ui.p.arc(dcx, dcy, g, 0.0, TAU, 0.7, white(a));
+    }
+    ui.p.arc(dcx, dcy, radius - 0.5, 0.0, TAU, 1.0, white(0.1));
+    // Light caught on the grooves, turning with the disc.
+    ui.p.rotated(turn, dcx, dcy, |painter| {
+        for start in [-0.5, PI - 0.5] {
+            painter.arc(
+                dcx,
+                dcy,
+                radius * 0.75,
+                start,
+                0.8,
+                radius * 0.4,
+                white(0.05),
+            );
+        }
+    });
+    let label_r = radius * 0.46;
+    let label = Rect::new(dcx - label_r, dcy - label_r, label_r * 2.0, label_r * 2.0);
+    ui.p.rotated(turn, dcx, dcy, |painter| {
+        if let Some(art) = track.and_then(|t| t.artwork.clone()) {
+            painter.image(art_key(track), &art, label, label_r);
+        } else {
+            painter.circle(dcx, dcy, label_r, main);
+        }
+    });
+    ui.p.circle(dcx, dcy, radius * 0.04, Color::rgba(0.05, 0.05, 0.06, 1.0));
+    // Names, bar and controls.
+    let x = dcx + radius + t.spacing.large * 1.3;
+    let w = r.right() - x;
+    let (title, artist) = title_and_artist(track);
+    let controls_h = if widget.shows("controls") {
+        (r.h * 0.24).clamp(26.0, 38.0)
+    } else {
+        0.0
+    };
+    let line = t.font.large * 1.45;
+    let mut y = r.y + (r.h * 0.06).min(8.0);
+    if widget.shows("title") {
+        ui.p.text(
+            &title,
+            Rect::new(x, y, w, line),
+            TextStyle::new(t.font.large * 1.15)
+                .weight(750.0)
+                .face(&widget.font),
+            p.on_surface,
+        );
+        y += line;
+    }
+    if widget.shows("artist") {
+        ui.p.text(
+            &artist,
+            Rect::new(x, y, w, line * 0.75),
+            TextStyle::new(t.font.normal).weight(500.0),
+            p.on_surface_variant,
+        );
+        y += line * 0.75;
+    }
+    y += t.spacing.medium;
+    let room = r.bottom() - controls_h - y;
+    if room > 4.0 {
+        progress_line(ui, widget, track, Rect::new(x, y, w, room), main);
+    }
+    if controls_h > 0.0 {
+        let row = Rect::new(x, r.bottom() - controls_h, w, controls_h);
+        trio(ui, track, row, main, on_main, p.on_surface);
+    }
+}
+
+/// Front: the cover fills the whole card, a shade rises from its foot, and
+/// the title in large capitals, the artist and the controls sit on it.
+fn music_front(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
+    let t = *ui.t;
+    let (main, on_main, _) = accent(ui, widget);
+    let track = ui.state.media.clone();
+    let track = track.as_ref();
+    let (title, artist) = title_and_artist(track);
+    let radius = t.rounding.extra_large;
+    let white = |a: f32| Color::rgba(1.0, 1.0, 1.0, a);
+    let black = |a: f32| Color::rgba(0.0, 0.0, 0.0, a);
+    cover_art(ui, track, card, radius, main);
+    ui.p.rect_vgradient(
+        Rect::new(card.x, card.y + card.h * 0.3, card.w, card.h * 0.7),
+        radius,
+        black(0.0),
+        black(0.66),
+    );
+    let controls_h = if widget.shows("controls") {
+        (r.w * 0.14).clamp(30.0, 42.0)
+    } else {
+        0.0
+    };
+    let mut bottom = r.bottom()
+        - controls_h
+        - if controls_h > 0.0 {
+            t.spacing.large
+        } else {
+            0.0
+        };
+    if widget.shows("artist") {
+        let h = t.font.normal * 1.5;
+        let at = Rect::new(r.x, bottom - h, r.w, h);
+        ui.p.text(
+            &artist,
+            at,
+            TextStyle::new(t.font.normal * 1.05).weight(500.0),
+            white(0.86),
+        );
+        bottom -= h + t.spacing.small;
+    }
+    if widget.shows("title") {
+        let size = (r.w * 0.13).clamp(t.font.large * 1.2, t.font.large * 2.0);
+        let style = TextStyle::new(size).weight(800.0).face(&widget.font).wrap();
+        let upper = title.to_uppercase();
+        let (tw, _) = ui.p.measure(&upper, style);
+        let lines = (tw / r.w).ceil().clamp(1.0, 2.0);
+        let h = lines * size * 1.4;
+        let at = Rect::new(r.x, bottom - h, r.w, h);
+        let shade = Rect::new(at.x + 1.0, at.y + 2.0, at.w, at.h);
+        ui.p.text(&upper, shade, style, black(0.35));
+        ui.p.text(&upper, at, style, white(1.0));
+    }
+    if controls_h > 0.0 {
+        let row = Rect::new(r.x, r.bottom() - controls_h, r.w, controls_h);
+        trio(ui, track, row, main, on_main, white(0.95));
+    }
 }
 
 // ---- lyrics --------------------------------------------------------------
@@ -2254,32 +2613,229 @@ fn month(ui: &mut Ui, widget: &Widget, r: Rect) {
 
 // ---- notes ---------------------------------------------------------------
 
-fn notes(ui: &mut Ui, widget: &Widget, r: Rect, index: usize, view: DeskView) {
+/// Notes in their style: paper (a band and the text), list (a ruled card
+/// with a title and dotted items), sticky (a sticky note held by tape) or
+/// terminal (a prompt in monospace). A click starts writing.
+fn notes(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect, index: usize, view: DeskView) {
+    let writing = view.note == Some(index);
+    if !view.editing {
+        ui.click(card, Action::Desk(Desk::WriteNote(index)));
+    }
+    let empty = widget.text.is_empty() && !writing;
+    let mut shown = widget.text.clone();
+    if writing && view.caret {
+        shown.push('▏');
+    }
+    match widget.style.as_str() {
+        "list" => notes_list(ui, widget, card, r, &shown, empty),
+        "sticky" => notes_sticky(ui, widget, card, r, &shown, empty),
+        "terminal" => notes_terminal(ui, widget, r, &shown, empty),
+        _ => notes_paper(ui, widget, r, &shown, empty),
+    }
+}
+
+/// The note's own font, or `fallback` when none was chosen.
+fn note_face<'a>(widget: &'a Widget, fallback: &'a str) -> &'a str {
+    if widget.font.is_empty() {
+        fallback
+    } else {
+        &widget.font
+    }
+}
+
+fn notes_paper(ui: &mut Ui, widget: &Widget, r: Rect, shown: &str, empty: bool) {
     let t = *ui.t;
     let p = *ui.pal;
     let (main, _, _) = accent(ui, widget);
-    let writing = view.note == Some(index);
     // A coloured band on top, like a sticky note's.
     ui.p.rect(Rect::new(r.x, r.y, r.w.min(48.0), 4.0), 2.0, main);
     let area = Rect::new(r.x, r.y + t.spacing.medium, r.w, r.h - t.spacing.medium);
-    if !view.editing {
-        ui.click(area, Action::Desk(Desk::WriteNote(index)));
-    }
-    let style = TextStyle::new(t.font.normal * 1.1).wrap();
-    if widget.text.is_empty() && !writing {
+    let style = TextStyle::new(t.font.normal * 1.1)
+        .wrap()
+        .face(&widget.font);
+    if empty {
         ui.p.text(
             text().notes_hint,
             area,
             style,
             p.on_surface_variant.with_alpha(0.7),
         );
-        return;
+    } else {
+        ui.p.text(shown, area, style, p.on_surface);
     }
-    let mut shown = widget.text.clone();
-    if writing && view.caret {
-        shown.push('▏');
+}
+
+/// List: a cream card, the first line as its title and the rest as items
+/// on ruled lines, each with a dot.
+fn notes_list(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect, shown: &str, empty: bool) {
+    let t = *ui.t;
+    let (main, _, _) = accent(ui, widget);
+    let radius = t.rounding.extra_large;
+    let paper = Color::rgba(0.995, 0.965, 0.885, 0.97);
+    let ink = Color::rgba(0.33, 0.23, 0.15, 1.0);
+    ui.p.glow(card, radius, Color::rgba(0.0, 0.0, 0.0, 0.3), 10.0);
+    ui.p.rect(card, radius, paper);
+    let face = note_face(widget, "Ink Free");
+    let title_style = TextStyle::new(t.font.normal * 1.3).weight(700.0).face(face);
+    let item_style = TextStyle::new(t.font.normal * 1.12)
+        .weight(500.0)
+        .face(face);
+    let rule = ink.with_alpha(0.12);
+    let mut lines = shown.lines();
+    let title = if empty {
+        text().notes_hint.to_string()
+    } else {
+        lines.next().unwrap_or_default().to_string()
+    };
+    let title_h = t.font.normal * 1.3 * 1.6;
+    ui.p.text(
+        &title,
+        Rect::new(r.x, r.y, r.w, title_h),
+        title_style,
+        if empty {
+            ink.with_alpha(0.5)
+        } else {
+            ink.mix(main, 0.3)
+        },
+    );
+    let mut y = r.y + title_h;
+    ui.p.line((card.x, y), (card.right(), y), 1.0, rule);
+    let lh = t.font.normal * 1.12 * 1.7;
+    // The rest: the items, then empty ruled lines down the card.
+    let mut items = lines.map(|l| {
+        let l = l.trim_start();
+        let bare = l
+            .strip_prefix("- ")
+            .or_else(|| l.strip_prefix("* "))
+            .or_else(|| l.strip_prefix("• "))
+            .or_else(|| l.strip_prefix("· "))
+            .unwrap_or(l);
+        if bare.is_empty() {
+            String::new()
+        } else {
+            format!("· {bare}")
+        }
+    });
+    while y + lh <= r.bottom() + t.padding.large * 0.5 {
+        if let Some(item) = items.next() {
+            ui.p.text(&item, Rect::new(r.x, y, r.w, lh), item_style, ink);
+        }
+        y += lh;
+        ui.p.line((card.x, y), (card.right(), y), 1.0, rule);
     }
-    ui.p.text(&shown, area, style, p.on_surface);
+}
+
+/// Sticky: a sticky note in the widget's colour, a little askew, held by a
+/// strip of tape, with the text in a hand.
+fn notes_sticky(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect, shown: &str, empty: bool) {
+    let t = *ui.t;
+    let (main, _, _) = accent(ui, widget);
+    let paper = main
+        .mix(Color::rgba(1.0, 0.98, 0.9, 1.0), 0.55)
+        .with_alpha(1.0);
+    let ink = Color::rgba(0.12, 0.1, 0.08, 0.9);
+    let (cx, cy) = card.center();
+    let face = note_face(widget, "Ink Free").to_string();
+    let hint = text().notes_hint;
+    ui.p.rotated(-2.0, cx, cy, |painter| {
+        painter.glow(
+            Rect::new(card.x + 6.0, card.y + 10.0, card.w - 12.0, card.h - 8.0),
+            6.0,
+            Color::rgba(0.0, 0.0, 0.0, 0.4),
+            12.0,
+        );
+        painter.rect(card, 6.0, paper);
+        // A darker fold towards the foot.
+        painter.rect_vgradient(
+            Rect::new(card.x, card.bottom() - card.h * 0.3, card.w, card.h * 0.3),
+            6.0,
+            Color::rgba(0.0, 0.0, 0.0, 0.0),
+            Color::rgba(0.0, 0.0, 0.0, 0.08),
+        );
+        // The tape.
+        let tape = Rect::new(cx - 38.0, card.y - 9.0, 76.0, 20.0);
+        painter.rect(tape, 2.0, Color::rgba(1.0, 1.0, 1.0, 0.45));
+        painter.rect(tape.inset(1.0), 2.0, Color::rgba(0.9, 0.9, 0.85, 0.2));
+        let area = Rect::new(r.x, r.y + t.spacing.medium, r.w, r.h - t.spacing.medium);
+        let style = TextStyle::new(t.font.normal * 1.25)
+            .weight(500.0)
+            .face(&face)
+            .wrap();
+        if empty {
+            painter.text(hint, area, style, ink.with_alpha(0.45));
+        } else {
+            painter.text(shown, area, style, ink);
+        }
+    });
+}
+
+/// Terminal: a title bar with three lights and each line after a prompt,
+/// in monospace.
+fn notes_terminal(ui: &mut Ui, widget: &Widget, r: Rect, shown: &str, empty: bool) {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, _, _) = accent(ui, widget);
+    let dot = 5.0;
+    let bar_cy = r.y + dot + 1.0;
+    for (k, c) in [
+        Color::rgba(1.0, 0.37, 0.34, 1.0),
+        Color::rgba(1.0, 0.74, 0.18, 1.0),
+        Color::rgba(0.16, 0.78, 0.25, 1.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ui.p.circle(r.x + dot + k as f32 * (dot * 2.0 + 6.0), bar_cy, dot, c);
+    }
+    let small = TextStyle::new(t.font.smaller).mono().face(&widget.font);
+    let label = "notes.txt";
+    let (lw, _) = ui.p.measure(label, small);
+    ui.p.text(
+        label,
+        Rect::new(
+            r.x + (r.w - lw) / 2.0,
+            bar_cy - t.font.smaller * 0.7,
+            lw,
+            t.font.smaller * 1.4,
+        ),
+        small,
+        p.on_surface_variant,
+    );
+    let style = TextStyle::new(t.font.normal).mono().face(&widget.font);
+    let lh = t.font.normal * 1.6;
+    let (pw, _) = ui.p.measure("> ", style);
+    let mut y = r.y + dot * 2.0 + t.spacing.medium;
+    let lines: Vec<String> = if empty {
+        vec![String::new()]
+    } else {
+        shown
+            .replace('▏', "█")
+            .lines()
+            .map(str::to_string)
+            .collect()
+    };
+    for line in &lines {
+        if y + lh > r.bottom() + 2.0 {
+            break;
+        }
+        ui.p.text(">", Rect::new(r.x, y, pw, lh), style.weight(700.0), main);
+        if empty {
+            ui.p.text(
+                text().notes_hint,
+                Rect::new(r.x + pw, y, r.w - pw, lh),
+                style,
+                p.on_surface_variant.with_alpha(0.6),
+            );
+        } else {
+            ui.p.text(
+                line,
+                Rect::new(r.x + pw, y, r.w - pw, lh),
+                style,
+                p.on_surface,
+            );
+        }
+        y += lh;
+    }
 }
 
 // ---- system --------------------------------------------------------------

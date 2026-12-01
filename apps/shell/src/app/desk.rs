@@ -239,7 +239,10 @@ impl App {
         let music = playing
             && self.config.desktop.widgets.iter().any(|w| {
                 (w.kind == "music"
-                    && matches!(w.style.as_str(), "crystal" | "wave" | "vinyl" | "pill"))
+                    && matches!(
+                        w.style.as_str(),
+                        "crystal" | "wave" | "vinyl" | "pill" | "spectrum" | "record"
+                    ))
                     || w.kind == "lyrics"
             });
         let fading = self
