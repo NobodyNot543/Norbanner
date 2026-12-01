@@ -24,6 +24,8 @@ pub enum HitKind {
     Click(Action),
     /// A vertical slider: the value follows the pointer's height.
     VSlider(Slider),
+    /// A horizontal slider: the value follows the pointer's x.
+    HSlider(Slider),
     /// Scrolling over the region sends `Action::Scroll` with this target.
     Scroll(Action),
 }
@@ -88,6 +90,13 @@ impl Ui<'_, '_> {
         self.hits.push(Hit {
             rect,
             kind: HitKind::VSlider(slider),
+        });
+    }
+
+    pub fn hslider(&mut self, rect: Rect, slider: Slider) {
+        self.hits.push(Hit {
+            rect,
+            kind: HitKind::HSlider(slider),
         });
     }
 

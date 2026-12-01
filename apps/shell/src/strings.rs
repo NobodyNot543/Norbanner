@@ -568,6 +568,24 @@ const WORDS: &[(&str, [&str; 4])] = &[
     ("vinyl", ["Vinyl", "Vinilo", "Vinyle", "Vinil"]),
     ("poster", ["Poster", "Póster", "Affiche", "Pôster"]),
     ("pill", ["Pill", "Cápsula", "Pilule", "Cápsula"]),
+    (
+        "volume_mixer",
+        [
+            "Volume mixer",
+            "Mezclador de volumen",
+            "Mélangeur de volume",
+            "Mixer de volume",
+        ],
+    ),
+    (
+        "mixer_empty",
+        [
+            "No app is playing sound",
+            "Ninguna app tiene sonido",
+            "Aucune application ne joue de son",
+            "Nenhum app está com som",
+        ],
+    ),
     ("spectrum", ["Spectrum", "Espectro", "Spectre", "Espectro"]),
     ("record", ["Record", "Disco", "Disque", "Disco"]),
     ("front", ["Front", "Portada", "Couverture", "Capa"]),

@@ -271,7 +271,7 @@ pub fn is_known_command(command: &str) -> bool {
             | ["lyrics", "toggle"]
             | ["desktop", "edit", "on" | "off"]
             | ["workspace", _]
-            | ["osd", "show"]
+            | ["osd", "show" | "mixer"]
             | ["update", "available", _]
     )
 }
@@ -2223,6 +2223,17 @@ impl App {
                 self.show_osd();
                 self.mark_all_dirty();
             }
+            Action::ToggleMixer => {
+                let (scale, now) = (self.config.appearance.anim_scale, Instant::now());
+                if let Some(i) = self.pointer_screen() {
+                    let screen = &mut self.screens[i];
+                    let open = !screen.mixer.wanted;
+                    screen.mixer.set(open, scale, now);
+                    screen.dirty = true;
+                }
+                // Fresh levels as it opens.
+                self.mixer_asked = None;
+            }
             Action::OpenSettings => {
                 self.close_keyboard_drawers();
                 if !self.config.launcher.settings_seen {
@@ -2315,8 +2326,13 @@ impl App {
         self.mark_all_dirty();
     }
 
-    fn slide(&mut self, drag: Drag, y: f32) {
-        let value = ((drag.rect.bottom() - y) / drag.rect.h).clamp(0.0, 1.0);
+    fn slide(&mut self, drag: Drag, x: f32, y: f32) {
+        let value = if drag.horizontal {
+            (x - drag.rect.x) / drag.rect.w
+        } else {
+            (drag.rect.bottom() - y) / drag.rect.h
+        }
+        .clamp(0.0, 1.0);
         match drag.slider {
             Slider::Volume => {
                 if let Some(audio) = &mut self.audio {
@@ -2373,6 +2389,12 @@ impl App {
             ["quit"] => self.quit = true,
             ["reload"] => self.reload_config(),
             ["osd", "show"] => self.show_osd(),
+            ["osd", "mixer"] => {
+                self.show_osd();
+                if !self.screens.iter().any(|s| s.mixer.wanted) {
+                    self.perform(Action::ToggleMixer);
+                }
+            }
             ["update", "available", version] => self.update_available(version),
             ["wallpaper", "set", rest @ ..] => {
                 self.perform(Action::SetWallpaper(PathBuf::from(rest.join(" "))))
@@ -2423,7 +2445,7 @@ impl App {
                 if let Some(i) = self.screen_index(hwnd) {
                     let (lx, ly) = self.screens[i].to_logical(x, y);
                     if let Some(drag) = self.screens[i].drag {
-                        self.slide(drag, ly);
+                        self.slide(drag, lx, ly);
                     }
                     self.pointer_moved(i, Some((lx, ly)));
                 }
@@ -2440,15 +2462,31 @@ impl App {
                 }
                 let hit = screen
                     .hit_at(lx, ly, |k| {
-                        matches!(k, HitKind::Click(_) | HitKind::VSlider(_))
+                        matches!(
+                            k,
+                            HitKind::Click(_) | HitKind::VSlider(_) | HitKind::HSlider(_)
+                        )
                     })
                     .cloned();
                 match hit.map(|h| (h.rect, h.kind)) {
                     Some((_, HitKind::Click(action))) => screen.pressed = Some(action),
                     Some((rect, HitKind::VSlider(slider))) => {
-                        let drag = Drag { rect, slider };
+                        let drag = Drag {
+                            rect,
+                            slider,
+                            horizontal: false,
+                        };
                         screen.drag = Some(drag);
-                        self.slide(drag, ly);
+                        self.slide(drag, lx, ly);
+                    }
+                    Some((rect, HitKind::HSlider(slider))) => {
+                        let drag = Drag {
+                            rect,
+                            slider,
+                            horizontal: true,
+                        };
+                        screen.drag = Some(drag);
+                        self.slide(drag, lx, ly);
                     }
                     _ => {}
                 }
@@ -2830,6 +2868,7 @@ impl App {
                             )),
                             key: crate::state::image_key(&format!("mixer-icon:{}", app.path)),
                             path: app.path,
+                            name: app.name,
                             level: app.level,
                             muted: app.muted,
                             icon: app.icon.map(Arc::new),
@@ -3012,15 +3051,26 @@ impl App {
                 let open = p.osd_open;
                 let shown = if screen.osd.wanted { open.w } else { 0.0 };
                 let reachable = screen.osd.wanted || !screen.right_shared;
+                // With the mixer out, its bubble counts as part of the OSD.
+                let mix = p.mixer_open;
+                let mixing = screen.mixer.wanted;
                 let hovered = reachable
                     && pointer.is_some_and(|(x, y)| {
-                        x > w - p.border.max(3.0) - shown && y >= open.y && y <= open.bottom()
+                        (x > w - p.border.max(3.0) - shown && y >= open.y && y <= open.bottom())
+                            || (mixing
+                                && x >= mix.x - 8.0
+                                && y >= mix.y - 8.0
+                                && y <= mix.bottom() + 8.0)
                     });
                 let timed = screen.osd_state.until.is_some_and(|until| now < until);
                 let dragging = screen.drag.is_some();
                 let want = hovered || timed || dragging;
                 if want != screen.osd.wanted {
                     screen.osd.set(want, scale, now);
+                    screen.dirty = true;
+                }
+                if !want && mixing {
+                    screen.mixer.set(false, scale, now);
                     screen.dirty = true;
                 }
             }

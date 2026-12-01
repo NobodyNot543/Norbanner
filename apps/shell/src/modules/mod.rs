@@ -7,6 +7,7 @@ pub mod dashboard;
 pub mod launcher;
 pub mod lyric_fx;
 pub mod lyrics;
+pub mod mixer;
 pub mod osd;
 pub mod session;
 pub mod tray;

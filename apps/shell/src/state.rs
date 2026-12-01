@@ -184,6 +184,7 @@ pub struct MixerEntry {
     pub id: u64,
     /// The program's full path.
     pub path: String,
+    pub name: String,
     /// 0–1.
     pub level: f32,
     pub muted: bool,

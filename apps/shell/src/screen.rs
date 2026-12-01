@@ -49,7 +49,7 @@ use crate::{
         bar::{self, BarState},
         dashboard::{self, DashState},
         launcher::{self, LauncherState},
-        lyrics,
+        lyrics, mixer,
         osd::{self, OsdState},
         place,
         session::{self, SessionState},
@@ -195,6 +195,8 @@ pub fn register_class() -> Result<()> {
 pub struct Drag {
     pub rect: Rect,
     pub slider: crate::ui::Slider,
+    /// The value follows the pointer's x instead of its y.
+    pub horizontal: bool,
 }
 
 pub struct Screen {
@@ -209,6 +211,8 @@ pub struct Screen {
     pub launcher: Drawer,
     pub session: Drawer,
     pub osd: Drawer,
+    /// The volume mixer, out of the OSD's side.
+    pub mixer: Drawer,
     /// The small lyrics island at the top.
     pub lyrics: Drawer,
     /// The background apps bubble beside the tray button.
@@ -256,6 +260,7 @@ pub struct Placements {
     pub launcher: Placement,
     pub session: Placement,
     pub osd: Placement,
+    pub mixer: Placement,
     pub lyrics: Placement,
     pub tray: Placement,
     pub update: Placement,
@@ -263,6 +268,7 @@ pub struct Placements {
     /// Where each drawer would be fully open (for hover triggers).
     pub dashboard_open: Rect,
     pub osd_open: Rect,
+    pub mixer_open: Rect,
     pub bar_width: f32,
     pub border: f32,
     pub size: (f32, f32),
@@ -315,6 +321,7 @@ impl Screen {
             launcher: Drawer::default(),
             session: Drawer::default(),
             osd: Drawer::default(),
+            mixer: Drawer::default(),
             lyrics: Drawer::default(),
             tray: Drawer::default(),
             update: Drawer::default(),
@@ -398,6 +405,7 @@ impl Screen {
             self.launcher.set(false, anim_scale, now);
             self.session.set(false, anim_scale, now);
             self.osd.set(false, anim_scale, now);
+            self.mixer.set(false, anim_scale, now);
             self.lyrics.set(false, anim_scale, now);
             self.tray.set(false, anim_scale, now);
             self.update.set(false, anim_scale, now);
@@ -417,6 +425,7 @@ impl Screen {
             || self.launcher.animating(now)
             || self.session.animating(now)
             || self.osd.animating(now)
+            || self.mixer.animating(now)
             || self.lyrics.animating(now)
             || self.tray.animating(now)
             || self.update.animating(now)
@@ -526,6 +535,39 @@ impl Screen {
             inner.w - sw * session_p.clamp(0.0, 1.0),
             inner.h,
         );
+        // The OSD, then the mixer out of its side toward the middle.
+        let osd_place = place(
+            osd_inner,
+            Edge::Right,
+            center_y,
+            ow,
+            oh,
+            self.osd.progress(now),
+            radius,
+            k,
+        );
+        let (mw, mh) = mixer::size(ctx);
+        let osd_left = if osd_place.blob.is_some() {
+            osd_place.clip.x
+        } else {
+            osd_inner.right()
+        };
+        let mixer_inner = Rect::new(
+            osd_inner.x,
+            osd_inner.y,
+            (osd_left - osd_inner.x).max(0.0),
+            osd_inner.h,
+        );
+        let mixer_place = place(
+            mixer_inner,
+            Edge::Right,
+            center_y,
+            mw,
+            mh,
+            self.mixer.progress(now),
+            radius,
+            k,
+        );
         self.placements = Placements {
             dashboard: place(
                 inner,
@@ -602,18 +644,11 @@ impl Screen {
                     k,
                 )
             },
-            osd: place(
-                osd_inner,
-                Edge::Right,
-                center_y,
-                ow,
-                oh,
-                self.osd.progress(now),
-                radius,
-                k,
-            ),
+            osd: osd_place,
+            mixer: mixer_place,
             dashboard_open: Rect::new(center_x - dw / 2.0, inner.y, dw, dh),
             osd_open: Rect::new(inner.right() - ow, center_y - oh / 2.0, ow, oh),
+            mixer_open: Rect::new(inner.right() - ow - mw, center_y - mh / 2.0, mw, mh),
             bar_width: bar_w,
             border,
             size: (w, h),
@@ -623,6 +658,7 @@ impl Screen {
             self.placements.launcher,
             self.placements.session,
             self.placements.osd,
+            self.placements.mixer,
             self.placements.lyrics,
             self.placements.tray,
             self.placements.update,
@@ -733,6 +769,7 @@ impl Screen {
         let bar_state = &mut self.bar_state;
         let dash_state = &self.dash_state;
         let monitor = self.monitor;
+        let mixer_open = self.mixer.wanted;
         let window_app = self.window_app.clone();
         gpu.frame(&mut self.surface, &blob_scene, 96.0 * s, |p| {
             let mut ui = Ui {
@@ -792,7 +829,10 @@ impl Screen {
             drawer(&mut ui, &placements.session, |ui, r| {
                 session::draw(ui, r, session_state)
             });
-            drawer(&mut ui, &placements.osd, |ui, r| osd::draw(ui, r, monitor));
+            drawer(&mut ui, &placements.osd, |ui, r| {
+                osd::draw(ui, r, monitor, mixer_open);
+            });
+            drawer(&mut ui, &placements.mixer, mixer::draw);
             drawer(&mut ui, &placements.update, update::draw);
             drawer(&mut ui, &placements.tray, tray::draw);
             let window_app = window_app.as_ref().map(|(_, app)| app);
