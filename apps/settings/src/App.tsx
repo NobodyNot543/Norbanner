@@ -401,6 +401,10 @@ export function App() {
           <Toggle label={t.brightness} checked={config.osd.enableBrightness}
             onChange={(enableBrightness) => change({ osd: { enableBrightness } })} />
         </Row>
+        <Row label={t.mixer} hint={t.mixerHint}>
+          <Toggle label={t.mixer} checked={config.osd.enableMixer ?? true}
+            onChange={(enableMixer) => change({ osd: { enableMixer } })} />
+        </Row>
       </Card>
       <Card title={t.session}>
         <Row label={t.enabled} hint={t.sessionHint}>

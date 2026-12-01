@@ -101,6 +101,8 @@
   "osdHint": "Sliders on the right edge when the level changes.",
   "hideDelay": "Hide after",
   "brightness": "Brightness (external monitors, DDC/CI)",
+  "mixer": "Volume mixer",
+  "mixerHint": "Each app's volume beside the main one; click an app's icon to mute it.",
   "session": "Session menu",
   "sessionHint": "Sign out, shut down, sleep and restart, from the power button.",
   "border": "Frame",

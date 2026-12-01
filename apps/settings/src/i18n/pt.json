@@ -101,6 +101,8 @@
   "osdHint": "Controles na borda direita quando o nível muda.",
   "hideDelay": "Ocultar após",
   "brightness": "Brilho (monitores externos, DDC/CI)",
+  "mixer": "Mixer de volume",
+  "mixerHint": "O volume de cada app ao lado do geral; um clique no ícone silencia o app.",
   "session": "Menu de sessão",
   "sessionHint": "Sair, desligar, suspender e reiniciar pelo botão de energia.",
   "border": "Moldura",

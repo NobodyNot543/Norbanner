@@ -298,6 +298,8 @@ section!(
         hide_delay: u32 = 2000,
         enable_brightness: bool = true,
         enable_microphone: bool = false,
+        /// Each app's volume beside the main one, as Windows' mixer.
+        enable_mixer: bool = true,
     }
 );
 

@@ -15,6 +15,8 @@ use crate::{actions::Action, render::Painter, state::SystemState, tokens::Tokens
 pub enum Slider {
     Volume,
     Brightness(isize),
+    /// An app's volume in the mixer (its `MixerEntry::id`).
+    App(u64),
 }
 
 #[derive(Clone, Debug, PartialEq)]

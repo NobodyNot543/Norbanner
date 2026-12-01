@@ -1273,37 +1273,41 @@ fn strip(ui: &mut Ui, rect: Rect, m: &Metrics) {
         }
         let r = Rect::new(x, cy - side / 2.0, side, side);
         let hovered = ui.hovered(r);
-        // Settings glows, breathing, until it has been opened once.
+        // Settings breathes until it has been opened once: the gear itself
+        // fills, takes the accent, turns a little and glows (a halo of the
+        // same glyph), with no box behind it.
         let beckon = glyph == icons::SETTINGS && !ui.config.launcher.settings_seen;
-        if beckon {
-            let pulse = settings_pulse(ui.now);
-            ui.p.glow(
-                r,
-                t.rounding.small,
-                pal.primary.with_alpha(0.25 + 0.5 * pulse),
-                6.0 + 8.0 * pulse,
-            );
-            ui.p.rect(
-                r,
-                t.rounding.small,
-                pal.primary.with_alpha(0.12 + 0.16 * pulse),
-            );
-        } else if hovered {
+        if hovered {
             ui.p.rect(r, t.rounding.small, pal.on_surface.with_alpha(0.08));
         }
         ui.click(r, action);
-        ui.p.icon(
-            glyph,
-            r.center().0,
-            cy,
-            side * 0.56,
-            0.0,
-            if hovered || beckon {
-                pal.primary
-            } else {
-                pal.on_surface
-            },
-        );
+        let (icx, size) = (r.center().0, side * 0.56);
+        if beckon {
+            let pulse = settings_pulse(ui.now);
+            let ink = pal.on_surface.mix(pal.primary, 0.35 + 0.65 * pulse);
+            ui.p.rotated(pulse * 45.0, icx, cy, |p| {
+                for (grow, alpha) in [(1.5, 0.12), (1.3, 0.2), (1.14, 0.3)] {
+                    p.icon(
+                        glyph,
+                        icx,
+                        cy,
+                        size * (1.0 + (grow - 1.0) * pulse),
+                        1.0,
+                        pal.primary.with_alpha(alpha * pulse),
+                    );
+                }
+                p.icon(glyph, icx, cy, size * (1.0 + 0.08 * pulse), pulse, ink);
+            });
+        } else {
+            ui.p.icon(
+                glyph,
+                icx,
+                cy,
+                size,
+                0.0,
+                if hovered { pal.primary } else { pal.on_surface },
+            );
+        }
         x += side + gap;
     }
 }

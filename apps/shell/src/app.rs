@@ -134,6 +134,8 @@ enum Work {
     Previews(Vec<(isize, Option<IconImage>)>),
     /// The apps running in the background, for the tray bubble.
     Tray(Vec<norbanner_shell::tray_apps::TrayApp>),
+    /// The apps with sound, for the volume mixer.
+    Mixer(Vec<norbanner_shell::mixer::AppVolume>),
     Brightness(isize, f32),
     /// The bar's pins, rebuilt after `bar.pins` changed.
     Pins(Vec<norbanner_shell::pins::Pin>),
@@ -651,6 +653,10 @@ pub struct App {
     first_seen: std::collections::HashMap<String, u64>,
     window_seen: std::collections::HashMap<isize, u64>,
     seen_counter: u64,
+    /// When the mixer's apps were last asked for, and whether the answer
+    /// is still on its way.
+    mixer_asked: Option<Instant>,
+    mixer_pending: bool,
     pub quit: bool,
 }
 
@@ -770,6 +776,8 @@ impl App {
             first_seen: std::collections::HashMap::new(),
             window_seen: std::collections::HashMap::new(),
             seen_counter: 0,
+            mixer_asked: None,
+            mixer_pending: false,
             quit: false,
             config_stamp: std::fs::metadata(&config_path)
                 .and_then(|m| m.modified())
@@ -1255,6 +1263,42 @@ impl App {
             // SAFETY: COM for this worker thread only (icons decode with WIC).
             let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
             let _ = tx.send(Work::Tray(norbanner_shell::tray_apps::running()));
+            // SAFETY: As in `start_workers`.
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    Some(HWND(control as *mut _)),
+                    WM_WORKER,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        });
+    }
+
+    /// Asks for the mixer's apps off the UI thread: every second and a half
+    /// while the volume slider shows, every six seconds otherwise (so they
+    /// are ready when it opens).
+    fn mixer_tick(&mut self) {
+        if !self.config.osd.enabled || !self.config.osd.enable_mixer || self.mixer_pending {
+            return;
+        }
+        let now = Instant::now();
+        let shown = self.screens.iter().any(|s| s.osd.wanted);
+        let every = Duration::from_millis(if shown { 1500 } else { 6000 });
+        if self
+            .mixer_asked
+            .is_some_and(|asked| now.duration_since(asked) < every)
+        {
+            return;
+        }
+        self.mixer_asked = Some(now);
+        self.mixer_pending = true;
+        let tx = self.work_tx.clone();
+        let control = self.control.0 as isize;
+        let _ = thread::Builder::new().name("mixer".into()).spawn(move || {
+            // SAFETY: COM for this worker thread only.
+            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            let _ = tx.send(Work::Mixer(norbanner_shell::mixer::apps()));
             // SAFETY: As in `start_workers`.
             unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
@@ -2158,6 +2202,27 @@ impl App {
             Action::OpenSoundSettings => open_uri("ms-settings:sound"),
             Action::OpenPowerSettings => open_uri("ms-settings:powersleep"),
             Action::OpenDateSettings => open_uri("ms-settings:dateandtime"),
+            Action::AppVolumeStep(id, delta) => {
+                let step = self.config.services.audio_increment;
+                if let Some(app) = self.state.mixer.iter_mut().find(|a| a.id == id) {
+                    app.level = (app.level + delta as f32 * step).clamp(0.0, 1.0);
+                    if app.level > 0.0 {
+                        app.muted = false;
+                    }
+                    norbanner_shell::mixer::set_level(&app.path, app.level);
+                }
+                self.show_osd();
+                self.mark_all_dirty();
+            }
+            Action::MixerMute(id) => {
+                if let Some(app) = self.state.mixer.iter_mut().find(|a| a.id == id)
+                    && let Some(muted) = norbanner_shell::mixer::toggle_mute(&app.path)
+                {
+                    app.muted = muted;
+                }
+                self.show_osd();
+                self.mark_all_dirty();
+            }
             Action::OpenSettings => {
                 self.close_keyboard_drawers();
                 if !self.config.launcher.settings_seen {
@@ -2260,6 +2325,16 @@ impl App {
                 }
             }
             Slider::Brightness(monitor) => self.set_brightness(monitor, value),
+            Slider::App(id) => {
+                if let Some(app) = self.state.mixer.iter_mut().find(|a| a.id == id) {
+                    app.level = value;
+                    if value > 0.0 {
+                        app.muted = false;
+                    }
+                    norbanner_shell::mixer::set_level(&app.path, value);
+                }
+                self.mark_all_dirty();
+            }
         }
         if let Some(i) = self.pointer_screen() {
             let delay = Duration::from_millis(u64::from(self.config.osd.hide_delay));
@@ -2421,6 +2496,9 @@ impl App {
                 let step = if up { 1 } else { -1 };
                 match target {
                     Some(Action::VolumeStep(_)) => self.perform(Action::VolumeStep(step)),
+                    Some(Action::AppVolumeStep(id, _)) => {
+                        self.perform(Action::AppVolumeStep(id, step));
+                    }
                     Some(Action::BrightnessStep(m, _)) => {
                         self.perform(Action::BrightnessStep(m, step))
                     }
@@ -2476,6 +2554,7 @@ impl App {
                 self.mark_all_dirty();
             }
             Event::Timer(TIMER_POLL) => {
+                self.mixer_tick();
                 // The launcher's Settings button breathes until it is used.
                 if !self.config.launcher.settings_seen {
                     for screen in &mut self.screens {
@@ -2739,6 +2818,31 @@ impl App {
                         }
                     }
                     self.mark_all_dirty();
+                }
+                Work::Mixer(apps) => {
+                    self.mixer_pending = false;
+                    let entries: Vec<crate::state::MixerEntry> = apps
+                        .into_iter()
+                        .map(|app| crate::state::MixerEntry {
+                            id: crate::state::image_key(&format!(
+                                "mixer:{}",
+                                app.path.to_lowercase()
+                            )),
+                            key: crate::state::image_key(&format!("mixer-icon:{}", app.path)),
+                            path: app.path,
+                            level: app.level,
+                            muted: app.muted,
+                            icon: app.icon.map(Arc::new),
+                        })
+                        .collect();
+                    let changed = entries.len() != self.state.mixer.len()
+                        || entries.iter().zip(&self.state.mixer).any(|(a, b)| {
+                            a.id != b.id || (a.level - b.level).abs() > 0.004 || a.muted != b.muted
+                        });
+                    self.state.mixer = entries;
+                    if changed {
+                        self.mark_all_dirty();
+                    }
                 }
                 Work::Tray(apps) => {
                     self.state.tray = apps

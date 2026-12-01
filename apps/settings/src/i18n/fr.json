@@ -101,6 +101,8 @@
   "osdHint": "Curseurs sur le bord droit quand le niveau change.",
   "hideDelay": "Masquer après",
   "brightness": "Luminosité (écrans externes, DDC/CI)",
+  "mixer": "Mélangeur de volume",
+  "mixerHint": "Le volume de chaque application à côté du volume général ; un clic sur son icône la coupe.",
   "session": "Menu de session",
   "sessionHint": "Déconnexion, arrêt, veille et redémarrage depuis le bouton d'alimentation.",
   "border": "Cadre",

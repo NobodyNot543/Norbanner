@@ -14,6 +14,7 @@ pub mod imagery;
 pub mod keyboard;
 pub mod launcher;
 pub mod log;
+pub mod mixer;
 pub mod names;
 pub mod pins;
 pub mod power;

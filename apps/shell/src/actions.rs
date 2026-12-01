@@ -47,6 +47,11 @@ pub enum Action {
     ToggleMute,
     VolumeStep(i32),
     BrightnessStep(isize, i32),
+    /// Steps an app's volume in the mixer (its id; the wheel gives the
+    /// direction).
+    AppVolumeStep(u64, i32),
+    /// Mutes or unmutes an app in the mixer.
+    MixerMute(u64),
     /// Opens the background apps bubble (a click on the tray button).
     ShowTrayBubble,
     /// Brings forward (or opens) a background app from the tray bubble.

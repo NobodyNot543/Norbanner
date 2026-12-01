@@ -4,7 +4,8 @@
 //!
 //! Each slider is a slim column: the percentage on top, a narrow track
 //! filling with the accent gradient and a knob at the level, the icon
-//! underneath.
+//! underneath. With the mixer on, each app with sound gets its own column
+//! to the left of the main volume, its icon underneath (a click mutes it).
 
 use std::time::Instant;
 
@@ -15,6 +16,7 @@ use crate::{
     icons,
     modules::bar::volume_icon,
     render::paint::TextStyle,
+    state::MixerEntry,
     tokens::Tokens,
     ui::{Ctx, Slider, Ui},
 };
@@ -25,12 +27,24 @@ pub struct OsdState {
     pub until: Option<Instant>,
 }
 
+/// The most apps the mixer shows.
+const MAX_APPS: usize = 6;
+
 fn sliders(ui: &Ctx, monitor: isize) -> usize {
     let mut n = 1;
     if ui.config.osd.enable_brightness && ui.state.brightness.contains_key(&monitor) {
         n += 1;
     }
     n
+}
+
+/// How many apps the mixer shows.
+fn mixer_apps(ui: &Ctx) -> usize {
+    if ui.config.osd.enable_mixer {
+        ui.state.mixer.len().min(MAX_APPS)
+    } else {
+        0
+    }
 }
 
 /// A slider column's width: wide enough for the percentage and to grab.
@@ -46,18 +60,45 @@ fn column_height(t: &Tokens) -> f32 {
     label_height(t) + t.spacing.small + t.osd_slider_height + t.spacing.small + t.icon.small
 }
 
+/// Width taken by the mixer's columns and the divider after them.
+fn mixer_width(t: &Tokens, apps: usize) -> f32 {
+    if apps == 0 {
+        return 0.0;
+    }
+    apps as f32 * (column_width(t) + t.spacing.medium) + t.spacing.medium
+}
+
 pub fn size(ui: &Ctx, monitor: isize) -> (f32, f32) {
     let t = ui.t;
     let n = sliders(ui, monitor) as f32;
-    let w = column_width(t) + t.padding.medium * 2.0;
+    let w = column_width(t) + mixer_width(t, mixer_apps(ui)) + t.padding.medium * 2.0;
     let h = n * column_height(t) + (n - 1.0) * t.spacing.large + t.padding.medium * 2.0;
     (w, h)
 }
 
-fn slider(ui: &mut Ui, column: Rect, value: f32, glyph: char, target: Slider, scroll: Action) {
+/// What sits under a slider: a symbol, or an app's icon.
+enum Foot<'a> {
+    Glyph(char),
+    App(&'a MixerEntry),
+}
+
+fn slider(
+    ui: &mut Ui,
+    column: Rect,
+    value: f32,
+    foot: Foot,
+    target: Slider,
+    scroll: Action,
+    muted: bool,
+) {
     let t = *ui.t;
     let pal = *ui.pal;
-    let (a, b) = (pal.primary, pal.tertiary);
+    // Muted: the same slider in quiet greys.
+    let (a, b) = if muted {
+        (pal.outline, pal.outline_variant)
+    } else {
+        (pal.primary, pal.tertiary)
+    };
     let value = value.clamp(0.0, 1.0);
     let (cx, _) = column.center();
 
@@ -67,7 +108,11 @@ fn slider(ui: &mut Ui, column: Rect, value: f32, glyph: char, target: Slider, sc
         &format!("{}", (value * 100.0).round() as u32),
         label,
         TextStyle::new(t.font.small).weight(600.0).center(),
-        pal.on_surface,
+        if muted {
+            pal.on_surface_variant
+        } else {
+            pal.on_surface
+        },
     );
 
     // The track: dark groove, gradient fill from the bottom, knob on top.
@@ -88,20 +133,84 @@ fn slider(ui: &mut Ui, column: Rect, value: f32, glyph: char, target: Slider, sc
     ui.p.circle(cx, knob_y, knob, pal.on_primary);
     ui.p.circle(cx, knob_y, knob * 0.45, a);
 
-    // The icon underneath.
-    let icon_y = track.bottom() + t.spacing.small + t.icon.small / 2.0;
-    ui.p.icon(glyph, cx, icon_y, t.icon.small, 1.0, a);
-
     // Grab anywhere in the column's track height; scroll over the column.
     ui.slider(Rect::new(column.x, track.y, column.w, track.h), target);
     ui.scroll(column, scroll);
+
+    // The icon underneath.
+    let icon_y = track.bottom() + t.spacing.small + t.icon.small / 2.0;
+    match foot {
+        Foot::Glyph(glyph) => ui.p.icon(glyph, cx, icon_y, t.icon.small, 1.0, a),
+        Foot::App(app) => {
+            let side = t.icon.small * 1.15;
+            let at = Rect::new(cx - side / 2.0, icon_y - side / 2.0, side, side);
+            let hit = at.inset(-4.0);
+            if ui.hovered(hit) {
+                ui.p.rect(hit, t.rounding.small, pal.on_surface.with_alpha(0.08));
+            }
+            ui.click(hit, Action::MixerMute(app.id));
+            let fade = if muted { 0.4 } else { 1.0 };
+            match &app.icon {
+                Some(icon) => {
+                    let key = app.key;
+                    ui.p.faded(fade, |p| p.image_fit(key, icon, at));
+                }
+                None => {
+                    ui.p.icon(icons::MUSIC_NOTE, cx, icon_y, t.icon.small, 1.0, a)
+                }
+            }
+            // Muted: a small speaker struck through on its corner.
+            if muted {
+                let (bx, by) = (at.right() - 2.0, at.bottom() - 2.0);
+                let r = side * 0.32;
+                ui.p.circle(bx, by, r, pal.surface_container_highest);
+                ui.p.icon(icons::VOLUME_OFF, bx, by, r * 1.5, 1.0, pal.error);
+            }
+        }
+    }
 }
 
 pub fn draw(ui: &mut Ui, rect: Rect, monitor: isize) {
     let t = *ui.t;
-    let x = rect.x + t.padding.medium;
+    let pal = *ui.pal;
+    let mut x = rect.x + t.padding.medium;
     let mut y = rect.y + t.padding.medium;
-    let column = |y: f32| Rect::new(x, y, column_width(&t), column_height(&t));
+    let cw = column_width(&t);
+
+    // The mixer: one column per app, then a thin divider.
+    let apps: Vec<MixerEntry> = if ui.config.osd.enable_mixer {
+        ui.state.mixer.iter().take(MAX_APPS).cloned().collect()
+    } else {
+        Vec::new()
+    };
+    for app in &apps {
+        slider(
+            ui,
+            Rect::new(x, y, cw, column_height(&t)),
+            app.level,
+            Foot::App(app),
+            Slider::App(app.id),
+            Action::AppVolumeStep(app.id, 0),
+            app.muted,
+        );
+        x += cw + t.spacing.medium;
+    }
+    if !apps.is_empty() {
+        let top = y + label_height(&t) + t.spacing.small;
+        ui.p.rect(
+            Rect::new(
+                x + t.spacing.medium / 2.0 - 0.5,
+                top,
+                1.0,
+                t.osd_slider_height,
+            ),
+            0.0,
+            pal.outline_variant,
+        );
+        x += t.spacing.medium;
+    }
+
+    let column = |y: f32| Rect::new(x, y, cw, column_height(&t));
     let (volume, muted) = ui
         .state
         .volume
@@ -111,9 +220,10 @@ pub fn draw(ui: &mut Ui, rect: Rect, monitor: isize) {
         ui,
         column(y),
         volume / max,
-        volume_icon(volume, muted),
+        Foot::Glyph(volume_icon(volume, muted)),
         Slider::Volume,
         Action::VolumeStep(0),
+        false,
     );
     y += column_height(&t) + t.spacing.large;
     if ui.config.osd.enable_brightness
@@ -130,9 +240,10 @@ pub fn draw(ui: &mut Ui, rect: Rect, monitor: isize) {
             ui,
             column(y),
             brightness,
-            glyph,
+            Foot::Glyph(glyph),
             Slider::Brightness(monitor),
             Action::BrightnessStep(monitor, 0),
+            false,
         );
     }
 }

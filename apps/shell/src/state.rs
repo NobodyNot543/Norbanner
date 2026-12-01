@@ -145,6 +145,8 @@ pub struct SystemState {
     pub media: Option<Track>,
     /// Apps running in the background with a tray icon, for the bubble.
     pub tray: Vec<TrayEntry>,
+    /// Apps with sound on the default speakers, for the mixer.
+    pub mixer: Vec<MixerEntry>,
     /// Pictures of windows for the windows panel: the image cache key and
     /// the picture, per window handle.
     pub previews: HashMap<isize, (u64, Arc<IconImage>)>,
@@ -173,6 +175,21 @@ pub struct SystemState {
     /// A newer Norbanner on GitHub (its version), until the user opens
     /// Settings to install it or closes the bubble.
     pub update: Option<String>,
+}
+
+/// An app in the volume mixer.
+#[derive(Clone, Debug)]
+pub struct MixerEntry {
+    /// Stable id of the app (from its path), for sliders and clicks.
+    pub id: u64,
+    /// The program's full path.
+    pub path: String,
+    /// 0–1.
+    pub level: f32,
+    pub muted: bool,
+    /// Image cache key of its icon.
+    pub key: u64,
+    pub icon: Option<Arc<IconImage>>,
 }
 
 /// An app in the background apps bubble.
