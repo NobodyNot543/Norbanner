@@ -82,6 +82,7 @@ impl App {
             }
         }
         self.keep_desks_low();
+        self.follow_screen_layout();
         for desk in &mut self.desks {
             desk.check_covered();
             desk.dirty = true;
@@ -90,6 +91,78 @@ impl App {
             self.load_backdrop();
         }
         self.request_desk_items();
+    }
+
+    /// The logical sizes of the desktop's screens, main first.
+    fn screen_sizes(&self) -> Vec<(f32, f32)> {
+        let mut sizes: Vec<(u32, (f32, f32))> = (0..self.desks.len())
+            .map(|i| (self.desk_number(i), self.desks[i].logical_size()))
+            .collect();
+        sizes.sort_by_key(|(number, _)| *number);
+        sizes.into_iter().map(|(_, size)| size).collect()
+    }
+
+    /// Each arrangement of screens keeps its own widgets. When it changes
+    /// (a monitor plugged in or out, another resolution), the current
+    /// widgets stay with the old one and the new one's come back; the first
+    /// time, the current ones fitted to the new screens.
+    fn follow_screen_layout(&mut self) {
+        let sizes = self.screen_sizes();
+        if sizes.is_empty() {
+            return;
+        }
+        let key = widgets::screens_key(&sizes);
+        let old = self.config.desktop.layout_key.clone();
+        if old == key {
+            return;
+        }
+        let current = self.config.desktop.widgets.clone();
+        let next = if old.is_empty() {
+            // The first time: these widgets are this arrangement's; only
+            // ones on a screen that is not here move.
+            if current.iter().any(|w| w.screen as usize >= sizes.len()) {
+                widgets::fit_layout(&current, &sizes, &sizes)
+            } else {
+                current.clone()
+            }
+        } else if let Some(saved) = self.config.desktop.layouts.get(&key) {
+            saved.clone()
+        } else {
+            let from = widgets::key_sizes(&old);
+            widgets::fit_layout(&current, &from, &sizes)
+        };
+        self.desk_focus = None;
+        self.save_config(move |c| {
+            if !old.is_empty() {
+                c.desktop.layouts.insert(old, current);
+            }
+            c.desktop.widgets = next;
+            c.desktop.layout_key = key;
+        });
+        self.mark_desks_dirty();
+    }
+
+    /// Copies this arrangement's widgets, fitted, to every other one saved.
+    fn sync_layouts(&mut self) {
+        let key = self.config.desktop.layout_key.clone();
+        let from = widgets::key_sizes(&key);
+        let current = self.config.desktop.widgets.clone();
+        let others: Vec<String> = self
+            .config
+            .desktop
+            .layouts
+            .keys()
+            .filter(|k| **k != key)
+            .cloned()
+            .collect();
+        self.save_config(move |c| {
+            for other in others {
+                let to = widgets::key_sizes(&other);
+                c.desktop
+                    .layouts
+                    .insert(other, widgets::fit_layout(&current, &from, &to));
+            }
+        });
     }
 
     /// Lists the Desktop folder off the UI thread (and, the first time,
@@ -1041,6 +1114,20 @@ impl App {
             Entry::Icon(6, word("wallpapers").into(), crate::icons::WALLPAPER),
             Entry::Icon(8, word("norbanner_settings").into(), crate::icons::SETTINGS),
         ];
+        // With more than one arrangement of screens saved: copy this one.
+        let mut entries = entries;
+        if self
+            .config
+            .desktop
+            .layouts
+            .keys()
+            .any(|k| *k != self.config.desktop.layout_key)
+        {
+            entries.insert(
+                entries.len() - 1,
+                Entry::Icon(9, word("sync_layouts").into(), crate::icons::CACHED),
+            );
+        }
         let number = self.desk_number(i);
         let choice = crate::menu::show_shell(
             self.menu_ctx(),
@@ -1087,6 +1174,7 @@ impl App {
                 self.mark_all_dirty();
             }
             8 => self.perform(Action::OpenSettings),
+            9 => self.sync_layouts(),
             _ => {}
         }
     }

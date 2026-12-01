@@ -98,6 +98,67 @@ pub struct DeskView {
     pub focus: Option<usize>,
 }
 
+/// The key of an arrangement of screens: their logical sizes, main first.
+#[must_use]
+pub fn screens_key(sizes: &[(f32, f32)]) -> String {
+    sizes
+        .iter()
+        .map(|(w, h)| format!("{}x{}", w.round() as i32, h.round() as i32))
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// The screen sizes a `screens_key` names.
+#[must_use]
+pub fn key_sizes(key: &str) -> Vec<(f32, f32)> {
+    key.split('+')
+        .filter_map(|size| {
+            let (w, h) = size.split_once('x')?;
+            Some((w.parse().ok()?, h.parse().ok()?))
+        })
+        .collect()
+}
+
+/// `widgets` laid out for screens of sizes `from`, fitted to screens of
+/// sizes `to`: those on a screen that is gone move to the main one, sizes
+/// follow the screen's (never under the style's least), and each is moved
+/// aside where it would cover another or leave its screen.
+#[must_use]
+pub fn fit_layout(widgets: &[Widget], from: &[(f32, f32)], to: &[(f32, f32)]) -> Vec<Widget> {
+    let mut placed: Vec<Vec<Rect>> = vec![Vec::new(); to.len()];
+    let mut out = Vec::with_capacity(widgets.len());
+    for widget in widgets {
+        let mut w = widget.clone();
+        let target = if (w.screen as usize) < to.len() {
+            w.screen as usize
+        } else {
+            0
+        };
+        let Some(&(tw, th)) = to.get(target) else {
+            out.push(w);
+            continue;
+        };
+        let (fw, fh) = from
+            .get(w.screen as usize)
+            .copied()
+            .filter(|(fw, fh)| *fw > 0.0 && *fh > 0.0)
+            .unwrap_or((tw, th));
+        let ratio = (tw / fw).min(th / fh);
+        let (mw, mh) = norbanner_config::widget_min_size(&w.kind, &w.style);
+        w.width = (w.width * ratio).max(mw).min(tw * 0.9).max(1.0);
+        w.height = (w.height * ratio).max(mh).min(th * 0.9).max(1.0);
+        w.screen = target as u32;
+        let bounds = Rect::new(0.0, 0.0, tw, th);
+        let want = rect_of(&w, bounds);
+        let spot = free_spot(want, bounds, &placed[target]).unwrap_or(want);
+        w.x = spot.x / tw;
+        w.y = spot.y / th;
+        placed[target].push(spot);
+        out.push(w);
+    }
+    out
+}
+
 /// Where a widget sits on a screen of `bounds`.
 pub fn rect_of(widget: &Widget, bounds: Rect) -> Rect {
     let w = widget.width.min(bounds.w);
@@ -3590,6 +3651,68 @@ mod tests {
         // Already free: it stays.
         let free = Rect::new(600.0, 300.0, 100.0, 100.0);
         assert_eq!(free_spot(free, bounds, &[other]), Some(free));
+    }
+
+    fn sample(screen: u32, x: f32, y: f32, w: f32, h: f32) -> Widget {
+        Widget {
+            kind: "notes".into(),
+            style: "paper".into(),
+            screen,
+            x,
+            y,
+            width: w,
+            height: h,
+            ..Widget::default()
+        }
+    }
+
+    #[test]
+    fn screen_keys_round_trip() {
+        let sizes = [(1536.0, 864.0), (1920.0, 1080.0)];
+        let key = screens_key(&sizes);
+        assert_eq!(key, "1536x864+1920x1080");
+        assert_eq!(key_sizes(&key), sizes);
+    }
+
+    #[test]
+    fn layouts_fit_a_smaller_set_of_screens() {
+        // Two big screens → one laptop screen.
+        let from = [(2560.0, 1440.0), (1920.0, 1080.0)];
+        let to = [(1280.0, 720.0)];
+        let widgets = [
+            sample(0, 0.1, 0.1, 600.0, 400.0),
+            sample(1, 0.1, 0.1, 500.0, 300.0),
+            sample(0, 0.9, 0.9, 400.0, 300.0),
+        ];
+        let fitted = fit_layout(&widgets, &from, &to);
+        let bounds = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        let rects: Vec<Rect> = fitted.iter().map(|w| rect_of(w, bounds)).collect();
+        for (i, (w, r)) in fitted.iter().zip(&rects).enumerate() {
+            // All on the one screen, inside it, smaller than before.
+            assert_eq!(w.screen, 0);
+            assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= 1280.0 && r.bottom() <= 720.0);
+            assert!(w.width <= widgets[i].width);
+            // Not under the style's least size.
+            let (mw, mh) = norbanner_config::widget_min_size("notes", "paper");
+            assert!(w.width >= mw && w.height >= mh);
+            // None covers another.
+            let others: Vec<Rect> = rects
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j != i)
+                .map(|(_, r)| *r)
+                .collect();
+            assert!(!overlaps(*r, &others), "widget {i} covers another");
+        }
+    }
+
+    #[test]
+    fn layouts_keep_their_place_on_the_same_screens() {
+        let sizes = [(1920.0, 1080.0)];
+        let widgets = [sample(0, 0.2, 0.3, 300.0, 200.0)];
+        let fitted = fit_layout(&widgets, &sizes, &sizes);
+        assert!((fitted[0].x - 0.2).abs() < 1e-4 && (fitted[0].y - 0.3).abs() < 1e-4);
+        assert!((fitted[0].width - 300.0).abs() < 1e-4);
     }
 
     #[test]

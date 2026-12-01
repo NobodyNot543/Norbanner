@@ -578,6 +578,15 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
+        "sync_layouts",
+        [
+            "Copy this layout to the other screen setups",
+            "Copiar este diseño a las otras pantallas",
+            "Copier cette disposition aux autres écrans",
+            "Copiar este layout para as outras telas",
+        ],
+    ),
+    (
         "wifi_scanning",
         [
             "Looking for networks…",

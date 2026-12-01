@@ -1451,6 +1451,19 @@ impl App {
             saved.desktop.icons = config.desktop.icons;
             saved.desktop.arrange.clone_from(&config.desktop.arrange);
             saved.desktop.fences.clone_from(&config.desktop.fences);
+            // Each arrangement of screens keeps its widgets; this one's are
+            // always the current ones.
+            saved.desktop.layouts.clone_from(&config.desktop.layouts);
+            saved
+                .desktop
+                .layout_key
+                .clone_from(&config.desktop.layout_key);
+            if !config.desktop.layout_key.is_empty() {
+                saved.desktop.layouts.insert(
+                    config.desktop.layout_key.clone(),
+                    config.desktop.widgets.clone(),
+                );
+            }
             saved
                 .desktop
                 .icon_categories
@@ -1466,6 +1479,8 @@ impl App {
                 self.config.desktop.icons = saved.desktop.icons;
                 self.config.desktop.arrange = saved.desktop.arrange;
                 self.config.desktop.fences = saved.desktop.fences;
+                self.config.desktop.layouts = saved.desktop.layouts;
+                self.config.desktop.layout_key = saved.desktop.layout_key;
                 self.config.desktop.icon_categories = saved.desktop.icon_categories;
                 self.config.desktop.icon_cells = saved.desktop.icon_cells;
                 self.config.theme = saved.theme;
@@ -1482,6 +1497,8 @@ impl App {
                 self.config.desktop.widgets = config.desktop.widgets;
                 self.config.desktop.icons = config.desktop.icons;
                 self.config.desktop.icon_cells = config.desktop.icon_cells;
+                self.config.desktop.layouts = config.desktop.layouts;
+                self.config.desktop.layout_key = config.desktop.layout_key;
             }
         }
         self.config_stamp = std::fs::metadata(&self.config_path)

@@ -588,6 +588,12 @@ section!(
         fences: std::collections::BTreeMap<String, FenceSetting> = std::collections::BTreeMap::new(),
         /// Arrangements the user saved as themes.
         themes: Vec<DesktopTheme> = Vec::new(),
+        /// The widgets of each arrangement of screens (keyed by their sizes,
+        /// main screen first: `1536x864+1920x1080`), so the laptop alone
+        /// and the laptop with a monitor each keep their own desk.
+        layouts: std::collections::BTreeMap<String, Vec<Widget>> = std::collections::BTreeMap::new(),
+        /// The arrangement `widgets` belongs to.
+        layout_key: String = String::new(),
         widgets: Vec<Widget> = vec![
             widget("clock", 0.05, 0.08, 330.0, 170.0),
             widget("music", 0.05, 0.3, 360.0, 150.0),
