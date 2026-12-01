@@ -522,6 +522,31 @@ fn open_uri(uri: &str) {
     }
 }
 
+/// Whether the bar's app `app_id` (a lowercase program path, or
+/// `shell:AppsFolder\<id>`) is the player Windows names `source` ("Spotify.exe",
+/// "Chrome", a Store app's id).
+fn plays_from(app_id: &str, source: &str) -> bool {
+    let id = app_id.to_lowercase();
+    let source = source.to_lowercase();
+    if id == format!("shell:appsfolder\\{source}") {
+        return true;
+    }
+    // A Store app: the same package.
+    if let Some((package, _)) = source.split_once('!') {
+        return id.contains(package);
+    }
+    // A browser's web app when the player is the browser ("Brave" and
+    // `shell:AppsFolder\Brave._crx_…`).
+    if id.starts_with(&format!("shell:appsfolder\\{source}.")) {
+        return true;
+    }
+    // A program: its file name, without ".exe"; a web app's id counts as
+    // its browser's ("Brave._crx_…" plays in brave.exe).
+    let leaf = id.rsplit(['\\', '/']).next().unwrap_or_default();
+    let stem = |s: &str| s.split('.').next().unwrap_or_default().to_string();
+    !leaf.is_empty() && stem(leaf) == stem(&source)
+}
+
 /// The text on the clipboard, if any.
 fn clipboard_text(owner: HWND) -> Option<String> {
     use windows::Win32::System::DataExchange::GetClipboardData;
@@ -2527,6 +2552,7 @@ impl App {
                 self.close_keyboard_drawers();
                 open_uri("ms-settings:privacy-location");
             }
+            Action::OpenPlayer => self.open_player(),
             Action::ToggleBluetooth => self.toggle_bluetooth(),
             Action::BluetoothSearch => {
                 if !self.state.bt_panel.searching {
@@ -2678,6 +2704,47 @@ impl App {
             Action::Quit => self.quit = true,
         }
         self.mark_all_dirty();
+    }
+
+    /// Brings the app that is playing to the front, on whatever desktop it
+    /// is; opens it when it has no window.
+    fn open_player(&mut self) {
+        let Some(source) = self.state.media.as_ref().map(|t| t.app.clone()) else {
+            return;
+        };
+        if source.is_empty() {
+            return;
+        }
+        let found = self
+            .state
+            .desktop_apps
+            .iter()
+            .enumerate()
+            .find_map(|(desktop, apps)| {
+                apps.iter()
+                    .find(|app| plays_from(&app.app_id, &source))
+                    .map(|app| (desktop, app.windows.clone()))
+            });
+        self.close_keyboard_drawers();
+        match found {
+            Some((desktop, windows)) if !windows.is_empty() => {
+                if desktop == self.state.desktops.current {
+                    shell_launcher::activate(&windows);
+                } else {
+                    self.pending_activation = Some((desktop, windows));
+                    desktops::go_to(desktop);
+                }
+            }
+            _ => {
+                // No window: open it (Store and web apps by their id).
+                let id = if source.to_lowercase().ends_with(".exe") {
+                    source
+                } else {
+                    format!("shell:AppsFolder\\{source}")
+                };
+                self.perform(Action::Launch(id));
+            }
+        }
     }
 
     fn activate_app(&mut self, desktop: usize, windows: &[isize]) {
@@ -3841,6 +3908,35 @@ fn wake(control: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn players_match_their_apps() {
+        // Programs by their file name, with or without ".exe".
+        assert!(plays_from(
+            r"c:\users\a\appdata\roaming\spotify\spotify.exe",
+            "Spotify.exe"
+        ));
+        assert!(plays_from(
+            r"c:\program files\google\chrome\application\chrome.exe",
+            "Chrome"
+        ));
+        assert!(!plays_from(r"c:\windows\explorer.exe", "Chrome"));
+        // Browsers and their web apps, either way round.
+        assert!(plays_from(r"shell:AppsFolder\Brave._crx_abc", "Brave"));
+        assert!(plays_from(
+            r"c:\program files\bravesoftware\brave-browser\application\brave.exe",
+            "Brave._crx_abc"
+        ));
+        // Store apps by their package.
+        assert!(plays_from(
+            r"shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify",
+            "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"
+        ));
+        assert!(!plays_from(
+            r"shell:AppsFolder\Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic",
+            "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"
+        ));
+    }
 
     #[test]
     fn knows_its_commands() {

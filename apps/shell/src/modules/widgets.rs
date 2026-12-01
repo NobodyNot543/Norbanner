@@ -327,6 +327,10 @@ pub fn draw(
         }
         w_ui.p.end_tilt(tilt);
         if view.editing {
+            ui.hits
+                .retain(|h| !matches!(&h.kind, crate::ui::HitKind::Click(Action::OpenPlayer)));
+        }
+        if view.editing {
             handles(ui, r, view.focus == Some(i));
         }
     }
@@ -833,6 +837,10 @@ fn cover_art(
     radius: f32,
     main: Color,
 ) {
+    // A click on the cover brings the player forward.
+    if track.is_some() {
+        ui.click(rect, Action::OpenPlayer);
+    }
     match track.and_then(|t| t.artwork.clone()) {
         Some(art) => ui.p.image(art_key(track), &art, rect, radius),
         None => {
@@ -1138,6 +1146,12 @@ fn music_pill(ui: &mut Ui, widget: &Widget, r: Rect) {
     let (ccx, ccy) = (r.x + side / 2.0, r.y + r.h / 2.0);
     let (position, duration) = position_of(track);
     // The cover, round, turning slowly.
+    if track.is_some() {
+        ui.click(
+            Rect::new(ccx - side / 2.0, ccy - side / 2.0, side, side),
+            Action::OpenPlayer,
+        );
+    }
     ui.p.rotated(position * 40.0, ccx, ccy, |painter| {
         let rect = Rect::new(ccx - side / 2.0, ccy - side / 2.0, side, side);
         match track.and_then(|t| t.artwork.clone()) {
@@ -1431,6 +1445,12 @@ fn music_record(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
         Color::rgba(0.0, 0.0, 0.0, 0.5),
         10.0,
     );
+    if track.is_some() {
+        ui.click(
+            Rect::new(dcx - radius, dcy - radius, d, d),
+            Action::OpenPlayer,
+        );
+    }
     ui.p.circle(dcx, dcy, radius, Color::rgba(0.05, 0.05, 0.06, 1.0));
     for k in 0..14 {
         let g = radius * (0.5 + k as f32 * 0.034);
@@ -2170,6 +2190,7 @@ fn music_glass(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     let cover_rect = Rect::new(head.x, head.y, cover, cover);
     match track.and_then(|t| t.artwork.clone()) {
         Some(art) => {
+            ui.click(cover_rect, Action::OpenPlayer);
             ui.p.image(art_key(track), &art, cover_rect, t.rounding.medium)
         }
         None => {
@@ -2268,6 +2289,9 @@ fn music_wave(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
             .to_string()
     });
     let b = Rect::new(r.x, r.y, badge, badge);
+    if track.is_some() {
+        ui.click(b, Action::OpenPlayer);
+    }
     ui.p.circle(
         b.x + badge / 2.0,
         b.y + badge / 2.0,

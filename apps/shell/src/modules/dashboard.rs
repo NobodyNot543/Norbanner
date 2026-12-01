@@ -414,6 +414,14 @@ fn media_card(ui: &mut Ui, rect: Rect) {
             );
         }
     }
+    // A click on the cover brings the player forward (the lyrics switch,
+    // after it, keeps its corner).
+    if track.is_some() {
+        ui.click(
+            Rect::new(cx - cover / 2.0, cy - cover / 2.0, cover, cover),
+            Action::OpenPlayer,
+        );
+    }
     // Lyrics island switch, in the corner: filled while it is on.
     let lyrics_on = ui.config.dashboard.lyrics;
     let switch = t.icon.medium + t.padding.small * 2.0;

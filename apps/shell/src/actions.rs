@@ -71,6 +71,9 @@ pub enum Action {
     WifiReveal,
     /// Windows' location settings (Wi-Fi lists depend on them).
     OpenLocationSettings,
+    /// Brings the app that is playing to the front (opens it if it has no
+    /// window): a click on a song's cover.
+    OpenPlayer,
     /// Opens or closes the Bluetooth panel beside the bar's Bluetooth icon.
     ToggleBluetooth,
     /// Looks for Bluetooth devices nearby.
