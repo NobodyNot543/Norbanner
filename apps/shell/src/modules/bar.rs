@@ -28,6 +28,8 @@ pub struct BarState {
     pub app_tiles: Vec<(Rect, crate::state::DesktopApp)>,
     /// The tray button last frame, for the background apps bubble.
     pub tray: Option<Rect>,
+    /// The network icon last frame, for the Wi-Fi panel.
+    pub network: Option<Rect>,
 }
 
 impl Default for BarState {
@@ -37,6 +39,7 @@ impl Default for BarState {
             selector_shown: false,
             app_tiles: Vec::new(),
             tray: None,
+            network: None,
         }
     }
 }
@@ -216,6 +219,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
 
     state.app_tiles.clear();
     state.tray = None;
+    state.network = None;
     let mut y = bar.y + v_padding;
     for (entry, height) in entries.iter().zip(&heights) {
         if height.is_some_and(|h| h <= 0.0) {
@@ -237,7 +241,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
                 tray(ui, rect);
             }
             Entry::Clock => clock(ui, rect, fit),
-            Entry::StatusIcons => status_icons(ui, rect),
+            Entry::StatusIcons => status_icons(ui, rect, state),
             Entry::Power => power_button(ui, rect),
         }
         y += h + spacing;
@@ -708,7 +712,7 @@ fn battery_capsule(ui: &mut Ui, area: Rect, percent: u8, charging: bool) {
     );
 }
 
-fn status_icons(ui: &mut Ui, rect: Rect) {
+fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState) {
     let t = *ui.t;
     let pal = *ui.pal;
     let (a, _) = accents(ui);
@@ -750,7 +754,9 @@ fn status_icons(ui: &mut Ui, rect: Rect) {
                 let colour = if online { a } else { pal.outline };
                 let icon = network_icon(ui.state.network);
                 ui.p.icon(icon, cx, cy, t.icon.small, 1.0, colour);
-                ui.click(cell, Action::OpenNetworkSettings);
+                // The Wi-Fi panel comes out beside it.
+                state.network = Some(cell);
+                ui.click(cell, Action::ToggleWifi);
             }
             Status::Bluetooth => {
                 let (icon, colour) = if ui.state.bluetooth == Some(true) {

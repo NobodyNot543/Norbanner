@@ -578,6 +578,123 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
+        "wifi_scanning",
+        [
+            "Looking for networks…",
+            "Buscando redes…",
+            "Recherche de réseaux…",
+            "Procurando redes…",
+        ],
+    ),
+    (
+        "wifi_no_adapter",
+        [
+            "No Wi-Fi adapter",
+            "No hay adaptador Wi-Fi",
+            "Aucun adaptateur Wi-Fi",
+            "Nenhum adaptador Wi-Fi",
+        ],
+    ),
+    (
+        "wifi_off",
+        [
+            "Wi-Fi is off",
+            "El Wi-Fi está apagado",
+            "Le Wi-Fi est désactivé",
+            "O Wi-Fi está desligado",
+        ],
+    ),
+    (
+        "wifi_none",
+        [
+            "No networks nearby",
+            "No hay redes cerca",
+            "Aucun réseau à proximité",
+            "Nenhuma rede por perto",
+        ],
+    ),
+    (
+        "wifi_location",
+        [
+            "Windows hides the networks from desktop apps while location is off for them.",
+            "Windows oculta las redes a las apps de escritorio mientras la ubicación esté apagada para ellas.",
+            "Windows masque les réseaux aux applications de bureau tant que la localisation leur est désactivée.",
+            "O Windows oculta as redes dos apps da área de trabalho enquanto a localização estiver desligada para eles.",
+        ],
+    ),
+    (
+        "wifi_open_location",
+        [
+            "Location settings",
+            "Ajustes de ubicación",
+            "Paramètres de localisation",
+            "Configurações de localização",
+        ],
+    ),
+    (
+        "wifi_connected",
+        ["Connected", "Conectado", "Connecté", "Conectado"],
+    ),
+    ("wifi_saved", ["Saved", "Guardada", "Enregistré", "Salva"]),
+    (
+        "wifi_secured",
+        ["Secured", "Protegida", "Sécurisé", "Protegida"],
+    ),
+    ("wifi_open_network", ["Open", "Abierta", "Ouvert", "Aberta"]),
+    (
+        "wifi_connect",
+        ["Connect", "Conectar", "Se connecter", "Conectar"],
+    ),
+    (
+        "wifi_disconnect",
+        ["Disconnect", "Desconectar", "Se déconnecter", "Desconectar"],
+    ),
+    ("wifi_forget", ["Forget", "Olvidar", "Oublier", "Esquecer"]),
+    (
+        "wifi_password",
+        ["Password", "Contraseña", "Mot de passe", "Senha"],
+    ),
+    (
+        "wifi_joining",
+        ["Connecting…", "Conectando…", "Connexion…", "Conectando…"],
+    ),
+    (
+        "wifi_wrong",
+        [
+            "Wrong password",
+            "Contraseña incorrecta",
+            "Mot de passe incorrect",
+            "Senha incorreta",
+        ],
+    ),
+    (
+        "wifi_failed",
+        [
+            "Could not connect",
+            "No se pudo conectar",
+            "Connexion impossible",
+            "Não foi possível conectar",
+        ],
+    ),
+    (
+        "wifi_unavailable",
+        [
+            "The network is out of range",
+            "La red ya no está al alcance",
+            "Le réseau est hors de portée",
+            "A rede está fora de alcance",
+        ],
+    ),
+    (
+        "wifi_settings",
+        [
+            "Network settings",
+            "Configuración de red",
+            "Paramètres réseau",
+            "Configurações de rede",
+        ],
+    ),
+    (
         "mixer_empty",
         [
             "No app is playing sound",

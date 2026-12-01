@@ -54,6 +54,23 @@ pub enum Action {
     MixerMute(u64),
     /// Opens or closes the volume mixer beside the volume slider.
     ToggleMixer,
+    /// Opens or closes the Wi-Fi panel beside the bar's network icon.
+    ToggleWifi,
+    /// Looks for networks again.
+    WifiRefresh,
+    /// Turns the Wi-Fi radio on or off.
+    WifiRadio(bool),
+    /// Opens (or closes) a network's row in the Wi-Fi panel.
+    WifiSelect(String),
+    /// Joins the open row's network (with the typed password if it asks).
+    WifiConnect,
+    WifiDisconnect,
+    /// Forgets a saved network (its profile and password).
+    WifiForget(String),
+    /// Shows or hides the typed password.
+    WifiReveal,
+    /// Windows' location settings (Wi-Fi lists depend on them).
+    OpenLocationSettings,
     /// Opens the background apps bubble (a click on the tray button).
     ShowTrayBubble,
     /// Brings forward (or opens) a background app from the tray bubble.

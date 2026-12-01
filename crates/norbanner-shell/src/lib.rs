@@ -32,4 +32,5 @@ pub mod user_fonts;
 pub mod userassist;
 pub mod wallpaper;
 pub mod watch;
+pub mod wifi;
 pub mod workarea;

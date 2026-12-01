@@ -136,6 +136,10 @@ enum Work {
     Tray(Vec<norbanner_shell::tray_apps::TrayApp>),
     /// The apps with sound, for the volume mixer.
     Mixer(Vec<norbanner_shell::mixer::AppVolume>),
+    /// A Wi-Fi scan.
+    Wifi(norbanner_shell::wifi::Report),
+    /// How joining a network went.
+    WifiJoined(String, norbanner_shell::wifi::Outcome),
     Brightness(isize, f32),
     /// The bar's pins, rebuilt after `bar.pins` changed.
     Pins(Vec<norbanner_shell::pins::Pin>),
@@ -272,6 +276,7 @@ pub fn is_known_command(command: &str) -> bool {
             | ["desktop", "edit", "on" | "off"]
             | ["workspace", _]
             | ["osd", "show" | "mixer"]
+            | ["wifi", "toggle" | "open" | "close"]
             | ["update", "available", _]
     )
 }
@@ -657,6 +662,8 @@ pub struct App {
     /// is still on its way.
     mixer_asked: Option<Instant>,
     mixer_pending: bool,
+    /// When the Wi-Fi panel last asked for a scan.
+    wifi_scanned: Option<Instant>,
     pub quit: bool,
 }
 
@@ -778,6 +785,7 @@ impl App {
             seen_counter: 0,
             mixer_asked: None,
             mixer_pending: false,
+            wifi_scanned: None,
             quit: false,
             config_stamp: std::fs::metadata(&config_path)
                 .and_then(|m| m.modified())
@@ -1863,13 +1871,144 @@ impl App {
     fn close_keyboard_drawers(&mut self) {
         let now = Instant::now();
         let scale = self.config.appearance.anim_scale;
+        // The Wi-Fi panel forgets what was typed in it.
+        self.state.wifi.password.clear();
+        self.state.wifi.selected = None;
+        self.state.wifi.reveal = false;
         for screen in &mut self.screens {
             screen.launcher.set(false, scale, now);
             screen.session.set(false, scale, now);
+            screen.wifi.set(false, scale, now);
             screen.set_activatable(false);
             screen.dirty = true;
         }
         self.keyboard = None;
+    }
+
+    /// Opens the Wi-Fi panel on the pointer's screen (it takes the keyboard,
+    /// for passwords), or closes it.
+    fn toggle_wifi(&mut self) {
+        if self.screens.iter().any(|s| s.wifi.wanted) {
+            self.close_keyboard_drawers();
+            return;
+        }
+        let Some(i) = self.pointer_screen() else {
+            return;
+        };
+        self.close_keyboard_drawers();
+        let (scale, now) = (self.config.appearance.anim_scale, Instant::now());
+        self.state.wifi.problem = None;
+        self.state.wifi.asks_password = false;
+        let screen = &mut self.screens[i];
+        screen.wifi.set(true, scale, now);
+        screen.set_activatable(true);
+        screen.dirty = true;
+        let (hwnd, id) = (screen.hwnd, screen.id());
+        let front = tracker::foreground_window();
+        if !self.screens.iter().any(|s| s.id() == front) {
+            self.previous_front = front;
+        }
+        self.keyboard = Some(id);
+        take_focus(hwnd);
+        self.wifi_work(|| None);
+    }
+
+    /// Runs `job` (a Wi-Fi change) and then a scan, off the UI thread.
+    fn wifi_work(&mut self, job: impl FnOnce() -> Option<Work> + Send + 'static) {
+        self.state.wifi.scanning = true;
+        self.wifi_scanned = Some(Instant::now());
+        let tx = self.work_tx.clone();
+        let control = self.control.0 as isize;
+        let _ = thread::Builder::new().name("wifi".into()).spawn(move || {
+            // SAFETY: COM for this worker thread only.
+            let _ =
+                unsafe { CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+            let post = || {
+                // SAFETY: As in `start_workers`.
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                        Some(HWND(control as *mut _)),
+                        WM_WORKER,
+                        WPARAM(0),
+                        LPARAM(0),
+                    );
+                }
+            };
+            if let Some(work) = job() {
+                let _ = tx.send(work);
+                post();
+            }
+            let _ = tx.send(Work::Wifi(norbanner_shell::wifi::scan()));
+            post();
+        });
+    }
+
+    /// Joins the open row's network, with the typed password if it asks
+    /// for one (handed to Windows and dropped here).
+    fn wifi_connect(&mut self) {
+        let view = &mut self.state.wifi;
+        let Some(ssid) = view.selected.clone() else {
+            return;
+        };
+        let connected = view
+            .report
+            .as_ref()
+            .is_some_and(|r| r.networks.iter().any(|n| n.ssid == ssid && n.connected));
+        if view.joining.is_some() || connected {
+            return;
+        }
+        let password = if view.asks_password {
+            if view.password.is_empty() {
+                return;
+            }
+            Some(std::mem::take(&mut view.password))
+        } else {
+            None
+        };
+        view.joining = Some(ssid.clone());
+        view.problem = None;
+        view.reveal = false;
+        self.mark_all_dirty();
+        self.wifi_work(move || {
+            let outcome = norbanner_shell::wifi::connect(&ssid, password.as_deref());
+            Some(Work::WifiJoined(ssid, outcome))
+        });
+    }
+
+    /// A key while the Wi-Fi panel is open; `false` if it is not its.
+    fn wifi_key(
+        &mut self,
+        vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY,
+        ctrl: bool,
+    ) -> bool {
+        match vk {
+            VK_ESCAPE => {
+                if self.state.wifi.selected.is_some() {
+                    self.state.wifi.selected = None;
+                    self.state.wifi.password.clear();
+                } else {
+                    self.close_keyboard_drawers();
+                }
+            }
+            VK_RETURN => self.wifi_connect(),
+            VK_BACK => {
+                if ctrl {
+                    self.state.wifi.password.clear();
+                } else {
+                    self.state.wifi.password.pop();
+                }
+            }
+            _ if ctrl && vk.0 == u16::from(b'V') => {
+                let typing = self.state.wifi.asks_password && self.state.wifi.selected.is_some();
+                if typing && let Some(text) = clipboard_text(self.control) {
+                    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+                    self.state.wifi.password.push_str(&text);
+                }
+            }
+            _ => return false,
+        }
+        self.mark_all_dirty();
+        true
     }
 
     fn toggle_launcher(&mut self) {
@@ -2223,6 +2362,69 @@ impl App {
                 self.show_osd();
                 self.mark_all_dirty();
             }
+            Action::ToggleWifi => self.toggle_wifi(),
+            Action::WifiRefresh => {
+                if !self.state.wifi.scanning {
+                    self.wifi_work(|| None);
+                    self.mark_all_dirty();
+                }
+            }
+            Action::WifiRadio(on) => {
+                if let Some(report) = &mut self.state.wifi.report {
+                    report.on = on;
+                    if !on {
+                        report.networks.clear();
+                    }
+                }
+                self.state.wifi.selected = None;
+                self.mark_all_dirty();
+                self.wifi_work(move || {
+                    norbanner_shell::wifi::set_radio(on);
+                    None
+                });
+            }
+            Action::WifiSelect(ssid) => {
+                let view = &mut self.state.wifi;
+                if view.selected.as_deref() == Some(ssid.as_str()) {
+                    view.selected = None;
+                } else {
+                    view.asks_password = view.report.as_ref().is_some_and(|r| {
+                        r.networks
+                            .iter()
+                            .any(|n| n.ssid == ssid && n.secured && !n.saved && !n.connected)
+                    });
+                    view.selected = Some(ssid);
+                }
+                view.password.clear();
+                view.problem = None;
+                view.reveal = false;
+                self.mark_all_dirty();
+            }
+            Action::WifiConnect => self.wifi_connect(),
+            Action::WifiDisconnect => {
+                self.state.wifi.selected = None;
+                self.mark_all_dirty();
+                self.wifi_work(|| {
+                    norbanner_shell::wifi::disconnect();
+                    None
+                });
+            }
+            Action::WifiForget(ssid) => {
+                self.state.wifi.selected = None;
+                self.mark_all_dirty();
+                self.wifi_work(move || {
+                    norbanner_shell::wifi::forget(&ssid);
+                    None
+                });
+            }
+            Action::WifiReveal => {
+                self.state.wifi.reveal = !self.state.wifi.reveal;
+                self.mark_all_dirty();
+            }
+            Action::OpenLocationSettings => {
+                self.close_keyboard_drawers();
+                open_uri("ms-settings:privacy-location");
+            }
             Action::ToggleMixer => {
                 let (scale, now) = (self.config.appearance.anim_scale, Instant::now());
                 if let Some(i) = self.pointer_screen() {
@@ -2370,6 +2572,7 @@ impl App {
                     "launcher" => self.screens.iter().any(|s| s.launcher.wanted),
                     "session" => self.screens.iter().any(|s| s.session.wanted),
                     "dashboard" => self.screens.iter().any(|s| s.dashboard.wanted),
+                    "wifi" => self.screens.iter().any(|s| s.wifi.wanted),
                     _ => false,
                 };
                 let want = match *verb {
@@ -2382,6 +2585,7 @@ impl App {
                         "launcher" => self.toggle_launcher(),
                         "session" => self.toggle_session(),
                         "dashboard" => self.toggle_dashboard(),
+                        "wifi" => self.toggle_wifi(),
                         _ => {}
                     }
                 }
@@ -2557,6 +2761,19 @@ impl App {
             Event::MouseLeave { .. } => {}
             Event::Key { vk, ctrl, shift } => self.key(vk, ctrl, shift),
             Event::Char(c) => {
+                if self.screens.iter().any(|s| s.wifi.wanted) {
+                    let view = &mut self.state.wifi;
+                    if view.asks_password
+                        && view.selected.is_some()
+                        && view.joining.is_none()
+                        && !c.is_control()
+                        && view.password.chars().count() < 64
+                    {
+                        view.password.push(c);
+                        self.mark_all_dirty();
+                    }
+                    return;
+                }
                 if self.screens.iter().any(|s| s.launcher.wanted) {
                     self.launcher.type_text(&c.to_string());
                     self.launcher.refresh(&self.state.apps, &self.config);
@@ -2593,6 +2810,12 @@ impl App {
             }
             Event::Timer(TIMER_POLL) => {
                 self.mixer_tick();
+                // The Wi-Fi panel's spinner turns while it works.
+                if self.state.wifi.scanning || self.state.wifi.joining.is_some() {
+                    for screen in &mut self.screens {
+                        screen.dirty |= screen.wifi.wanted;
+                    }
+                }
                 // The launcher's Settings button breathes until it is used.
                 if !self.config.launcher.settings_seen {
                     for screen in &mut self.screens {
@@ -2691,6 +2914,9 @@ impl App {
         let session_open = self.screens.iter().any(|s| s.session.wanted);
         let shown = self.config.launcher.max_shown as usize;
         let vk = windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY(vk);
+        if self.screens.iter().any(|s| s.wifi.wanted) && self.wifi_key(vk, ctrl) {
+            return;
+        }
         if launcher_open {
             match vk {
                 VK_ESCAPE | VK_BACK
@@ -2857,6 +3083,59 @@ impl App {
                     }
                     self.mark_all_dirty();
                 }
+                Work::Wifi(mut report) => {
+                    let view = &mut self.state.wifi;
+                    view.scanning = false;
+                    // Rows keep their places between scans (signals wander):
+                    // the connected one first, then as they were, new ones
+                    // after.
+                    if let Some(old) = &view.report {
+                        let rank = |ssid: &str| {
+                            old.networks
+                                .iter()
+                                .position(|n| n.ssid == ssid)
+                                .unwrap_or(usize::MAX)
+                        };
+                        report
+                            .networks
+                            .sort_by_key(|n| (!n.connected, rank(&n.ssid)));
+                    }
+                    // The open row stays open while its network is listed.
+                    if let Some(selected) = &view.selected
+                        && view.joining.is_none()
+                        && !report.networks.iter().any(|n| &n.ssid == selected)
+                    {
+                        view.selected = None;
+                    }
+                    view.report = Some(report);
+                    self.mark_all_dirty();
+                }
+                Work::WifiJoined(ssid, outcome) => {
+                    use norbanner_shell::wifi::Outcome;
+                    let view = &mut self.state.wifi;
+                    view.joining = None;
+                    match outcome {
+                        Outcome::Connected => {
+                            if view.selected.as_deref() == Some(ssid.as_str()) {
+                                view.selected = None;
+                            }
+                            view.problem = None;
+                        }
+                        Outcome::NeedsPassword => {
+                            view.selected = Some(ssid);
+                            view.asks_password = true;
+                            view.problem = None;
+                        }
+                        other => {
+                            view.selected = Some(ssid);
+                            if other == Outcome::WrongPassword {
+                                view.asks_password = true;
+                            }
+                            view.problem = Some(other);
+                        }
+                    }
+                    self.mark_all_dirty();
+                }
                 Work::Mixer(apps) => {
                     self.mixer_pending = false;
                     let entries: Vec<crate::state::MixerEntry> = apps
@@ -2907,6 +3186,17 @@ impl App {
 
     /// Once a second: the clock, battery, resources and the config file.
     fn second(&mut self) {
+        // The open Wi-Fi panel looks again now and then.
+        let wifi_open = self.screens.iter().any(|s| s.wifi.wanted);
+        if wifi_open
+            && !self.state.wifi.scanning
+            && self.state.wifi.joining.is_none()
+            && self
+                .wifi_scanned
+                .is_none_or(|at| at.elapsed() > Duration::from_secs(15))
+        {
+            self.wifi_work(|| None);
+        }
         let clock = Clock::now();
         // Some changes (a slideshow, Spotlight) may not announce themselves.
         if clock.second.is_multiple_of(10) {

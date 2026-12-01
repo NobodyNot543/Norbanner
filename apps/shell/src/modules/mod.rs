@@ -13,6 +13,7 @@ pub mod session;
 pub mod tray;
 pub mod update;
 pub mod widgets;
+pub mod wifi;
 pub mod window_list;
 
 use std::time::Instant;

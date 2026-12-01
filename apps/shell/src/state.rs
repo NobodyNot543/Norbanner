@@ -147,6 +147,8 @@ pub struct SystemState {
     pub tray: Vec<TrayEntry>,
     /// Apps with sound on the default speakers, for the mixer.
     pub mixer: Vec<MixerEntry>,
+    /// The Wi-Fi panel.
+    pub wifi: WifiView,
     /// Pictures of windows for the windows panel: the image cache key and
     /// the picture, per window handle.
     pub previews: HashMap<isize, (u64, Arc<IconImage>)>,
@@ -175,6 +177,57 @@ pub struct SystemState {
     /// A newer Norbanner on GitHub (its version), until the user opens
     /// Settings to install it or closes the bubble.
     pub update: Option<String>,
+}
+
+/// The Wi-Fi panel's state.
+#[derive(Default)]
+pub struct WifiView {
+    /// The last scan.
+    pub report: Option<norbanner_shell::wifi::Report>,
+    pub scanning: bool,
+    /// The network whose row is open (its buttons, its password field).
+    pub selected: Option<String>,
+    /// The open row asks for a password.
+    pub asks_password: bool,
+    /// What is typed in the password field. It lives only while the panel
+    /// is open (it is handed to Windows on connecting); never saved or
+    /// logged.
+    pub password: String,
+    /// The password shows as text instead of dots.
+    pub reveal: bool,
+    /// The network being joined.
+    pub joining: Option<String>,
+    /// What went wrong joining the open row.
+    pub problem: Option<norbanner_shell::wifi::Outcome>,
+}
+
+/// What the panel draws of `WifiView`: the password itself only when it
+/// is shown, its length otherwise.
+pub struct WifiLight {
+    pub joining: Option<String>,
+    pub asks_password: bool,
+    pub problem: Option<norbanner_shell::wifi::Outcome>,
+    pub reveal: bool,
+    pub length: usize,
+    pub shown: String,
+}
+
+impl WifiView {
+    #[must_use]
+    pub fn light(&self) -> WifiLight {
+        WifiLight {
+            joining: self.joining.clone(),
+            asks_password: self.asks_password,
+            problem: self.problem,
+            reveal: self.reveal,
+            length: self.password.chars().count(),
+            shown: if self.reveal {
+                self.password.clone()
+            } else {
+                String::new()
+            },
+        }
+    }
 }
 
 /// An app in the volume mixer.

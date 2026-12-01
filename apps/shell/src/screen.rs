@@ -53,7 +53,7 @@ use crate::{
         osd::{self, OsdState},
         place,
         session::{self, SessionState},
-        tray, update, window_list,
+        tray, update, wifi, window_list,
     },
     render::{BlobScene, Gpu, Surface},
     state::SystemState,
@@ -219,6 +219,8 @@ pub struct Screen {
     pub tray: Drawer,
     /// The bubble about a newer version, at the bar's lower end.
     pub update: Drawer,
+    /// The Wi-Fi panel beside the bar's network icon.
+    pub wifi: Drawer,
     /// The panel listing an app's windows, beside its tile.
     pub windows: Drawer,
     /// Which app that panel lists, and the height it opens at.
@@ -264,6 +266,7 @@ pub struct Placements {
     pub lyrics: Placement,
     pub tray: Placement,
     pub update: Placement,
+    pub wifi: Placement,
     pub windows: Placement,
     /// Where each drawer would be fully open (for hover triggers).
     pub dashboard_open: Rect,
@@ -322,6 +325,7 @@ impl Screen {
             session: Drawer::default(),
             osd: Drawer::default(),
             mixer: Drawer::default(),
+            wifi: Drawer::default(),
             lyrics: Drawer::default(),
             tray: Drawer::default(),
             update: Drawer::default(),
@@ -409,6 +413,7 @@ impl Screen {
             self.lyrics.set(false, anim_scale, now);
             self.tray.set(false, anim_scale, now);
             self.update.set(false, anim_scale, now);
+            self.wifi.set(false, anim_scale, now);
             self.windows.set(false, anim_scale, now);
         } else if self.hidden {
             // SAFETY: Shows our own window again without focusing it.
@@ -429,6 +434,7 @@ impl Screen {
             || self.lyrics.animating(now)
             || self.tray.animating(now)
             || self.update.animating(now)
+            || self.wifi.animating(now)
             || self.windows.animating(now)
             || self.bar_width.animating(now)
             || self.fullscreen.animating(now)
@@ -593,6 +599,7 @@ impl Screen {
             tray: {
                 let (tw, th) = tray::size(ctx);
                 let along = self.bar_state.tray.map_or(center_y, |r| r.center().1);
+                let along = clear_of_corners(inner, along, th, radius);
                 place(
                     inner,
                     Edge::Left,
@@ -600,6 +607,21 @@ impl Screen {
                     tw,
                     th,
                     self.tray.progress(now),
+                    radius,
+                    k,
+                )
+            },
+            wifi: {
+                let (fw, fh) = wifi::size(ctx);
+                let along = self.bar_state.network.map_or(center_y, |r| r.center().1);
+                let along = clear_of_corners(inner, along, fh, radius);
+                place(
+                    inner,
+                    Edge::Left,
+                    along,
+                    fw,
+                    fh,
+                    self.wifi.progress(now),
                     radius,
                     k,
                 )
@@ -662,6 +684,7 @@ impl Screen {
             self.placements.lyrics,
             self.placements.tray,
             self.placements.update,
+            self.placements.wifi,
             self.placements.windows,
         ]
         .iter()
@@ -835,6 +858,7 @@ impl Screen {
             drawer(&mut ui, &placements.mixer, mixer::draw);
             drawer(&mut ui, &placements.update, update::draw);
             drawer(&mut ui, &placements.tray, tray::draw);
+            drawer(&mut ui, &placements.wifi, wifi::draw);
             let window_app = window_app.as_ref().map(|(_, app)| app);
             drawer(&mut ui, &placements.windows, |ui, r| {
                 window_list::draw(ui, r, window_app);
@@ -860,6 +884,19 @@ fn is_dark(palette: &Palette) -> bool {
 }
 
 /// Draws a drawer's content clipped to the part that has come out.
+/// Moves a side bubble of height `h` centred at `along` so it stays a
+/// corner's radius away from the frame's top and bottom: touching them, its
+/// shape would melt into the frame's corner and look torn.
+fn clear_of_corners(inner: Rect, along: f32, h: f32, radius: f32) -> f32 {
+    let low = inner.y + radius + h / 2.0;
+    let high = inner.bottom() - radius - h / 2.0;
+    if low > high {
+        inner.y + inner.h / 2.0
+    } else {
+        along.clamp(low, high)
+    }
+}
+
 fn drawer(ui: &mut Ui, placement: &Placement, f: impl FnOnce(&mut Ui, Rect)) {
     if placement.blob.is_none() || placement.clip.w < 1.0 || placement.clip.h < 1.0 {
         return;
