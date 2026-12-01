@@ -6,6 +6,64 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.44]
+
+### English
+
+- Wi-Fi panel: a click on the bar's network icon opens it beside the
+  icon, with the networks around (signal, saved, open or secured), a
+  password field for new ones (handed to Windows, never kept), connect,
+  disconnect, forget and the radio's switch.
+- Bluetooth panel: a click on the bar's Bluetooth icon shows the paired
+  devices (connected first) and searches for new ones nearby; pair,
+  remove, and connect or disconnect headphones and speakers.
+- Volume mixer: a button under the volume slider opens a bubble with
+  each app's volume on its own horizontal slider; a click on an app's
+  icon mutes it.
+- Each arrangement of screens keeps its own desktop: plugging a monitor
+  in or out brings that arrangement's widgets back, and the first time
+  they are fitted to the screens, inside them and without covering each
+  other. The desktop menu can copy a layout to the other arrangements.
+- A click on a song's cover (widgets and dashboard) brings its player
+  forward.
+- New music styles: Spectrum (bars of the song), Record (the whole disc)
+  and Front (the cover fills the card). New notes styles: List, Sticky
+  and Terminal.
+- Side bubbles near the frame's top or bottom melt into it with a curve.
+- The launcher's Settings gear breathes until Settings is first opened.
+- A longer README with screenshots of the launcher, dashboard, desktop
+  editor, menu and Settings.
+
+### Español
+
+- Panel de Wi-Fi: un clic en el icono de red de la barra lo abre a su
+  lado, con las redes cercanas (señal, guardada, abierta o protegida), un
+  campo de contraseña para las nuevas (va directa a Windows, no se
+  guarda), conectar, desconectar, olvidar y el interruptor del Wi-Fi.
+- Panel de Bluetooth: un clic en el icono de Bluetooth de la barra
+  muestra los dispositivos vinculados (los conectados primero) y busca
+  los nuevos cercanos; vincular, desvincular, y conectar o desconectar
+  auriculares y altavoces.
+- Mezclador de volumen: un botón bajo el volumen abre una burbuja con el
+  volumen de cada app en su propio deslizador horizontal; un clic en el
+  icono de una app la silencia.
+- Cada configuración de pantallas guarda su propio escritorio: al
+  conectar o desconectar un monitor vuelven los widgets de esa
+  configuración, y la primera vez se ajustan a las pantallas, dentro de
+  ellas y sin taparse. El menú del escritorio puede copiar un diseño a
+  las demás configuraciones.
+- Un clic en la portada de la canción (widgets y panel) trae al frente
+  la app que la reproduce.
+- Nuevos estilos de música: Espectro (barras de la canción), Disco (el
+  vinilo entero) y Portada (la carátula llena la tarjeta). Nuevos estilos
+  de notas: Lista, Pósit y Terminal.
+- Las burbujas laterales cerca del borde superior o inferior del marco
+  se funden con él en una curva.
+- El engranaje de Ajustes del lanzador respira hasta que se abre
+  Ajustes por primera vez.
+- Un README más completo, con capturas del lanzador, el panel, el editor
+  del escritorio, el menú y la configuración.
+
 ## [0.1.43]
 
 ### English
