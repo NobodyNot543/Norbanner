@@ -64,6 +64,8 @@ export interface Config {
     enabled: boolean; showOnHover: boolean; dragThreshold: number; resourceUpdateInterval: number;
     /** The lyrics island, how its lyrics move, and the dashboard's size (1 = normal). */
     lyrics: boolean; lyricsAnimation: LyricsAnimation; scale: number;
+    /** How the playing song looks: the cover filling the card, or round. */
+    mediaStyle?: "front" | "classic";
   };
   launcher: {
     enabled: boolean; showOnHover: boolean; dragThreshold: number; maxShown: number;

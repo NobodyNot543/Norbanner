@@ -531,9 +531,22 @@ fn plays_from(app_id: &str, source: &str) -> bool {
     if id == format!("shell:appsfolder\\{source}") {
         return true;
     }
-    // A Store app: the same package.
-    if let Some((package, _)) = source.split_once('!') {
-        return id.contains(package);
+    // A Store app: the same package. Its window may be known by its program
+    // path, where the version sits between the package's name and its
+    // publisher (`…\windowsapps\spotifyab.spotifymusic_1.2.3_x64__zpdnek…\
+    // spotify.exe`), or by the program's name alone.
+    if let Some((family, app)) = source.split_once('!') {
+        if id.contains(family) {
+            return true;
+        }
+        if let Some((name, publisher)) = family.rsplit_once('_')
+            && id.contains(&format!("{name}_"))
+            && id.contains(&format!("__{publisher}"))
+        {
+            return true;
+        }
+        let leaf = id.rsplit(['\\', '/']).next().unwrap_or_default();
+        return leaf.trim_end_matches(".exe") == app;
     }
     // A browser's web app when the player is the browser ("Brave" and
     // `shell:AppsFolder\Brave._crx_…`).
@@ -3921,6 +3934,12 @@ mod tests {
             "Chrome"
         ));
         assert!(!plays_from(r"c:\windows\explorer.exe", "Chrome"));
+        // A Store app's window known by its program's path (the version
+        // between its name and publisher).
+        assert!(plays_from(
+            r"c:\program files\windowsapps\spotifyab.spotifymusic_1.255.505.0_x64__zpdnekdrzrea0\spotify.exe",
+            "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"
+        ));
         // Browsers and their web apps, either way round.
         assert!(plays_from(r"shell:AppsFolder\Brave._crx_abc", "Brave"));
         assert!(plays_from(

@@ -269,6 +269,9 @@ section!(
         /// (the word being sung stands out), `line` (whole lines slide in)
         /// or `fade` (lines fade into each other).
         lyrics_animation: String = "sweep".into(),
+        /// How the playing song looks: `front` (the cover fills the card,
+        /// the title over it) or `classic` (a round cover in a progress arc).
+        media_style: String = "front".into(),
         /// Size of the dashboard, 1 = normal.
         scale: f32 = 1.0,
     }
@@ -645,9 +648,12 @@ impl Config {
         self.dashboard.scale = self.dashboard.scale.clamp(0.7, 1.5);
         if !matches!(
             self.dashboard.lyrics_animation.as_str(),
-            "sweep" | "word" | "line" | "fade"
+            "beautiful" | "sweep" | "word" | "line" | "fade"
         ) {
             self.dashboard.lyrics_animation = "sweep".into();
+        }
+        if !matches!(self.dashboard.media_style.as_str(), "front" | "classic") {
+            self.dashboard.media_style = "front".into();
         }
         if !matches!(
             self.desktop.hover_effect.as_str(),

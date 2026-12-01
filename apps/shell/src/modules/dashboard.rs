@@ -375,9 +375,55 @@ fn resources_card(ui: &mut Ui, rect: Rect) {
     }
 }
 
+/// The playing song in the front style, as the music widget's: the cover
+/// fills the card with the title over it, the progress and the controls;
+/// the lyrics switch keeps its corner. A click on the cover brings the
+/// player forward.
+fn media_front(ui: &mut Ui, rect: Rect) {
+    let t = *ui.t;
+    let pal = *ui.pal;
+    let radius = t.rounding.extra_large * 2.0;
+    ui.card(rect, radius);
+    let widget = norbanner_config::Widget {
+        kind: "music".into(),
+        style: "front".into(),
+        ..Default::default()
+    };
+    super::widgets::music_front_at(ui, &widget, rect, rect.inset(t.padding.large), radius);
+    // The lyrics switch, readable over any cover.
+    let lyrics_on = ui.config.dashboard.lyrics;
+    let switch = t.icon.medium + t.padding.small * 2.0;
+    ui.icon_button(
+        Rect::new(
+            rect.right() - switch - t.padding.medium,
+            rect.y + t.padding.medium,
+            switch,
+            switch,
+        ),
+        icons::MUSIC_NOTE,
+        t.icon.medium,
+        if lyrics_on { 1.0 } else { 0.0 },
+        Some(if lyrics_on {
+            pal.secondary_container
+        } else {
+            norbanner_theme::Color::rgba(0.0, 0.0, 0.0, 0.4)
+        }),
+        if lyrics_on {
+            pal.on_secondary_container
+        } else {
+            norbanner_theme::Color::rgba(1.0, 1.0, 1.0, 0.92)
+        },
+        Action::ToggleLyrics,
+    );
+}
+
 fn media_card(ui: &mut Ui, rect: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
+    if ui.config.dashboard.media_style != "classic" {
+        media_front(ui, rect);
+        return;
+    }
     ui.card(rect, t.rounding.extra_large * 2.0);
     let track = ui.state.media.clone();
     let cover = t.dash_cover.min(rect.w - t.padding.large * 2.0);

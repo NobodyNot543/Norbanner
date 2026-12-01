@@ -368,6 +368,14 @@ export function App() {
             options={LYRICS_ANIMATIONS.map((value) => ({ value, label: lyricsAnimationLabel(t, value) }))}
             onChange={(lyricsAnimation) => change({ dashboard: { lyricsAnimation } })} />
         </SubRow>
+        <Row label={t.mediaStyle}>
+          <Select label={t.mediaStyle} value={config.dashboard.mediaStyle ?? "front"}
+            options={[
+              { value: "front", label: t.mediaFront },
+              { value: "classic", label: t.mediaClassic },
+            ]}
+            onChange={(mediaStyle) => change({ dashboard: { mediaStyle: mediaStyle as "front" | "classic" } })} />
+        </Row>
       </Card>
       <Card title={t.launcher}>
         <Row label={t.enabled} hint={t.launcherHint}>

@@ -1527,12 +1527,18 @@ fn music_record(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
 /// Front: the cover fills the whole card, a shade rises from its foot, and
 /// the title in large capitals, the artist and the controls sit on it.
 fn music_front(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
+    let radius = ui.t.rounding.extra_large;
+    music_front_at(ui, widget, card, r, radius);
+}
+
+/// The front style at a card of corner `radius` (the dashboard's are
+/// rounder than widgets').
+pub(crate) fn music_front_at(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect, radius: f32) {
     let t = *ui.t;
     let (main, on_main, _) = accent(ui, widget);
     let track = ui.state.media.clone();
     let track = track.as_ref();
     let (title, artist) = title_and_artist(track);
-    let radius = t.rounding.extra_large;
     let white = |a: f32| Color::rgba(1.0, 1.0, 1.0, a);
     let black = |a: f32| Color::rgba(0.0, 0.0, 0.0, a);
     cover_art(ui, track, card, radius, main);
@@ -1554,6 +1560,19 @@ fn music_front(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
         } else {
             0.0
         };
+    // A thin line of the song's progress over the controls.
+    let (position, duration) = position_of(track);
+    if widget.shows("progress") && duration > 0.0 {
+        let done = (position / duration).clamp(0.0, 1.0);
+        let bar = Rect::new(r.x, bottom - 3.0, r.w, 3.0);
+        ui.p.rect(bar, 1.5, white(0.25));
+        ui.p.rect(
+            Rect::new(bar.x, bar.y, (bar.w * done).max(3.0), 3.0),
+            1.5,
+            white(0.95),
+        );
+        bottom -= 3.0 + t.spacing.medium;
+    }
     if widget.shows("artist") {
         let h = t.font.normal * 1.5;
         let at = Rect::new(r.x, bottom - h, r.w, h);
