@@ -68,6 +68,8 @@ export interface Config {
   launcher: {
     enabled: boolean; showOnHover: boolean; dragThreshold: number; maxShown: number;
     actionPrefix: string; hotkey: string; enableCalculator: boolean;
+    /** Settings has been opened once (its launcher button stops glowing). */
+    settingsSeen?: boolean;
   };
   osd: { enabled: boolean; hideDelay: number; enableBrightness: boolean; enableMicrophone: boolean };
   session: { enabled: boolean; dragThreshold: number; hotkey: string };

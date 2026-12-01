@@ -285,6 +285,9 @@ section!(
         /// `super` (tap the Windows key), `alt+space`, `ctrl+space`, or `none`.
         hotkey: String = "super".into(),
         enable_calculator: bool = true,
+        /// Whether Settings has been opened: until then its button in the
+        /// launcher glows, so it is found.
+        settings_seen: bool = false,
     }
 );
 

@@ -1393,6 +1393,7 @@ impl App {
             saved.theme = config.theme.clone();
             saved.dashboard.lyrics = config.dashboard.lyrics;
             saved.bar.pins.clone_from(&config.bar.pins);
+            saved.launcher.settings_seen = config.launcher.settings_seen;
             // The desktop is the shell's to keep (widgets, icon places).
             saved.desktop.widgets.clone_from(&config.desktop.widgets);
             saved.desktop.icons = config.desktop.icons;
@@ -1418,12 +1419,14 @@ impl App {
                 self.config.theme = saved.theme;
                 self.config.dashboard.lyrics = saved.dashboard.lyrics;
                 self.config.bar.pins = saved.bar.pins;
+                self.config.launcher.settings_seen = saved.launcher.settings_seen;
             }
             Err(error) => {
                 norbanner_shell::log::line(&format!("could not save the configuration: {error}"));
                 self.config.theme = config.theme;
                 self.config.dashboard.lyrics = config.dashboard.lyrics;
                 self.config.bar.pins = config.bar.pins;
+                self.config.launcher.settings_seen = config.launcher.settings_seen;
                 self.config.desktop.widgets = config.desktop.widgets;
                 self.config.desktop.icons = config.desktop.icons;
                 self.config.desktop.icon_cells = config.desktop.icon_cells;
@@ -2157,6 +2160,10 @@ impl App {
             Action::OpenDateSettings => open_uri("ms-settings:dateandtime"),
             Action::OpenSettings => {
                 self.close_keyboard_drawers();
+                if !self.config.launcher.settings_seen {
+                    // Found: its button in the launcher stops glowing.
+                    self.save_config(|c| c.launcher.settings_seen = true);
+                }
                 match settings_exe() {
                     Some(path) => open_uri(&path.display().to_string()),
                     None => open_uri(&self.config_path.display().to_string()),
@@ -2469,6 +2476,12 @@ impl App {
                 self.mark_all_dirty();
             }
             Event::Timer(TIMER_POLL) => {
+                // The launcher's Settings button breathes until it is used.
+                if !self.config.launcher.settings_seen {
+                    for screen in &mut self.screens {
+                        screen.dirty |= screen.launcher.wanted;
+                    }
+                }
                 self.poll_pointer();
                 self.desk_poll();
             }

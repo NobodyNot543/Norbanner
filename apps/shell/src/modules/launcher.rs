@@ -1208,6 +1208,13 @@ fn results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherState) {
     }
 }
 
+/// How lit the Settings button is now (0–1), breathing every 1.6 s.
+fn settings_pulse(now: std::time::Instant) -> f32 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let t = now.duration_since(*START.get_or_init(|| now)).as_secs_f32();
+    0.5 - 0.5 * (t * std::f32::consts::TAU / 1.6).cos()
+}
+
 /// The account on the left; tools, files, settings and power on the right.
 fn strip(ui: &mut Ui, rect: Rect, m: &Metrics) {
     let t = *ui.t;
@@ -1266,7 +1273,22 @@ fn strip(ui: &mut Ui, rect: Rect, m: &Metrics) {
         }
         let r = Rect::new(x, cy - side / 2.0, side, side);
         let hovered = ui.hovered(r);
-        if hovered {
+        // Settings glows, breathing, until it has been opened once.
+        let beckon = glyph == icons::SETTINGS && !ui.config.launcher.settings_seen;
+        if beckon {
+            let pulse = settings_pulse(ui.now);
+            ui.p.glow(
+                r,
+                t.rounding.small,
+                pal.primary.with_alpha(0.25 + 0.5 * pulse),
+                6.0 + 8.0 * pulse,
+            );
+            ui.p.rect(
+                r,
+                t.rounding.small,
+                pal.primary.with_alpha(0.12 + 0.16 * pulse),
+            );
+        } else if hovered {
             ui.p.rect(r, t.rounding.small, pal.on_surface.with_alpha(0.08));
         }
         ui.click(r, action);
@@ -1276,7 +1298,11 @@ fn strip(ui: &mut Ui, rect: Rect, m: &Metrics) {
             cy,
             side * 0.56,
             0.0,
-            if hovered { pal.primary } else { pal.on_surface },
+            if hovered || beckon {
+                pal.primary
+            } else {
+                pal.on_surface
+            },
         );
         x += side + gap;
     }
