@@ -14,6 +14,7 @@ use norbanner_shell::{
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect},
         System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::{
             CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WNDCLASSW,
@@ -139,5 +140,80 @@ impl Exclusive {
             }
         }
         self.current = Some((monitor, reserve));
+    }
+
+    /// Whether Windows still keeps the reservation: the monitor's work area
+    /// leaves at least the reserved strips free. Windows can drop it on its
+    /// own (waking, a display or DPI change, another program resetting the
+    /// work area), and then desktop icons and maximized windows go under
+    /// the bar.
+    pub fn holds(&self) -> bool {
+        let Some((monitor, reserve)) = self.current else {
+            return true;
+        };
+        // SAFETY: Read-only queries.
+        let work = unsafe {
+            let handle = MonitorFromRect(&raw const monitor, MONITOR_DEFAULTTONULL);
+            if handle.is_invalid() {
+                return true;
+            }
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(handle, &raw mut info).as_bool() || info.rcMonitor != monitor {
+                return true;
+            }
+            info.rcWork
+        };
+        holds(monitor, reserve, work)
+    }
+}
+
+/// Whether `work` leaves `reserve` free along the edges of `monitor`.
+fn holds(monitor: RECT, reserve: Reserve, work: RECT) -> bool {
+    work.left >= monitor.left + reserve.left
+        && work.top >= monitor.top + reserve.top
+        && work.right <= monitor.right - reserve.right
+        && work.bottom <= monitor.bottom - reserve.bottom
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reset_work_area_no_longer_holds_the_bar() {
+        let monitor = RECT {
+            left: 0,
+            top: 0,
+            right: 1366,
+            bottom: 768,
+        };
+        let reserve = Reserve {
+            left: 66,
+            top: 11,
+            right: 11,
+            bottom: 11,
+        };
+        let kept = RECT {
+            left: 66,
+            top: 11,
+            right: 1355,
+            bottom: 757,
+        };
+        assert!(holds(monitor, reserve, kept));
+        // Windows' own taskbar strip on top of it is fine.
+        assert!(holds(
+            monitor,
+            reserve,
+            RECT {
+                bottom: 709,
+                ..kept
+            }
+        ));
+        // The whole screen again: icons and windows go under the bar.
+        assert!(!holds(monitor, reserve, monitor));
+        assert!(!holds(monitor, reserve, RECT { left: 11, ..kept }));
     }
 }

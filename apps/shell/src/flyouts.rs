@@ -29,14 +29,13 @@ use windows::{
         UI::{
             HiDpi::GetDpiForWindow,
             WindowsAndMessaging::{
-                EnumWindows, FindWindowW, GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW,
-                GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindow, LWA_ALPHA,
-                SW_HIDE, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindowAsync,
-                WS_EX_LAYERED,
+                EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW, GetWindowRect,
+                GetWindowTextLengthW, GetWindowThreadProcessId, IsWindow, LWA_ALPHA, SW_HIDE,
+                SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindowAsync, WS_EX_LAYERED,
             },
         },
     },
-    core::{BOOL, PCWSTR, w},
+    core::BOOL,
 };
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -167,7 +166,7 @@ fn is_indicator(hwnd: HWND) -> bool {
         // Explorer's own, not another program's island.
         let (mut pid, mut explorer) = (0u32, 0u32);
         GetWindowThreadProcessId(hwnd, Some(&raw mut pid));
-        let Ok(tray) = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) else {
+        let Some(tray) = norbanner_shell::taskbar::explorer_tray() else {
             return false;
         };
         GetWindowThreadProcessId(tray, Some(&raw mut explorer));

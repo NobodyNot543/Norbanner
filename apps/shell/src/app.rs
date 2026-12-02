@@ -684,6 +684,12 @@ pub struct App {
     /// When Settings last looked for a newer version in the background,
     /// and the version whose bubble the user closed.
     update_check: UpdateCheck,
+    /// When a lost work-area reservation was last put back (at most every
+    /// few seconds, so Windows and the shell never fight over it).
+    reservation_repaired: Option<Instant>,
+    /// Receives the notification area's icons while the shell replaces the
+    /// taskbar, so the background apps bubble can press them.
+    tray_host: Option<crate::tray_host::TrayHost>,
     /// The screen whose window has the keyboard (launcher/session open).
     keyboard: Option<isize>,
     /// Whether media timeline updates are subscribed (only while a
@@ -820,6 +826,8 @@ impl App {
             work_rx,
             brightness_tx: None,
             update_check: UpdateCheck::load(&update_check_path(&config_path)),
+            reservation_repaired: None,
+            tray_host: None,
             keyboard: None,
             media_progress: false,
             pending_activation: None,
@@ -849,6 +857,7 @@ impl App {
         hotkeys::set_volume_keys(app.config.osd.enabled && app.audio.is_some());
         if app.config.general.replace_taskbar {
             taskbar::take_over();
+            app.tray_host = crate::tray_host::TrayHost::start();
         }
         app.sync_screens()?;
         app.sync_desks();
@@ -1149,6 +1158,33 @@ impl App {
                 bottom: px(border),
             });
             screen.exclusive.set(screen.rect, reserve, force);
+        }
+    }
+
+    /// Puts the bar's and frame's reservation back on screens where Windows
+    /// dropped it, and lays the desktop out again inside it.
+    fn repair_reservation(&mut self) {
+        if !self.config.general.reserve_space
+            || self
+                .reservation_repaired
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(5))
+        {
+            return;
+        }
+        let lost: Vec<usize> = (0..self.screens.len())
+            .filter(|&i| !self.screens[i].exclusive.holds())
+            .collect();
+        if lost.is_empty() {
+            return;
+        }
+        norbanner_shell::log::line(&format!(
+            "Windows dropped the space reserved for the bar on {} screen(s); reserving it again",
+            lost.len()
+        ));
+        self.reservation_repaired = Some(Instant::now());
+        self.reserve_space_with(true);
+        for desk in &mut self.desks {
+            desk.dirty = true;
         }
     }
 
@@ -1473,7 +1509,11 @@ impl App {
         hotkeys::set_volume_keys(self.config.osd.enabled && self.audio.is_some());
         if self.config.general.replace_taskbar {
             taskbar::take_over();
+            if self.tray_host.is_none() {
+                self.tray_host = crate::tray_host::TrayHost::start();
+            }
         } else {
+            self.tray_host = None;
             taskbar::give_back();
         }
         if theme_changed {
@@ -1695,12 +1735,20 @@ impl App {
     fn tray_menu(&mut self, i: usize, path: &str, x: i32, y: i32) {
         use crate::menu::Entry;
         let word = crate::strings::word;
-        let entries = vec![
-            Entry::Icon(1, word("open").into(), crate::icons::APPS),
+        let mut entries = vec![Entry::Icon(1, word("open").into(), crate::icons::APPS)];
+        // The app's own tray menu, when its icon reached the shell.
+        if crate::tray_host::has_icon(path) {
+            entries.push(Entry::Icon(
+                4,
+                word("app_menu").into(),
+                crate::icons::SETTINGS,
+            ));
+        }
+        entries.extend([
             Entry::Icon(2, word("reveal").into(), crate::icons::FOLDER),
             Entry::Separator,
             Entry::Icon(3, strings::text().tray_close.into(), crate::icons::CLOSE),
-        ];
+        ]);
         let screen = &self.screens[i];
         let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
         let chosen = crate::menu::show_entries(self.menu_ctx(), owner, left + x, top + y, &entries);
@@ -1708,6 +1756,9 @@ impl App {
             Some(1) => self.perform(Action::OpenTrayApp(path.to_string())),
             Some(2) => norbanner_shell::desktop_items::reveal(std::path::Path::new(path)),
             Some(3) => self.perform(Action::CloseTrayApp(path.to_string())),
+            Some(4) => {
+                crate::tray_host::click(path, crate::tray_host::Click::Menu);
+            }
             _ => {}
         }
         self.mark_all_dirty();
@@ -2413,6 +2464,17 @@ impl App {
                 }
                 self.show_osd();
             }
+            // A double click on its tray icon, as in Windows' own tray.
+            Action::OpenTrayApp(path)
+                if crate::tray_host::click(&path, crate::tray_host::Click::Open) =>
+            {
+                for screen in &mut self.screens {
+                    screen
+                        .tray
+                        .set(false, self.config.appearance.anim_scale, Instant::now());
+                }
+                self.mark_all_dirty();
+            }
             Action::OpenTrayApp(path) => {
                 // Its window if it has one open; otherwise open the program
                 // again, which brings most tray apps back.
@@ -3057,6 +3119,14 @@ impl App {
                 if action == 0x0014 {
                     self.wallpaper_changed(true);
                 }
+                // SPI_SETWORKAREA: desktop icons follow the free space, and
+                // a reservation Windows dropped is put back.
+                if action == 0x002F {
+                    for desk in &mut self.desks {
+                        desk.dirty = true;
+                    }
+                    self.repair_reservation();
+                }
                 if area == "ImmersiveColorSet" {
                     self.recompute_theme();
                 }
@@ -3152,12 +3222,20 @@ impl App {
                     SetTimer(Some(self.control), TIMER_WINDOWS, 250, None);
                 }
             }
+            // The shell's own call for tray icons: nothing restarted.
+            Event::TaskbarCreated if crate::tray_host::announced_recently() => {}
             Event::TaskbarCreated => {
                 if self.config.general.replace_taskbar {
                     taskbar::take_over();
                 }
                 // Explorer restarted and forgot every AppBar.
                 self.reserve_space_with(true);
+                // Apps showed their icons to the new Explorer: ahead of it
+                // again, the shell asks them once more.
+                if let Some(host) = &self.tray_host {
+                    host.keep_first();
+                    host.announce();
+                }
             }
             Event::Quit => self.quit = true,
         }
@@ -3565,8 +3643,14 @@ impl App {
         if self.config.general.replace_taskbar && taskbar::needs_visibility_repair() {
             taskbar::take_over();
         }
+        if let Some(host) = &self.tray_host {
+            host.keep_first();
+        }
         if clock.second == 0 {
             self.maybe_check_for_update();
+        }
+        if clock.second.is_multiple_of(5) {
+            self.repair_reservation();
         }
         // Full-screen state also changes without a foreground change
         // (a video going full screen).

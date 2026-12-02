@@ -40,6 +40,7 @@ mod screen;
 mod state;
 mod strings;
 mod tokens;
+mod tray_host;
 mod ui;
 
 use std::env;

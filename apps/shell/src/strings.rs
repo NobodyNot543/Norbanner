@@ -440,6 +440,15 @@ pub fn word(key: &str) -> &str {
 /// English, Spanish, French, Portuguese.
 const WORDS: &[(&str, [&str; 4])] = &[
     (
+        "app_menu",
+        [
+            "App's menu",
+            "Menú de la app",
+            "Menu de l'app",
+            "Menu do app",
+        ],
+    ),
+    (
         "reset_size",
         [
             "Original size",

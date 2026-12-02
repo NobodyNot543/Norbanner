@@ -16,8 +16,8 @@ use windows::{
         UI::{
             Shell::{ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage},
             WindowsAndMessaging::{
-                FindWindowExW, FindWindowW, GWL_EXSTYLE, GetLayeredWindowAttributes,
-                GetWindowLongPtrW, LWA_ALPHA, SetLayeredWindowAttributes, SetWindowLongPtrW,
+                FindWindowExW, GWL_EXSTYLE, GetLayeredWindowAttributes, GetWindowLongPtrW,
+                GetWindowTextW, LWA_ALPHA, SetLayeredWindowAttributes, SetWindowLongPtrW,
                 WS_EX_LAYERED, WS_EX_TRANSPARENT,
             },
         },
@@ -26,6 +26,28 @@ use windows::{
 };
 
 const PRIMARY: PCWSTR = w!("Shell_TrayWnd");
+/// The title of the shell's own `Shell_TrayWnd`, the notification area
+/// host that receives tray icons (Explorer's has no title).
+pub const HOST_TITLE: PCWSTR = w!("Norbanner notification area");
+
+/// Explorer's taskbar, never the shell's notification area host (which
+/// shares its class so apps find it).
+#[must_use]
+pub fn explorer_tray() -> Option<HWND> {
+    // SAFETY: Read-only window lookups with valid static strings.
+    unsafe {
+        let mut previous = None;
+        while let Ok(hwnd) = FindWindowExW(None, previous, PRIMARY, None) {
+            let mut title = [0u16; 64];
+            let len = GetWindowTextW(hwnd, &mut title) as usize;
+            if title[..len] != *HOST_TITLE.as_wide() {
+                return Some(hwnd);
+            }
+            previous = Some(hwnd);
+        }
+    }
+    None
+}
 const SECONDARY: PCWSTR = w!("Shell_SecondaryTrayWnd");
 const GHOST_STYLES: isize = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize;
 
@@ -126,7 +148,7 @@ fn taskbars() -> Vec<HWND> {
     let mut found = Vec::new();
     // SAFETY: Read-only calls with valid static strings.
     unsafe {
-        if let Ok(hwnd) = FindWindowW(PRIMARY, None) {
+        if let Some(hwnd) = explorer_tray() {
             found.push(hwnd);
         }
         let mut previous = None;
