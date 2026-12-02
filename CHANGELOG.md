@@ -6,6 +6,30 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.46]
+
+### English
+
+- Apps in the background apps bubble open like in Windows' tray: Open
+  double-clicks the app's tray icon, and the menu has the app's own menu.
+  Apps whose window only opens from their icon (such as a sound card's
+  control panel) now open.
+- Desktop icons and maximized windows no longer end up under the bar:
+  when Windows drops the space reserved for it (after waking, a display
+  change or another program), Norbanner reserves it again within a few
+  seconds and lays the desktop out again.
+
+### Español
+
+- Las apps del globo de segundo plano se abren como en la bandeja de
+  Windows: Abrir hace doble clic en el icono de la app, y el menú incluye
+  el menú propio de la app. Las apps cuya ventana solo se abre desde su
+  icono (como el panel de una tarjeta de sonido) ya se abren.
+- Los iconos del escritorio y las ventanas maximizadas ya no quedan debajo
+  de la barra: cuando Windows suelta el espacio reservado para ella (al
+  despertar, al cambiar de pantalla o por otro programa), Norbanner lo
+  vuelve a reservar en pocos segundos y reacomoda el escritorio.
+
 ## [0.1.45]
 
 ### English
