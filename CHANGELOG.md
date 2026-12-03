@@ -6,6 +6,24 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.48]
+
+### English
+
+- Fixed maximized windows and apps opening at full-screen size under the
+  bar and desktop frame: the hidden notification-area host now forwards
+  AppBar shared memory into Explorer's process and returns its layout
+  reply, so screen-edge reservations take effect properly.
+
+### Español
+
+- Corregido el problema por el que las ventanas y aplicaciones
+  maximizadas se abrían al tamaño completo de la pantalla debajo de la
+  barra y del marco del escritorio: el receptor oculto de iconos de
+  bandeja ahora reenvía la memoria compartida de AppBar al proceso de
+  Explorer y devuelve su respuesta, haciendo que la reserva de los
+  bordes se aplique correctamente.
+
 ## [0.1.47]
 
 ### English
