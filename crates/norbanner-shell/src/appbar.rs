@@ -91,12 +91,6 @@ impl AppBar {
         })
     }
 
-    /// Forgets what was reserved, so the next [`reserve`](Self::reserve)
-    /// asks the system again.
-    pub fn forget(&mut self) {
-        self.reserved = None;
-    }
-
     /// Reserves a strip `thickness` pixels deep along `edge` of monitor
     /// `screen`. Calls the system only when the strip changes because each
     /// reservation triggers a settings-change notification; repeating it would

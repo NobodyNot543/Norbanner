@@ -89,8 +89,9 @@ pub struct Exclusive {
 
 impl Exclusive {
     /// Reserves `reserve` (physical pixels) on the edges of `monitor`, or
-    /// releases everything with `None`. `force` re-asserts an unchanged
-    /// reservation (after Explorer moved bars around).
+    /// releases everything with `None`. `force` registers the edges with
+    /// Explorer again and re-asserts an unchanged reservation (after
+    /// Explorer restarted, moved bars around or dropped them).
     pub fn set(&mut self, monitor: RECT, reserve: Option<Reserve>, force: bool) {
         let Some(reserve) = reserve else {
             self.bars.clear();
@@ -132,10 +133,14 @@ impl Exclusive {
                 Edge::Right => reserve.right,
                 Edge::Bottom => reserve.bottom,
             };
+            if force {
+                // Explorer may have forgotten the AppBar altogether (it
+                // restarted, or reset its list): asking for a position
+                // again is then ignored, so it is registered anew.
+                bar.appbar = None;
+                bar.appbar = AppBar::register(bar.hwnd, WM_APPBAR);
+            }
             if let Some(appbar) = &mut bar.appbar {
-                if force {
-                    appbar.forget();
-                }
                 appbar.reserve(bar.edge, monitor, depth.max(1));
             }
         }

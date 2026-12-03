@@ -3222,8 +3222,11 @@ impl App {
                     SetTimer(Some(self.control), TIMER_WINDOWS, 250, None);
                 }
             }
-            // The shell's own call for tray icons: nothing restarted.
-            Event::TaskbarCreated if crate::tray_host::announced_recently() => {}
+            // The shell's own call for tray icons: nothing restarted, but
+            // Explorer may forget the AppBars on hearing it.
+            Event::TaskbarCreated if crate::tray_host::announced_recently() => {
+                self.reserve_space_with(true);
+            }
             Event::TaskbarCreated => {
                 if self.config.general.replace_taskbar {
                     taskbar::take_over();
