@@ -6,6 +6,22 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.47]
+
+### English
+
+- Maximized windows fit inside the frame again instead of going under the
+  bar and the frame (Brave's tabs were cut at the top): when Windows
+  forgets the space reserved for the bar, Norbanner now registers it again
+  instead of only asking for it, so it sticks.
+
+### Español
+
+- Las ventanas maximizadas vuelven a quedar dentro del marco en vez de
+  meterse bajo la barra y el marco (las pestañas de Brave quedaban cortadas
+  arriba): cuando Windows olvida el espacio reservado para la barra,
+  Norbanner ahora lo registra de nuevo en vez de solo pedirlo, y se queda.
+
 ## [0.1.46]
 
 ### English
