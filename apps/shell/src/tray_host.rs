@@ -24,7 +24,7 @@ use std::{
 use norbanner_shell::taskbar;
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WPARAM},
+        Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         System::{
             DataExchange::COPYDATASTRUCT,
             LibraryLoader::GetModuleHandleW,
@@ -33,19 +33,24 @@ use windows::{
                 QueryFullProcessImageNameW,
             },
         },
-        UI::WindowsAndMessaging::{
-            AllowSetForegroundWindow, CopyIcon, CreateWindowExW, DefWindowProcW, DestroyIcon,
-            DestroyWindow, FindWindowW, GetCursorPos, GetWindowThreadProcessId, HICON,
-            HWND_BROADCAST, HWND_TOPMOST, IsWindow, RegisterClassW, RegisterWindowMessageW,
-            SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageTimeoutW,
-            SendNotifyMessageW, SetWindowPos, WM_COMMAND, WM_CONTEXTMENU, WM_COPYDATA,
-            WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_USER,
-            WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        UI::{
+            Shell::{SHAllocShared, SHFreeShared, SHLockShared, SHUnlockShared},
+            WindowsAndMessaging::{
+                AllowSetForegroundWindow, CopyIcon, CreateWindowExW, DefWindowProcW, DestroyIcon,
+                DestroyWindow, FindWindowW, GetCursorPos, GetWindowThreadProcessId, HICON,
+                HWND_BROADCAST, HWND_TOPMOST, IsWindow, RegisterClassW, RegisterWindowMessageW,
+                SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageTimeoutW,
+                SendNotifyMessageW, SetWindowPos, WM_COMMAND, WM_CONTEXTMENU, WM_COPYDATA,
+                WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
+                WM_USER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            },
         },
     },
     core::{GUID, PWSTR, w},
 };
 
+/// `dwData` of an `SHAppBarMessage` `WM_COPYDATA` message.
+const APPBAR_DATA: usize = 0;
 /// `dwData` of a `Shell_NotifyIcon` message.
 const TRAY_DATA: usize = 1;
 /// What starts a `Shell_NotifyIcon` message's data.
@@ -292,16 +297,98 @@ fn modify(icon: &mut Icon, nid: &IconData) {
     let _ = NIF_TIP;
 }
 
-/// Sends `message` on to Explorer's taskbar; its answer, if it gave one.
-fn forward(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
-    let explorer = taskbar::explorer_tray()?;
+/// `APPBARDATA` as `SHAppBarMessage` packs it over `WM_COPYDATA` (`hWnd` is 32 bits).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct AppBarData64 {
+    cb_size: u32,
+    hwnd: u32,
+    callback: u32,
+    edge: u32,
+    rc: RECT,
+    lparam: usize,
+}
+
+/// `APPBARMSGDATAV3` sent by 64-bit `SHAppBarMessage` (`cbData == 64`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct AppBarMsgData64 {
+    abd: AppBarData64,
+    message: u32,
+    _pad0: u32,
+    shared_memory: usize,
+    source_pid: u32,
+    _pad1: u32,
+}
+
+/// `APPBARDATA` as a 32-bit caller packs it over `WM_COPYDATA`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct AppBarData32 {
+    cb_size: u32,
+    hwnd: u32,
+    callback: u32,
+    edge: u32,
+    rc: RECT,
+    lparam: u32,
+}
+
+/// `APPBARMSGDATA` sent by 32-bit `SHAppBarMessage` (`cbData == 48`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct AppBarMsgData32 {
+    abd: AppBarData32,
+    message: u32,
+    shared_memory: u32,
+    source_pid: u32,
+}
+
+/// Copies `size` bytes from `src` (in `src_pid`) into a fresh shared-memory
+/// block in `dst_pid`.
+fn clone_shared_into(src: HANDLE, src_pid: u32, size: u32, dst_pid: u32) -> Option<HANDLE> {
+    // SAFETY: `src` is a shared-memory handle valid in `src_pid`; unlocked before returning.
+    unsafe {
+        let ptr = SHLockShared(src, src_pid);
+        if ptr.is_null() {
+            return None;
+        }
+        let cloned = SHAllocShared(Some(ptr), size, dst_pid);
+        let _ = SHUnlockShared(ptr);
+        (!cloned.is_invalid()).then_some(cloned)
+    }
+}
+
+/// Copies `size` bytes back from `src` (in `src_pid`) to `dst` (in `dst_pid`).
+fn copy_shared_back(src: HANDLE, src_pid: u32, dst: HANDLE, dst_pid: u32, size: u32) {
+    // SAFETY: Both handles belong to their stated processes and hold at least `size` bytes.
+    unsafe {
+        let src_ptr = SHLockShared(src, src_pid);
+        let dst_ptr = SHLockShared(dst, dst_pid);
+        if !src_ptr.is_null() && !dst_ptr.is_null() {
+            std::ptr::copy_nonoverlapping(
+                src_ptr.cast::<u8>(),
+                dst_ptr.cast::<u8>(),
+                size as usize,
+            );
+        }
+        if !dst_ptr.is_null() {
+            let _ = SHUnlockShared(dst_ptr);
+        }
+        if !src_ptr.is_null() {
+            let _ = SHUnlockShared(src_ptr);
+        }
+    }
+}
+
+/// Sends `message` to `target` with a timeout so a hung taskbar never stalls the shell.
+fn forward_raw(target: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     let mut result = 0usize;
     // SAFETY: For WM_COPYDATA `lparam` points to the data being handled,
     // which Windows copies again for Explorer; other forwarded messages
     // carry plain numbers.
     let sent = unsafe {
         SendMessageTimeoutW(
-            explorer,
+            target,
             message,
             wparam,
             lparam,
@@ -311,6 +398,120 @@ fn forward(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
         )
     };
     (sent.0 != 0).then_some(LRESULT(result as isize))
+}
+
+/// Sends `message` on to Explorer's taskbar; its answer, if it gave one.
+fn forward(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+    let explorer = taskbar::explorer_tray()?;
+    forward_raw(explorer, message, wparam, lparam)
+}
+
+/// Re-homes `SHAppBarMessage`'s shared memory from the host's process into
+/// Explorer's process before forwarding, then copies Explorer's reply back.
+///
+/// `SHAppBarMessage` allocates `hSharedMemory` in the process of whichever
+/// `Shell_TrayWnd` it found first (this host), whereas Explorer expects the
+/// handle to live in its own process (`dwSourceProcessId`); forwarding the raw
+/// handle caused `ABM_QUERYPOS`/`ABM_SETPOS` to fail silently.
+fn forward_appbar_shared(
+    explorer: HWND,
+    explorer_pid: u32,
+    wparam: WPARAM,
+    orig_mem: usize,
+    orig_pid: u32,
+    abd_size: u32,
+    build_copy: impl FnOnce(usize) -> COPYDATASTRUCT,
+) -> Option<LRESULT> {
+    if orig_mem == 0 {
+        let copy = build_copy(0);
+        return forward_raw(
+            explorer,
+            WM_COPYDATA,
+            wparam,
+            LPARAM(std::ptr::from_ref(&copy) as isize),
+        );
+    }
+    let orig_handle = HANDLE(orig_mem as *mut _);
+    let new_handle = clone_shared_into(orig_handle, orig_pid, abd_size, explorer_pid)?;
+    let copy = build_copy(new_handle.0 as usize);
+    let answer = forward_raw(
+        explorer,
+        WM_COPYDATA,
+        wparam,
+        LPARAM(std::ptr::from_ref(&copy) as isize),
+    );
+    copy_shared_back(new_handle, explorer_pid, orig_handle, orig_pid, abd_size);
+    // SAFETY: `new_handle` was created in `explorer_pid` by `clone_shared_into`.
+    unsafe {
+        let _ = SHFreeShared(new_handle, explorer_pid);
+    }
+    answer
+}
+
+fn forward_appbar(wparam: WPARAM, copy: &COPYDATASTRUCT) -> Option<LRESULT> {
+    let explorer = taskbar::explorer_tray()?;
+    let mut explorer_pid = 0u32;
+    // SAFETY: Read-only query on Explorer's taskbar window.
+    unsafe {
+        GetWindowThreadProcessId(explorer, Some(&raw mut explorer_pid));
+    }
+    let fallback = || {
+        forward_raw(
+            explorer,
+            WM_COPYDATA,
+            wparam,
+            LPARAM(std::ptr::from_ref(copy) as isize),
+        )
+    };
+    if explorer_pid == 0 || copy.lpData.is_null() {
+        return fallback();
+    }
+    let size = copy.cbData as usize;
+    if size == size_of::<AppBarMsgData64>() {
+        // SAFETY: `copy.cbData` equals `size_of::<AppBarMsgData64>()`.
+        let mut msg = unsafe { std::ptr::read_unaligned(copy.lpData.cast::<AppBarMsgData64>()) };
+        let answer = forward_appbar_shared(
+            explorer,
+            explorer_pid,
+            wparam,
+            msg.shared_memory,
+            msg.source_pid,
+            size_of::<AppBarData64>() as u32,
+            |new_mem| {
+                msg.shared_memory = new_mem;
+                msg.source_pid = explorer_pid;
+                COPYDATASTRUCT {
+                    dwData: APPBAR_DATA,
+                    cbData: size_of::<AppBarMsgData64>() as u32,
+                    lpData: (&raw mut msg).cast(),
+                }
+            },
+        );
+        return answer.or_else(fallback);
+    }
+    if size == size_of::<AppBarMsgData32>() {
+        // SAFETY: `copy.cbData` equals `size_of::<AppBarMsgData32>()`.
+        let mut msg = unsafe { std::ptr::read_unaligned(copy.lpData.cast::<AppBarMsgData32>()) };
+        let answer = forward_appbar_shared(
+            explorer,
+            explorer_pid,
+            wparam,
+            msg.shared_memory as usize,
+            msg.source_pid,
+            size_of::<AppBarData32>() as u32,
+            |new_mem| {
+                msg.shared_memory = new_mem as u32;
+                msg.source_pid = explorer_pid;
+                COPYDATASTRUCT {
+                    dwData: APPBAR_DATA,
+                    cbData: size_of::<AppBarMsgData32>() as u32,
+                    lpData: (&raw mut msg).cast(),
+                }
+            },
+        );
+        return answer.or_else(fallback);
+    }
+    fallback()
 }
 
 unsafe extern "system" fn host_proc(
@@ -324,6 +525,9 @@ unsafe extern "system" fn host_proc(
             // SAFETY: For WM_COPYDATA, lparam points to a COPYDATASTRUCT
             // valid while the message is handled.
             let copy = unsafe { (lparam.0 as *const COPYDATASTRUCT).as_ref() };
+            if let Some(copy) = copy.filter(|copy| copy.dwData == APPBAR_DATA) {
+                return forward_appbar(wparam, copy).unwrap_or(LRESULT(0));
+            }
             let ours = copy
                 .filter(|copy| copy.dwData == TRAY_DATA)
                 .and_then(|copy| {
@@ -340,7 +544,7 @@ unsafe extern "system" fn host_proc(
             match ours {
                 // An icon message: it worked if it worked here or there.
                 Some(ok) => LRESULT(isize::from(ok || explorer.is_some_and(|r| r.0 != 0))),
-                // AppBars and icon queries: Explorer's answer.
+                // Icon queries and anything else: Explorer's answer.
                 None => explorer.unwrap_or(LRESULT(0)),
             }
         }
@@ -593,6 +797,59 @@ mod tests {
         assert!(!apply(&change));
         assert!(apply(&change));
         assert!(apply(&delete));
+        Ok(())
+    }
+
+    #[test]
+    fn appbar_msg_layouts_match_shell32_wire_format() {
+        assert_eq!(size_of::<AppBarData32>(), 36);
+        assert_eq!(size_of::<AppBarMsgData32>(), 48);
+        assert_eq!(size_of::<AppBarData64>(), 40);
+        assert_eq!(size_of::<AppBarMsgData64>(), 64);
+    }
+
+    #[test]
+    fn appbar_shared_memory_round_trips_updated_rect() -> anyhow::Result<()> {
+        let pid = std::process::id();
+        let initial = AppBarData64 {
+            cb_size: size_of::<AppBarData64>() as u32,
+            hwnd: 0x1234,
+            callback: 0x801E,
+            edge: 0,
+            rc: RECT {
+                left: 0,
+                top: 0,
+                right: 66,
+                bottom: 720,
+            },
+            lparam: 0,
+        };
+        let size = size_of::<AppBarData64>() as u32;
+        // SAFETY: Valid local struct of `size` bytes allocated for our own PID.
+        let orig = unsafe { SHAllocShared(Some((&raw const initial).cast()), size, pid) };
+        anyhow::ensure!(!orig.is_invalid(), "SHAllocShared failed");
+        let cloned = clone_shared_into(orig, pid, size, pid).context("clone_shared_into")?;
+        // Simulate Explorer trimming the returned rectangle inside the cloned block.
+        unsafe {
+            let ptr = SHLockShared(cloned, pid).cast::<AppBarData64>();
+            anyhow::ensure!(!ptr.is_null(), "SHLockShared(cloned) failed");
+            (*ptr).rc.top = 13;
+            (*ptr).rc.bottom = 707;
+            let _ = SHUnlockShared(ptr.cast());
+        }
+        copy_shared_back(cloned, pid, orig, pid, size);
+        // SAFETY: Reading back from `orig` after `copy_shared_back`, then freeing both.
+        let updated = unsafe {
+            let ptr = SHLockShared(orig, pid).cast::<AppBarData64>();
+            anyhow::ensure!(!ptr.is_null(), "SHLockShared(orig) failed");
+            let copy = *ptr;
+            let _ = SHUnlockShared(ptr.cast());
+            let _ = SHFreeShared(cloned, pid);
+            let _ = SHFreeShared(orig, pid);
+            copy
+        };
+        assert_eq!(updated.rc.top, 13);
+        assert_eq!(updated.rc.bottom, 707);
         Ok(())
     }
 }
