@@ -155,9 +155,11 @@ ambas opcionales:
 - Configuración consulta GitHub Releases por una versión nueva al abrirse (se
   desactiva en Configuración → General → *Buscar actualizaciones*).
 - Con la isla de letras activada (apagada por defecto; botón de la nota en la
-  tarjeta de música del panel), el título, el artista y la duración de la
-  canción que suena se envían a [lrclib.net](https://lrclib.net) para buscar
-  su letra sincronizada.
+  tarjeta de música del panel), el título, el artista, el álbum y la duración
+  de la canción que suena se envían a [lrclib.net](https://lrclib.net) para
+  buscar su letra sincronizada y, si no tiene una que cuadre con la canción,
+  a [Unison](https://betterlyrics.org) y a la
+  [API de Better Lyrics](https://github.com/better-lyrics/api).
 
 ## Créditos
 

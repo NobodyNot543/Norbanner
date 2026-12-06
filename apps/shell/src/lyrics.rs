@@ -1,7 +1,10 @@
-//! Synced lyrics for the playing song, looked up on lrclib.net on a worker
-//! thread. Only the title, the artist and the length are sent, and only
-//! while the user has the lyrics island on. Results (found or not) are kept
-//! for the session, so a song is looked up once.
+//! Synced lyrics for the playing song, looked up on a worker thread: on
+//! lrclib.net first, then, when it has no version that fits the song, on
+//! Unison (Better Lyrics' community lyrics, unison.betterlyrics.org) and on
+//! the Better Lyrics API (api.betterlyrics.org, by boidushya). Only the
+//! title, the artist, the album and the length are sent, and only while the
+//! user has the lyrics island on. Results (found or not) are kept for the
+//! session, so a song is looked up once.
 
 use std::{
     collections::HashMap,
@@ -29,7 +32,11 @@ use windows::{
     core::{HSTRING, PCWSTR, w},
 };
 
-const HOST: PCWSTR = w!("lrclib.net");
+const LRCLIB: &str = "lrclib.net";
+const UNISON: &str = "unison.betterlyrics.org";
+const BETTER_LYRICS: &str = "api.betterlyrics.org";
+/// Unison versions fetched to choose from; each is a request.
+const UNISON_TRIES: usize = 3;
 /// lrclib asks clients to name themselves.
 const AGENT: PCWSTR = w!("Norbanner (https://github.com/NobodyNot543/Norbanner)");
 /// Lyric files are small; anything bigger is not one.
@@ -147,12 +154,28 @@ fn run(
     }
 }
 
-/// Looks the song up as lyric services name it (players add "(Official
+/// Looks the song up on lrclib, then on Unison and Better Lyrics when lrclib
+/// has nothing that fits it (no synced version, or none as long as the
+/// song). The lookup fails (tried again later) only when a service could
+/// not be reached and none found the lyrics.
+fn lookup(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()> {
+    let mut failed = false;
+    for source in [lrclib, unison, better_lyrics] {
+        match source(song, length) {
+            Ok(Some(lines)) => return Ok(Some(lines)),
+            Ok(None) => {}
+            Err(()) => failed = true,
+        }
+    }
+    if failed { Err(()) } else { Ok(None) }
+}
+
+/// Looks the song up on lrclib as lyric services name it (players add "(Official
 /// Video)", "Artist - " and guest lists that the services do not have):
 /// first by title and main artist, then with a general search, then with
 /// the player's own words. [`lyrics::pick`] chooses among the versions with
 /// synced lyrics each time; the first search that yields one wins.
-fn lookup(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()> {
+fn lrclib(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()> {
     let title = lyrics::clean_title(&song.title, &song.artist);
     let artist = lyrics::main_artist(&song.artist);
     if title.is_empty() {
@@ -180,7 +203,7 @@ fn lookup(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()
     // failure (tried again later) unless another one found the lyrics.
     let mut failed = false;
     let found = searches.iter().find_map(|path| {
-        let body = match get(path) {
+        let body = match get(LRCLIB, path) {
             Ok(Some(body)) => body,
             Ok(None) => return None,
             Err(()) => {
@@ -234,6 +257,116 @@ fn lookup(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()
     }
 }
 
+/// A string field of a JSON object, or "".
+fn field<'a>(value: &'a serde_json::Value, key: &str) -> &'a str {
+    value
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+}
+
+/// Unison, Better Lyrics' community lyrics: a search by title and artist,
+/// then the best-rated synced versions of that title by that artist, of
+/// which [`lyrics::pick`] chooses the one that fits the song's length.
+fn unison(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()> {
+    let title = lyrics::clean_title(&song.title, &song.artist);
+    let artist = lyrics::main_artist(&song.artist);
+    if title.is_empty() {
+        return Ok(None);
+    }
+    let path = format!(
+        "/lyrics/search?q={}",
+        encode(format!("{title} {artist}").trim())
+    );
+    let Some(body) = get(UNISON, &path)? else {
+        return Ok(None);
+    };
+    let Ok(found) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return Ok(None);
+    };
+    let (title_lower, artist_lower) = (title.to_lowercase(), artist.to_lowercase());
+    let mut entries: Vec<&serde_json::Value> = found
+        .get("data")
+        .and_then(serde_json::Value::as_array)
+        .map(|data| data.iter().collect())
+        .unwrap_or_default();
+    // Other artists' songs and covers come up too, and unsynced texts.
+    entries.retain(|entry| {
+        let theirs = field(entry, "artist");
+        let name = lyrics::clean_title(field(entry, "song"), theirs);
+        field(entry, "syncType") != "plain"
+            && (artist_lower.is_empty() || theirs.to_lowercase().contains(&artist_lower))
+            && name.to_lowercase() == title_lower
+    });
+    let score = |entry: &serde_json::Value| {
+        entry
+            .get("effectiveScore")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.0)
+    };
+    entries.sort_by(|a, b| score(b).total_cmp(&score(a)));
+    let mut versions = Vec::new();
+    let mut candidates = Vec::new();
+    for entry in entries.into_iter().take(UNISON_TRIES) {
+        let Some(id) = entry.get("id").and_then(serde_json::Value::as_u64) else {
+            continue;
+        };
+        let Some(body) = get(UNISON, &format!("/lyrics/{id}"))? else {
+            continue;
+        };
+        let Some(data) = serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|value| value.get("data").cloned())
+        else {
+            continue;
+        };
+        let text = field(&data, "lyrics");
+        let lines = match field(&data, "format") {
+            "ttml" => lyrics::parse_ttml(text),
+            "lrc" => lyrics::parse(text),
+            _ => continue,
+        };
+        if lines.is_empty() {
+            continue;
+        }
+        candidates.push(lyrics::Candidate {
+            duration: entry.get("duration").and_then(serde_json::Value::as_f64),
+            album: field(&data, "album").to_string(),
+            first: lines[0].at,
+        });
+        versions.push(lines);
+    }
+    Ok(
+        lyrics::pick(&candidates, length.map(|l| l.as_secs_f64()), &song.album)
+            .map(|chosen| versions.swap_remove(chosen)),
+    )
+}
+
+/// The Better Lyrics API, which matches the song by title, artist, album
+/// and length itself and answers with TTML. Without a key it only serves
+/// the songs it already has; any other is "not found".
+fn better_lyrics(song: &Song, length: Option<Duration>) -> Result<Option<Vec<Line>>, ()> {
+    let title = lyrics::clean_title(&song.title, &song.artist);
+    let artist = lyrics::main_artist(&song.artist);
+    if title.is_empty() || artist.is_empty() {
+        return Ok(None);
+    }
+    let mut path = format!("/getLyrics?s={}&a={}", encode(&title), encode(&artist));
+    if !song.album.trim().is_empty() {
+        path.push_str(&format!("&al={}", encode(song.album.trim())));
+    }
+    if let Some(length) = length.filter(|l| !l.is_zero()) {
+        path.push_str(&format!("&d={}", length.as_secs_f64().round() as u64));
+    }
+    let Some(body) = get(BETTER_LYRICS, &path)? else {
+        return Ok(None);
+    };
+    Ok(serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .map(|value| lyrics::parse_ttml(field(&value, "ttml")))
+        .filter(|lines| !lines.is_empty()))
+}
+
 /// Percent-encodes a query value.
 fn encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len() * 3);
@@ -265,11 +398,11 @@ impl Drop for Handle {
     }
 }
 
-/// An HTTPS GET of `path` on lrclib: the body of a 200 response,
+/// An HTTPS GET of `path` on `host`: the body of a 200 response,
 /// `Ok(None)` for any other answer (nothing there), `Err` when the service
 /// could not be reached or did not answer in time.
-fn get(path: &str) -> Result<Option<Vec<u8>>, ()> {
-    match request(path) {
+fn get(host: &str, path: &str) -> Result<Option<Vec<u8>>, ()> {
+    match request(host, path) {
         Some((200, body)) => Ok(Some(body)),
         Some(_) => Ok(None),
         None => Err(()),
@@ -277,7 +410,7 @@ fn get(path: &str) -> Result<Option<Vec<u8>>, ()> {
 }
 
 /// The status and, for a 200, the body; `None` on a transport failure.
-fn request(path: &str) -> Option<(u32, Vec<u8>)> {
+fn request(host: &str, path: &str) -> Option<(u32, Vec<u8>)> {
     // SAFETY: Plain WinHTTP calls on handles owned by this function; each
     // buffer outlives the call that fills it.
     unsafe {
@@ -290,9 +423,10 @@ fn request(path: &str) -> Option<(u32, Vec<u8>)> {
         ))?;
         // The service can take several seconds to search.
         WinHttpSetTimeouts(session.0, 8000, 8000, 8000, 15_000).ok()?;
+        let host = HSTRING::from(host);
         let connection = Handle::new(WinHttpConnect(
             session.0,
-            HOST,
+            &host,
             INTERNET_DEFAULT_HTTPS_PORT,
             0,
         ))?;
@@ -350,7 +484,87 @@ fn request(path: &str) -> Option<(u32, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
-    use super::encode;
+    use super::*;
+
+    fn song(title: &str, artist: &str, album: &str, seconds: u64) -> Song {
+        Song {
+            title: title.into(),
+            artist: artist.into(),
+            album: album.into(),
+            seconds,
+        }
+    }
+
+    fn show(source: &str, found: Result<Option<Vec<Line>>, ()>) -> usize {
+        match found {
+            Ok(Some(lines)) => {
+                let first = lines.iter().find(|l| !l.text.is_empty());
+                println!(
+                    "{source}: {} lines, {} with word times; first {:?} at {:?}",
+                    lines.len(),
+                    lines.iter().filter(|l| !l.words.is_empty()).count(),
+                    first.map(|l| &l.text),
+                    first.map(|l| l.at)
+                );
+                lines.len()
+            }
+            Ok(None) => {
+                println!("{source}: not found");
+                0
+            }
+            Err(()) => {
+                println!("{source}: unreachable");
+                0
+            }
+        }
+    }
+
+    /// Asks the real services (run with `--ignored --nocapture`).
+    #[test]
+    #[ignore = "needs the network"]
+    fn finds_lyrics_on_every_service() {
+        let cases = [
+            song("In the End", "Linkin Park", "Hybrid Theory", 216),
+            song("Blinding Lights", "The Weeknd", "After Hours", 200),
+            song("Good Things Go", "Linkin Park", "From Zero", 207),
+            song("Kings & Queens", "Ava Max", "Heaven & Hell", 162),
+        ];
+        let mut unison_found = 0;
+        let mut better_found = 0;
+        for case in &cases {
+            let length = Some(Duration::from_secs(case.seconds));
+            println!("== {} - {}", case.artist, case.title);
+            show("lrclib", lrclib(case, length));
+            unison_found += show("unison", unison(case, length)).min(1);
+            better_found += show("better lyrics", better_lyrics(case, length)).min(1);
+            assert!(show("lookup", lookup(case, length)) > 0);
+        }
+        assert!(unison_found > 0 && better_found > 0);
+    }
+
+    /// Songs from `NORBANNER_LYRICS_SONGS` ("title|artist|seconds;…"),
+    /// to see which service finds each (run with `--ignored --nocapture`).
+    #[test]
+    #[ignore = "needs the network"]
+    fn tries_listed_songs() {
+        let list = std::env::var("NORBANNER_LYRICS_SONGS").unwrap_or_default();
+        for item in list.split(';').filter(|s| !s.trim().is_empty()) {
+            let parts: Vec<&str> = item.split('|').collect();
+            let [title, artist, seconds] = parts.as_slice() else {
+                continue;
+            };
+            let case = song(title, artist, "", seconds.parse().unwrap_or(0));
+            let length = (case.seconds > 0).then(|| Duration::from_secs(case.seconds));
+            println!("== {artist} - {title}");
+            for (name, source) in [
+                ("lrclib", lrclib as fn(&Song, Option<Duration>) -> _),
+                ("unison", unison),
+                ("better lyrics", better_lyrics),
+            ] {
+                show(name, source(&case, length));
+            }
+        }
+    }
 
     #[test]
     fn encodes_query_values() {

@@ -199,6 +199,150 @@ fn timestamp(tag: &str) -> Option<Duration> {
     ))
 }
 
+/// Lines from TTML, as Unison and Better Lyrics serve them: each `<p>` is a
+/// line starting at its `begin`, each timed `<span>` inside it a word (or a
+/// piece of one). Background vocals (`ttm:role="x-bg"`) are left out, and a
+/// pause of more than a few seconds after a line becomes an instrumental
+/// gap.
+#[must_use]
+pub fn parse_ttml(ttml: &str) -> Vec<Line> {
+    let body = ttml.find("<body").map_or(ttml, |i| &ttml[i..]);
+    let mut lrc = String::new();
+    let mut rest = body;
+    let mut previous_end: Option<Duration> = None;
+    while let Some(open) = find_tag(rest, "p") {
+        let after = &rest[open..];
+        let Some(head_end) = after.find('>') else {
+            break;
+        };
+        let head = &after[..head_end];
+        let Some(close) = after.find("</p>") else {
+            break;
+        };
+        let inner = &after[head_end + 1..close];
+        rest = &after[close + 4..];
+        let Some(begin) = attribute(head, "begin").and_then(clock) else {
+            continue;
+        };
+        if let Some(end) = previous_end
+            && begin > end + Duration::from_secs(4)
+        {
+            lrc.push_str(&format!("[{}]\n", stamp(end)));
+        }
+        previous_end = attribute(head, "end").and_then(clock);
+        lrc.push_str(&format!("[{}]", stamp(begin)));
+        lrc.push_str(&line_text(inner));
+        lrc.push('\n');
+    }
+    if let Some(end) = previous_end {
+        lrc.push_str(&format!("[{}]\n", stamp(end)));
+    }
+    parse(&lrc)
+}
+
+/// The words of a `<p>`, each timed span prefixed with an enhanced-LRC word
+/// tag; text between spans (the spaces) kept as it is.
+fn line_text(inner: &str) -> String {
+    let mut out = String::new();
+    let mut rest = inner;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&unescape(&rest[..open]));
+        let after = &rest[open..];
+        let Some(head_end) = after.find('>') else {
+            break;
+        };
+        let head = &after[..head_end];
+        rest = &after[head_end + 1..];
+        if !head.starts_with("<span") {
+            continue;
+        }
+        if head.contains("x-bg") {
+            // Skip the whole background block, nested spans included.
+            let mut depth = 1;
+            while depth > 0 {
+                let (Some(next_open), Some(next_close)) =
+                    (rest.find("<span"), rest.find("</span>"))
+                else {
+                    rest = "";
+                    break;
+                };
+                if next_open < next_close {
+                    depth += 1;
+                    rest = &rest[next_open + 5..];
+                } else {
+                    depth -= 1;
+                    rest = &rest[next_close + 7..];
+                }
+            }
+            continue;
+        }
+        if let Some(at) = attribute(head, "begin").and_then(clock) {
+            out.push_str(&format!("<{}>", stamp(at)));
+        }
+    }
+    out.push_str(&unescape(rest));
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Where the next `<name ` or `<name>` tag starts.
+fn find_tag(text: &str, name: &str) -> Option<usize> {
+    let open = format!("<{name}");
+    let mut from = 0;
+    while let Some(i) = text[from..].find(&open) {
+        let at = from + i;
+        if matches!(
+            text.as_bytes().get(at + open.len()),
+            Some(b' ' | b'>' | b'\t' | b'\n')
+        ) {
+            return Some(at);
+        }
+        from = at + open.len();
+    }
+    None
+}
+
+/// The value of `name="…"` in a tag.
+fn attribute<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    let key = format!(" {name}=\"");
+    let start = head.find(&key)? + key.len();
+    let end = head[start..].find('"')?;
+    Some(&head[start..start + end])
+}
+
+/// A TTML clock time: `12.3`, `1:02.5`, `01:02:03.456` or `12.3s`.
+fn clock(value: &str) -> Option<Duration> {
+    let value = value.trim().trim_end_matches('s');
+    let mut seconds = 0.0f64;
+    for part in value.split(':') {
+        let n: f64 = part.parse().ok()?;
+        if !n.is_finite() || n < 0.0 {
+            return None;
+        }
+        seconds = seconds * 60.0 + n;
+    }
+    Some(Duration::from_secs_f64(seconds))
+}
+
+/// `mm:ss.xxx`, as [`timestamp`] reads it.
+fn stamp(at: Duration) -> String {
+    let millis = at.as_millis();
+    format!(
+        "{:02}:{:02}.{:03}",
+        millis / 60_000,
+        (millis / 1000) % 60,
+        millis % 1000
+    )
+}
+
+fn unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
 /// The line being sung at `position`: the last one that has started.
 #[must_use]
 pub fn index_at(lines: &[Line], position: Duration) -> Option<usize> {
@@ -424,6 +568,22 @@ fn pick_among(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_ttml_lines_and_words() {
+        let ttml = r#"<tt><head><metadata/></head><body dur="3:20"><div><p begin="27.395" end="28.960"><span begin="27.395" end="27.549">I</span> <span begin="27.549" end="27.740">been</span> <span begin="31.839" end="31.996">e</span><span begin="31.996" end="32.529">nough</span><span ttm:role="x-bg"><span begin="28.0" end="28.5">(oh)</span></span></p><p begin="0:40.000" end="0:41.500"><span begin="0:40.000" end="0:41.500">Rock &amp; roll</span></p></div></body></tt>"#;
+        let lines = parse_ttml(ttml);
+        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        // A gap of more than four seconds after the first line.
+        assert_eq!(texts, ["I been enough", "", "Rock & roll", ""]);
+        assert_eq!(lines[0].at, Duration::from_millis(27_395));
+        assert_eq!(lines[0].words.len(), 3);
+        assert_eq!(lines[0].words[1].at, Duration::from_millis(27_549));
+        assert_eq!(lines[1].at, Duration::from_millis(28_960));
+        assert_eq!(lines[2].at, Duration::from_secs(40));
+        assert_eq!(clock("01:02:03.5"), Some(Duration::from_millis(3_723_500)));
+        assert_eq!(clock("12.3s"), Some(Duration::from_millis(12_300)));
+    }
 
     fn ms(millis: u64) -> Duration {
         Duration::from_millis(millis)

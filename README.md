@@ -172,8 +172,11 @@ requests, both optional:
 - Settings asks GitHub Releases for a newer version when it opens (turn it
   off in Settings → General → *Check for updates*).
 - With the lyrics island on (off by default; the note button in the
-  dashboard's media card), the playing song's title, artist and length are
-  sent to [lrclib.net](https://lrclib.net) to find its synced lyrics.
+  dashboard's media card), the playing song's title, artist, album and
+  length are sent to [lrclib.net](https://lrclib.net) to find its synced
+  lyrics, and, when it has none that fit the song, to Better Lyrics'
+  [Unison](https://betterlyrics.org) and
+  [Better Lyrics API](https://github.com/better-lyrics/api).
 
 ## Credits
 
