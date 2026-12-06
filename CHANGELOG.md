@@ -6,6 +6,20 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.49]
+
+### English
+
+- The panel that opens beside an app's tile in the bar now has the
+  player's buttons (previous, play or pause, next) when that app is the one
+  playing music, such as Spotify.
+
+### Español
+
+- El panel que se abre junto al icono de una app en la barra ahora tiene
+  los botones de reproducción (anterior, reproducir o pausar, siguiente)
+  cuando esa app es la que está sonando, como Spotify.
+
 ## [0.1.48]
 
 ### English
