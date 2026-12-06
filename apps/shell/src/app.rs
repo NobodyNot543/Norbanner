@@ -525,7 +525,7 @@ fn open_uri(uri: &str) {
 /// Whether the bar's app `app_id` (a lowercase program path, or
 /// `shell:AppsFolder\<id>`) is the player Windows names `source` ("Spotify.exe",
 /// "Chrome", a Store app's id).
-fn plays_from(app_id: &str, source: &str) -> bool {
+pub(crate) fn plays_from(app_id: &str, source: &str) -> bool {
     let id = app_id.to_lowercase();
     let source = source.to_lowercase();
     if id == format!("shell:appsfolder\\{source}") {

@@ -1,15 +1,17 @@
 //! The panel listing an app's open windows, out of the bar beside the app's
 //! tile while the pointer rests on it: a picture of each window (taken when
 //! the panel opens) and its title. Click a row to bring that window
-//! forward, or its ✕ to close it.
+//! forward, or its ✕ to close it. When the app is the one playing music,
+//! the panel ends with the player's buttons (previous, play or pause, next).
 
 use norbanner_core::geom::Rect;
 
 use crate::{
     actions::Action,
     icons,
+    media::{Control, Track},
     render::paint::TextStyle,
-    state::{DesktopApp, image_key},
+    state::{DesktopApp, SystemState, image_key},
     ui::{Ctx, Ui},
 };
 
@@ -30,11 +32,28 @@ fn header_height(ui: &Ctx) -> f32 {
     ui.t.bar_inner * 0.85
 }
 
+fn controls_height(ui: &Ctx) -> f32 {
+    ui.t.bar_inner * 1.1
+}
+
+/// What `app` is playing, when it is the app the player controls belong to.
+fn playing<'a>(state: &'a SystemState, app: &DesktopApp) -> Option<&'a Track> {
+    state
+        .media
+        .as_ref()
+        .filter(|track| !track.app.is_empty() && crate::app::plays_from(&app.app_id, &track.app))
+}
+
 pub fn size(ui: &Ctx, app: Option<&DesktopApp>) -> (f32, f32) {
     let t = ui.t;
     let rows = app.map_or(1, |a| a.windows.len().clamp(1, MAX_ROWS)) as f32;
     let w = 380.0 * (t.bar_inner / 44.0) + t.padding.medium * 2.0;
-    let h = t.padding.medium * 2.0 + header_height(ui) + rows * row_height(ui);
+    let controls = if app.and_then(|a| playing(ui.state, a)).is_some() {
+        controls_height(ui)
+    } else {
+        0.0
+    };
+    let h = t.padding.medium * 2.0 + header_height(ui) + rows * row_height(ui) + controls;
     (w, h)
 }
 
@@ -47,6 +66,7 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
     let header_h = header_height(&ctx);
     let row_h = row_height(&ctx);
     let (tw, th) = thumb_size(&ctx);
+    let controls_h = controls_height(&ctx);
     let area = rect.inset(t.padding.medium);
 
     // Header: icon and the app's name.
@@ -166,5 +186,43 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
             },
         );
         y += row_h;
+    }
+
+    // The player's buttons, when this app is the one playing.
+    if let Some(track) = playing(ui.state, app) {
+        let strip = Rect::new(area.x, y, area.w, controls_h);
+        let button = strip.h * 0.82;
+        let gap = t.spacing.medium;
+        let controls = [
+            (icons::SKIP_PREVIOUS, Control::Previous, track.previous),
+            (
+                if track.playing {
+                    icons::PAUSE
+                } else {
+                    icons::PLAY_ARROW
+                },
+                Control::PlayPause,
+                track.toggle,
+            ),
+            (icons::SKIP_NEXT, Control::Next, track.next),
+        ];
+        let total = button * 3.0 + gap * 2.0;
+        let mut bx = strip.x + (strip.w - total) / 2.0;
+        let by = strip.y + (strip.h - button) / 2.0;
+        for (glyph, control, enabled) in controls {
+            let b = Rect::new(bx, by, button, button);
+            let (bg, fg) = if control == Control::PlayPause {
+                (Some(pal.primary), pal.on_primary)
+            } else {
+                (None, pal.on_surface)
+            };
+            if enabled {
+                ui.icon_button(b, glyph, t.icon.large, 1.0, bg, fg, Action::Media(control));
+            } else {
+                let (cx, cy) = b.center();
+                ui.p.icon(glyph, cx, cy, t.icon.large, 1.0, pal.outline);
+            }
+            bx += button + gap;
+        }
     }
 }
