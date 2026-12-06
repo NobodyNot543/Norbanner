@@ -6,6 +6,24 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.50]
+
+### English
+
+- Lyrics have two more sources: when lrclib.net has no synced version that
+  fits the song, Norbanner looks it up on Better Lyrics' community lyrics
+  (Unison) and on the Better Lyrics API, which time every word. With the
+  lyrics island on, the song's title, artist, album and length are sent to
+  them too.
+
+### Español
+
+- Las letras tienen dos fuentes más: cuando lrclib.net no tiene una versión
+  sincronizada que cuadre con la canción, Norbanner la busca en las letras de
+  la comunidad de Better Lyrics (Unison) y en la API de Better Lyrics, que
+  sincronizan cada palabra. Con la isla de letras activada, también se les
+  envían el título, el artista, el álbum y la duración de la canción.
+
 ## [0.1.49]
 
 ### English
