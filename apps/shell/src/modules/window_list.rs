@@ -2,14 +2,15 @@
 //! tile while the pointer rests on it: a picture of each window (taken when
 //! the panel opens) and its title. Click a row to bring that window
 //! forward, or its ✕ to close it. When the app is the one playing music,
-//! the panel ends with the player's buttons (previous, play or pause, next).
+//! the panel ends with a small player: the cover, the song, its bars and
+//! the buttons (previous, play or pause, next).
 
 use norbanner_core::geom::Rect;
 
 use crate::{
     actions::Action,
     icons,
-    media::{Control, Track},
+    media::Track,
     render::paint::TextStyle,
     state::{DesktopApp, SystemState, image_key},
     ui::{Ctx, Ui},
@@ -33,7 +34,7 @@ fn header_height(ui: &Ctx) -> f32 {
 }
 
 fn controls_height(ui: &Ctx) -> f32 {
-    ui.t.bar_inner * 0.85
+    ui.t.bar_inner * 2.3
 }
 
 /// What `app` is playing, when it is the app the player controls belong to.
@@ -188,41 +189,15 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
         y += row_h;
     }
 
-    // The player's buttons, when this app is the one playing.
+    // A small player, when this app is the one playing.
     if let Some(track) = playing(ui.state, app) {
-        let strip = Rect::new(area.x, y, area.w, controls_h);
-        let button = strip.h * 0.72;
-        let gap = t.spacing.medium;
-        let controls = [
-            (icons::SKIP_PREVIOUS, Control::Previous, track.previous),
-            (
-                if track.playing {
-                    icons::PAUSE
-                } else {
-                    icons::PLAY_ARROW
-                },
-                Control::PlayPause,
-                track.toggle,
-            ),
-            (icons::SKIP_NEXT, Control::Next, track.next),
-        ];
-        let total = button * 3.0 + gap * 2.0;
-        let mut bx = strip.x + (strip.w - total) / 2.0;
-        let by = strip.y + (strip.h - button) / 2.0;
-        for (glyph, control, enabled) in controls {
-            let b = Rect::new(bx, by, button, button);
-            let (bg, fg) = if control == Control::PlayPause {
-                (Some(pal.primary), pal.on_primary)
-            } else {
-                (None, pal.on_surface)
-            };
-            if enabled {
-                ui.icon_button(b, glyph, t.icon.medium, 1.0, bg, fg, Action::Media(control));
-            } else {
-                let (cx, cy) = b.center();
-                ui.p.icon(glyph, cx, cy, t.icon.medium, 1.0, pal.outline);
-            }
-            bx += button + gap;
-        }
+        let card = Rect::new(
+            area.x,
+            y + t.spacing.small,
+            area.w,
+            controls_h - t.spacing.small,
+        );
+        ui.p.rect(card, t.rounding.large, pal.surface_container_high);
+        crate::modules::widgets::player_card(ui, track, card.inset(t.padding.small * 1.5));
     }
 }

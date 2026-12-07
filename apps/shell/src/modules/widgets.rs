@@ -815,6 +815,62 @@ fn format_time(seconds: f32) -> String {
     format!("{}:{:02}", total / 60, total % 60)
 }
 
+/// The size of a widget's times: the theme's small text at a usual width,
+/// shrinking and growing with the room they have (`width`), so a small
+/// player does not get big numbers.
+fn time_size(ui: &Ui, width: f32) -> f32 {
+    ui.t.font.smaller * (width / 300.0).clamp(0.65, 1.3)
+}
+
+/// A compact player: the cover beside the names, the song as a row of bars
+/// and the controls under them, in `r`. For panels outside the desktop
+/// widgets (an app's window list).
+pub fn player_card(ui: &mut Ui, track: &crate::media::Track, r: Rect) {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, on_main) = (p.primary, p.on_primary);
+    let track = Some(track);
+    let (title, artist) = title_and_artist(track);
+    let playing = track.is_some_and(|t| t.playing);
+    let side = r.h.min(r.w * 0.38);
+    let cover = Rect::new(r.x, r.y + (r.h - side) / 2.0, side, side);
+    ui.p.glow(
+        cover,
+        t.rounding.medium,
+        Color::rgba(0.0, 0.0, 0.0, 0.3),
+        6.0,
+    );
+    cover_art(ui, track, cover, t.rounding.medium, main);
+    let x = cover.right() + t.spacing.large;
+    let w = r.right() - x;
+    let line = r.h * 0.24;
+    ui.p.text(
+        &title,
+        Rect::new(x, r.y, w, line),
+        TextStyle::new(line * 0.72).weight(750.0),
+        p.on_surface,
+    );
+    ui.p.text(
+        &artist,
+        Rect::new(x, r.y + line, w, line * 0.8),
+        TextStyle::new(line * 0.55).weight(500.0),
+        p.on_surface_variant,
+    );
+    let controls_h = r.h * 0.28;
+    let top = r.y + line * 1.8 + t.spacing.small;
+    let bars = Rect::new(
+        x,
+        top,
+        w,
+        (r.bottom() - controls_h - t.spacing.small - top).max(0.0),
+    );
+    if bars.h > 6.0 {
+        spectrum_bars(ui, track, bars, main, playing);
+    }
+    let row = Rect::new(x, r.bottom() - controls_h, w, controls_h);
+    trio(ui, track, row, main, on_main, p.on_surface);
+}
+
 fn music(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     match widget.style.as_str() {
         "wave" => music_wave(ui, widget, card, r),
@@ -889,8 +945,9 @@ fn progress_line(
         used += 4.0 + t.spacing.small;
     }
     if widget.shows("time") && duration > 0.0 {
-        let h = t.font.smaller * 1.4;
-        let style = TextStyle::new(t.font.smaller);
+        let size = time_size(ui, r.w);
+        let h = size * 1.4;
+        let style = TextStyle::new(size);
         let y = r.y + used;
         ui.p.text(
             &format_time(position),
@@ -2238,7 +2295,7 @@ fn music_glass(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
     // Times and bar.
     let y = head.bottom() + t.spacing.medium;
     let (position, duration) = position_of(track);
-    let style = TextStyle::new(t.font.smaller);
+    let style = TextStyle::new(time_size(ui, r.w));
     let left = format_time(position);
     let right = if duration > 0.0 {
         format!("-{}", format_time(duration - position))
