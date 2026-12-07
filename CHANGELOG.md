@@ -6,6 +6,30 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.58]
+
+### English
+
+- New "Drip" style for the music widget: a melting glass card whose drips
+  swell and let go of drops while a song plays. The drops fall to the bottom
+  of the screen, splash, and gather into a see-through liquid that spreads
+  out and slowly fills the desktop, like a jar, with waves, ripples where
+  drops land and rising bubbles. It stays (even after a restart) until you
+  clean it up: the "Clean up" button on the liquid, or "Clean up the drips"
+  in the widget's or the desktop's menu. Its rhythm (slow, normal, fast) is
+  in the widget's menu.
+
+### Español
+
+- Nuevo estilo "Goteo" para el widget de música: una tarjeta de cristal
+  derretida cuyos goterones crecen y sueltan gotas mientras suena una
+  canción. Las gotas caen al fondo de la pantalla, salpican y se juntan en
+  un líquido translúcido que se esparce y va llenando el escritorio, como un
+  frasco, con olas, ondas donde caen las gotas y burbujas que suben. Se
+  queda (incluso tras reiniciar) hasta que lo limpies: el botón "Limpiar"
+  sobre el líquido, o "Limpiar el goteo" en el menú del widget o del
+  escritorio. Su ritmo (lento, normal, rápido) está en el menú del widget.
+
 ## [0.1.56]
 
 ### English
