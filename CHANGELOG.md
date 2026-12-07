@@ -6,6 +6,23 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.52]
+
+### English
+
+- The panel beside a playing app's tile in the bar ends with a small
+  player: the cover, the song and artist, the song's bars and the buttons.
+- The times of the desktop music widget scale with the widget: a small
+  player gets small numbers.
+
+### Español
+
+- El panel junto al icono de la app que suena en la barra termina con un
+  reproductor pequeño: la portada, la canción y el artista, las barras de
+  la canción y los botones.
+- Los tiempos del widget de música del escritorio cambian de tamaño con el
+  widget: un reproductor pequeño tiene números pequeños.
+
 ## [0.1.51]
 
 ### English
