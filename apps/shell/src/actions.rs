@@ -54,6 +54,12 @@ pub enum Action {
     MixerMute(u64),
     /// Opens or closes the volume mixer beside the volume slider.
     ToggleMixer,
+    /// Makes this sound device (an endpoint id) Windows' default.
+    SetAudioDevice(String),
+    /// Starts or stops listening to the microphone in the mixer.
+    ToggleMicTest,
+    /// Opens Windows' spatial sound setting for the speakers.
+    OpenSpatialSound,
     /// Opens or closes the Wi-Fi panel beside the bar's network icon.
     ToggleWifi,
     /// Looks for networks again.
@@ -112,6 +118,9 @@ pub enum Action {
     CalendarMonth(i32),
     SetWallpaper(std::path::PathBuf),
     SetVariant(String),
+    /// The system's main colour: one of these (`0xRRGGBB`), or `None` for
+    /// the wallpaper's.
+    SetMainColour(Option<u32>),
     SetMode(bool),
     CopyText(String),
     Quit,

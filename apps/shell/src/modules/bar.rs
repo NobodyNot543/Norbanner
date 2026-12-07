@@ -32,6 +32,9 @@ pub struct BarState {
     pub network: Option<Rect>,
     /// The Bluetooth icon last frame, for the Bluetooth panel.
     pub bluetooth: Option<Rect>,
+    /// The power button (the user's picture) last frame, for the session
+    /// bubble.
+    pub power: Option<Rect>,
 }
 
 impl Default for BarState {
@@ -43,6 +46,7 @@ impl Default for BarState {
             tray: None,
             network: None,
             bluetooth: None,
+            power: None,
         }
     }
 }
@@ -224,6 +228,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     state.tray = None;
     state.network = None;
     state.bluetooth = None;
+    state.power = None;
     let mut y = bar.y + v_padding;
     for (entry, height) in entries.iter().zip(&heights) {
         if height.is_some_and(|h| h <= 0.0) {
@@ -246,7 +251,10 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
             }
             Entry::Clock => clock(ui, rect, fit),
             Entry::StatusIcons => status_icons(ui, rect, state),
-            Entry::Power => power_button(ui, rect),
+            Entry::Power => {
+                state.power = Some(rect);
+                power_button(ui, rect);
+            }
         }
         y += h + spacing;
     }
@@ -784,9 +792,9 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState) {
     }
 }
 
-/// The power button: a gradient ring around a dark well with the power
-/// symbol drawn in; red under the pointer. Opens the session menu. Drawn in
-/// the launcher's search field (and in the bar if its `power` entry is on).
+/// The power button: the user's picture in a gradient ring, or, without
+/// one, a dark well with the power symbol drawn in. The pointer over it
+/// opens the session bubble beside it; a click keeps it open.
 pub fn power_button(ui: &mut Ui, rect: Rect) {
     let pal = *ui.pal;
     let (a, b) = accents(ui);
@@ -795,6 +803,20 @@ pub fn power_button(ui: &mut Ui, rect: Rect) {
     let side = rect.w.min(rect.h) * 0.9;
     let shape = rect.centered(side, side);
     let (cx, cy) = shape.center();
+    if let Some(picture) = ui.state.avatar.clone() {
+        if hovered {
+            ui.p.glow(shape, side / 2.0, a, 10.0);
+        }
+        ui.p.rect_gradient(shape, side / 2.0, a, b);
+        let inner = shape.inset(2.5);
+        ui.p.image(
+            crate::state::image_key("avatar"),
+            &picture,
+            inner,
+            inner.w / 2.0,
+        );
+        return;
+    }
     // A gradient ring around a dark well; under the pointer the well turns
     // to the error colour, warning that this ends the session.
     let (inner, ink, ink2) = if hovered {

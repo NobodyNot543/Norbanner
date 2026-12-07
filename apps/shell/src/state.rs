@@ -147,6 +147,11 @@ pub struct SystemState {
     pub tray: Vec<TrayEntry>,
     /// Apps with sound on the default speakers, for the mixer.
     pub mixer: Vec<MixerEntry>,
+    /// The speakers and microphones, for the mixer (default first).
+    pub outputs: Vec<norbanner_shell::audio_devices::Device>,
+    pub inputs: Vec<norbanner_shell::audio_devices::Device>,
+    /// The microphone's level while the mixer's test runs.
+    pub mic_level: Option<f32>,
     /// The Wi-Fi panel.
     pub wifi: WifiView,
     /// The Bluetooth panel.

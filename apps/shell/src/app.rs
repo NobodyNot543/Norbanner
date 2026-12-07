@@ -136,6 +136,11 @@ enum Work {
     Tray(Vec<norbanner_shell::tray_apps::TrayApp>),
     /// The apps with sound, for the volume mixer.
     Mixer(Vec<norbanner_shell::mixer::AppVolume>),
+    /// The speakers and the microphones, for the volume mixer.
+    AudioDevices(
+        Vec<norbanner_shell::audio_devices::Device>,
+        Vec<norbanner_shell::audio_devices::Device>,
+    ),
     /// A Wi-Fi scan.
     Wifi(norbanner_shell::wifi::Report),
     /// How joining a network went.
@@ -711,6 +716,8 @@ pub struct App {
     /// is still on its way.
     mixer_asked: Option<Instant>,
     mixer_pending: bool,
+    /// The mixer's microphone test, while it runs.
+    mic_test: Option<norbanner_shell::audio_devices::MicTest>,
     /// When the Wi-Fi panel last asked for a scan.
     wifi_scanned: Option<Instant>,
     /// When the Bluetooth panel last looked.
@@ -838,6 +845,7 @@ impl App {
             seen_counter: 0,
             mixer_asked: None,
             mixer_pending: false,
+            mic_test: None,
             wifi_scanned: None,
             bluetooth_looked: None,
             quit: false,
@@ -1389,6 +1397,10 @@ impl App {
             // SAFETY: COM for this worker thread only.
             let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
             let _ = tx.send(Work::Mixer(norbanner_shell::mixer::apps()));
+            {
+                use norbanner_shell::audio_devices::{Flow, list};
+                let _ = tx.send(Work::AudioDevices(list(Flow::Output), list(Flow::Input)));
+            }
             // SAFETY: As in `start_workers`.
             unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
@@ -1968,6 +1980,7 @@ impl App {
         } else {
             screen.launcher.set(false, scale, now);
             screen.session.set(true, scale, now);
+            screen.session_pinned = true;
             self.session.focused = 0;
         }
         screen.set_activatable(true);
@@ -1994,6 +2007,7 @@ impl App {
         for screen in &mut self.screens {
             screen.launcher.set(false, scale, now);
             screen.session.set(false, scale, now);
+            screen.session_pinned = false;
             screen.wifi.set(false, scale, now);
             screen.bluetooth.set(false, scale, now);
             screen.set_activatable(false);
@@ -2218,8 +2232,12 @@ impl App {
         if !self.config.session.enabled {
             return;
         }
-        let open = self.screens.iter().any(|s| s.session.wanted);
-        if open {
+        // Opened by the pointer over the power button: the click keeps it.
+        let pinned = self
+            .screens
+            .iter()
+            .any(|s| s.session.wanted && s.session_pinned);
+        if pinned {
             self.close_keyboard_drawers();
         } else if let Some(i) = self.pointer_screen() {
             self.open_keyboard_drawer(i, false);
@@ -2555,6 +2573,45 @@ impl App {
                 self.show_osd();
                 self.mark_all_dirty();
             }
+            Action::SetAudioDevice(id) => {
+                if norbanner_shell::audio_devices::set_default(&id) {
+                    for device in self.state.outputs.iter_mut().chain(&mut self.state.inputs) {
+                        if device.id == id {
+                            device.default = true;
+                        }
+                    }
+                    // The other devices of its kind are no longer the default.
+                    let is_output = self.state.outputs.iter().any(|d| d.id == id);
+                    let list = if is_output {
+                        &mut self.state.outputs
+                    } else {
+                        &mut self.state.inputs
+                    };
+                    for device in list.iter_mut() {
+                        device.default = device.id == id;
+                    }
+                    // A new microphone: the test listens to it instead.
+                    if !is_output && self.mic_test.is_some() {
+                        self.mic_test = Some(norbanner_shell::audio_devices::MicTest::start());
+                    }
+                }
+                // Fresh lists and levels for the new device.
+                self.mixer_asked = None;
+                self.show_osd();
+                self.mark_all_dirty();
+            }
+            Action::ToggleMicTest => {
+                self.mic_test = match self.mic_test.take() {
+                    Some(_) => None,
+                    None => Some(norbanner_shell::audio_devices::MicTest::start()),
+                };
+                self.state.mic_level = self.mic_test.as_ref().map(|_| 0.0);
+                self.show_osd();
+                self.mark_all_dirty();
+            }
+            Action::OpenSpatialSound => {
+                open_uri("ms-settings:sound-defaultoutputproperties");
+            }
             Action::MixerMute(id) => {
                 if let Some(app) = self.state.mixer.iter_mut().find(|a| a.id == id)
                     && let Some(muted) = norbanner_shell::mixer::toggle_mute(&app.path)
@@ -2767,6 +2824,18 @@ impl App {
                 self.save_config(|c| c.theme.variant = variant);
                 self.recompute_theme();
                 self.launcher.refresh(&self.state.apps, &self.config);
+            }
+            Action::SetMainColour(colour) => {
+                self.save_config(|c| match colour {
+                    Some(colour) => {
+                        c.theme.source = SchemeSource::Custom;
+                        c.theme.source_color = format!("#{colour:06x}");
+                    }
+                    None => c.theme.source = SchemeSource::Wallpaper,
+                });
+                self.recompute_theme();
+                self.launcher.refresh(&self.state.apps, &self.config);
+                self.mark_all_dirty();
             }
             Action::SetMode(dark) => {
                 self.save_config(|c| c.theme.mode = if dark { Mode::Dark } else { Mode::Light });
@@ -3550,6 +3619,13 @@ impl App {
                         self.mark_all_dirty();
                     }
                 }
+                Work::AudioDevices(outputs, inputs) => {
+                    if outputs != self.state.outputs || inputs != self.state.inputs {
+                        self.state.outputs = outputs;
+                        self.state.inputs = inputs;
+                        self.mark_all_dirty();
+                    }
+                }
                 Work::Tray(apps) => {
                     self.state.tray = apps
                         .into_iter()
@@ -3794,6 +3870,24 @@ impl App {
                     }
                 }
             }
+            // Session bubble: over the power button or the bubble, unless a
+            // click or a shortcut opened it (then it stays).
+            if config.session.enabled && !screen.session_pinned {
+                let bubble = p.session.content;
+                let over_button = screen
+                    .bar_state
+                    .power
+                    .is_some_and(|r| pointer.is_some_and(|(x, y)| r.contains(x, y)));
+                let over_bubble = screen.session.wanted
+                    && pointer.is_some_and(|(x, y)| {
+                        x <= bubble.right() && y >= bubble.y && y <= bubble.bottom()
+                    });
+                let want = over_button || over_bubble;
+                if want != screen.session.wanted {
+                    screen.session.set(want, scale, now);
+                    screen.dirty = true;
+                }
+            }
             // Windows panel: over an app tile (which one it lists follows
             // the pointer), or over the panel itself.
             {
@@ -3959,6 +4053,29 @@ impl App {
         if dashboard_open && playing {
             for screen in &mut self.screens {
                 screen.dirty |= screen.dashboard.wanted || screen.launcher.wanted;
+            }
+        }
+        // The window panel's player: its bars move with the song.
+        if self.state.media.as_ref().is_some_and(|t| t.playing) {
+            for screen in &mut self.screens {
+                if screen.windows.wanted {
+                    screen.dirty = true;
+                    animating = true;
+                }
+            }
+        }
+        // The microphone test: only while the mixer shows it.
+        if self.mic_test.is_some() && !self.screens.iter().any(|s| s.mixer.wanted) {
+            self.mic_test = None;
+            self.state.mic_level = None;
+        }
+        if let Some(test) = &self.mic_test {
+            self.state.mic_level = Some(test.level());
+            for screen in &mut self.screens {
+                if screen.mixer.wanted {
+                    screen.dirty = true;
+                    animating = true;
+                }
             }
         }
         animating

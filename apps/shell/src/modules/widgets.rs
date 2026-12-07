@@ -843,30 +843,25 @@ pub fn player_card(ui: &mut Ui, track: &crate::media::Track, r: Rect) {
     cover_art(ui, track, cover, t.rounding.medium, main);
     let x = cover.right() + t.spacing.large;
     let w = r.right() - x;
-    let line = r.h * 0.24;
+    // Each part a share of the card's height, so the bars always have room
+    // whatever the screen's scale.
+    let title_h = r.h * 0.2;
     ui.p.text(
         &title,
-        Rect::new(x, r.y, w, line),
-        TextStyle::new(line * 0.72).weight(750.0),
+        Rect::new(x, r.y, w, title_h),
+        TextStyle::new(title_h * 0.78).weight(750.0),
         p.on_surface,
     );
+    let artist_h = r.h * 0.16;
     ui.p.text(
         &artist,
-        Rect::new(x, r.y + line, w, line * 0.8),
-        TextStyle::new(line * 0.55).weight(500.0),
+        Rect::new(x, r.y + title_h, w, artist_h),
+        TextStyle::new(artist_h * 0.78).weight(500.0),
         p.on_surface_variant,
     );
-    let controls_h = r.h * 0.28;
-    let top = r.y + line * 1.8 + t.spacing.small;
-    let bars = Rect::new(
-        x,
-        top,
-        w,
-        (r.bottom() - controls_h - t.spacing.small - top).max(0.0),
-    );
-    if bars.h > 6.0 {
-        spectrum_bars(ui, track, bars, main, playing);
-    }
+    let bars = Rect::new(x, r.y + r.h * 0.4, w, r.h * 0.28);
+    spectrum_bars(ui, track, bars, main, playing);
+    let controls_h = r.h * 0.3;
     let row = Rect::new(x, r.bottom() - controls_h, w, controls_h);
     trio(ui, track, row, main, on_main, p.on_surface);
 }

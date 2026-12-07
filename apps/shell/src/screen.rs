@@ -231,6 +231,9 @@ pub struct Screen {
     /// The dashboard was opened by a shortcut or click, not hover: it stays
     /// until the pointer has been over it and left.
     pub dashboard_pinned: bool,
+    /// The session bubble was opened by a click or a shortcut: it stays
+    /// when the pointer leaves it.
+    pub session_pinned: bool,
     pub bar_state: BarState,
     pub dash_state: DashState,
     pub osd_state: OsdState,
@@ -337,6 +340,7 @@ impl Screen {
             windows: Drawer::default(),
             window_app: None,
             dashboard_pinned: false,
+            session_pinned: false,
             bar_state: BarState::default(),
             dash_state: DashState::default(),
             osd_state: OsdState::default(),
@@ -540,14 +544,31 @@ impl Screen {
         let center_x = inner.x + inner.w / 2.0;
         let center_y = inner.y + inner.h / 2.0;
         let session_p = self.session.progress(now);
-        let session_place = place(inner, Edge::Right, center_y, sw, sh, session_p, radius, k);
-        // The OSD sits beside the session menu when both are open.
-        let osd_inner = Rect::new(
-            inner.x,
-            inner.y,
-            inner.w - sw * session_p.clamp(0.0, 1.0),
-            inner.h,
-        );
+        // The session bubble comes out beside the power button; without one
+        // in the bar, on the right edge.
+        let (session_place, session_right) = match self.bar_state.power {
+            Some(button) => {
+                let along = hug_edges(inner, button.center().1, sh, radius);
+                (
+                    melt_into_frame(
+                        place(inner, Edge::Left, along, sw, sh, session_p, radius, k),
+                        inner,
+                    ),
+                    false,
+                )
+            }
+            None => (
+                place(inner, Edge::Right, center_y, sw, sh, session_p, radius, k),
+                true,
+            ),
+        };
+        // The OSD sits beside a session menu on the right when both are open.
+        let session_room = if session_right {
+            sw * session_p.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let osd_inner = Rect::new(inner.x, inner.y, inner.w - session_room, inner.h);
         // The OSD, then the mixer out of its side toward the middle.
         let osd_place = place(
             osd_inner,

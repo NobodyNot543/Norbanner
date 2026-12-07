@@ -2,8 +2,8 @@
 //! tile while the pointer rests on it: a picture of each window (taken when
 //! the panel opens) and its title. Click a row to bring that window
 //! forward, or its ✕ to close it. When the app is the one playing music,
-//! the panel ends with a small player: the cover, the song, its bars and
-//! the buttons (previous, play or pause, next).
+//! the window pictures give way to a small player (the cover, the song, its
+//! bars and the buttons), with the ✕ beside the app's name.
 
 use norbanner_core::geom::Rect;
 
@@ -34,7 +34,7 @@ fn header_height(ui: &Ctx) -> f32 {
 }
 
 fn controls_height(ui: &Ctx) -> f32 {
-    ui.t.bar_inner * 2.3
+    ui.t.bar_inner * 2.5
 }
 
 /// What `app` is playing, when it is the app the player controls belong to.
@@ -47,14 +47,14 @@ fn playing<'a>(state: &'a SystemState, app: &DesktopApp) -> Option<&'a Track> {
 
 pub fn size(ui: &Ctx, app: Option<&DesktopApp>) -> (f32, f32) {
     let t = ui.t;
-    let rows = app.map_or(1, |a| a.windows.len().clamp(1, MAX_ROWS)) as f32;
     let w = 380.0 * (t.bar_inner / 44.0) + t.padding.medium * 2.0;
-    let controls = if app.and_then(|a| playing(ui.state, a)).is_some() {
-        controls_height(ui)
+    // The playing app: its name and the player, no window pictures.
+    let body = if app.and_then(|a| playing(ui.state, a)).is_some() {
+        controls_height(ui) + t.spacing.small
     } else {
-        0.0
+        app.map_or(1, |a| a.windows.len().clamp(1, MAX_ROWS)) as f32 * row_height(ui)
     };
-    let h = t.padding.medium * 2.0 + header_height(ui) + rows * row_height(ui) + controls;
+    let h = t.padding.medium * 2.0 + header_height(ui) + body;
     (w, h)
 }
 
@@ -95,6 +95,37 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
         TextStyle::new(t.font.normal).weight(700.0),
         a,
     );
+
+    // The playing app: the ✕ beside its name and the player under it.
+    if let Some(track) = playing(ui.state, app) {
+        if let Some(&hwnd) = app.windows.first() {
+            let side = t.bar_inner * 0.6;
+            let close = Rect::new(
+                area.right() - side - t.padding.small,
+                area.y + (header_h - side) / 2.0,
+                side,
+                side,
+            );
+            ui.icon_button(
+                close,
+                icons::CLOSE,
+                side * 0.6,
+                0.0,
+                None,
+                pal.on_surface_variant,
+                Action::CloseWindow(hwnd),
+            );
+        }
+        let card = Rect::new(
+            area.x,
+            area.y + header_h + t.spacing.small,
+            area.w,
+            controls_h,
+        );
+        ui.p.rect(card, t.rounding.large, pal.surface_container_high);
+        crate::modules::widgets::player_card(ui, track, card.inset(t.padding.small * 1.5));
+        return;
+    }
 
     // One row per window.
     let front = ui.state.active.as_ref().map(|w| w.hwnd);
@@ -187,17 +218,5 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
             },
         );
         y += row_h;
-    }
-
-    // A small player, when this app is the one playing.
-    if let Some(track) = playing(ui.state, app) {
-        let card = Rect::new(
-            area.x,
-            y + t.spacing.small,
-            area.w,
-            controls_h - t.spacing.small,
-        );
-        ui.p.rect(card, t.rounding.large, pal.surface_container_high);
-        crate::modules::widgets::player_card(ui, track, card.inset(t.padding.small * 1.5));
     }
 }

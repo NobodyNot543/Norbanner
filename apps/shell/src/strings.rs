@@ -577,6 +577,44 @@ const WORDS: &[(&str, [&str; 4])] = &[
     ("vinyl", ["Vinyl", "Vinilo", "Vinyle", "Vinil"]),
     ("poster", ["Poster", "Póster", "Affiche", "Pôster"]),
     ("pill", ["Pill", "Cápsula", "Pilule", "Cápsula"]),
+    ("audio_output", ["Output", "Salida", "Sortie", "Saída"]),
+    (
+        "main_colour",
+        [
+            "Main colour",
+            "Color principal",
+            "Couleur principale",
+            "Cor principal",
+        ],
+    ),
+    ("audio_input", ["Input", "Entrada", "Entrée", "Entrada"]),
+    (
+        "spatial_sound",
+        [
+            "Spatial sound",
+            "Sonido espacial",
+            "Son spatial",
+            "Som espacial",
+        ],
+    ),
+    (
+        "mic_test",
+        [
+            "Test microphone",
+            "Probar micrófono",
+            "Tester le micro",
+            "Testar microfone",
+        ],
+    ),
+    (
+        "mic_testing",
+        [
+            "Speak to test",
+            "Habla para probar",
+            "Parlez pour tester",
+            "Fale para testar",
+        ],
+    ),
     (
         "volume_mixer",
         [
