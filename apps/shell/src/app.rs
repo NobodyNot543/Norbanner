@@ -110,7 +110,7 @@ const TIMER_WAVE: usize = 7;
 /// Moves what animates on the desktop (a turning record, waves, hover
 /// effects, drop places), only while something does.
 pub(crate) const TIMER_DESK_ANIM: usize = 8;
-/// Turns the light around the user's picture in the bar, slowly.
+/// Makes the user's picture in the bar beat like a heart.
 const TIMER_AVATAR: usize = 9;
 /// Lines show this much early, so their slide is under way as they are
 /// sung (the word sweep itself follows the exact position).
@@ -881,7 +881,7 @@ impl App {
         unsafe {
             SetTimer(Some(control), TIMER_POLL, 33, None);
             SetTimer(Some(control), TIMER_SECOND, 1000, None);
-            SetTimer(Some(control), TIMER_AVATAR, 80, None);
+            SetTimer(Some(control), TIMER_AVATAR, 40, None);
         }
         app.reserve_space();
         // The intro covers the screens while everything else settles.
@@ -3265,7 +3265,9 @@ impl App {
             Event::Timer(TIMER_LYRICS) => self.sync_lyrics(),
             Event::Timer(TIMER_DESK_ANIM) => self.desk_anim_tick(),
             Event::Timer(TIMER_AVATAR) => {
-                if self.state.avatar.is_some() {
+                // Only while it beats: between beats the picture is still.
+                let phase = crate::modules::bar::avatar_time() % crate::modules::bar::HEARTBEAT;
+                if self.state.avatar.is_some() && phase < crate::modules::bar::HEARTBEAT_STILL {
                     for screen in &mut self.screens {
                         screen.dirty |= screen.bar_state.power.is_some();
                     }

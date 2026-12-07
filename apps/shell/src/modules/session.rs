@@ -102,13 +102,12 @@ pub fn draw(ui: &mut Ui, rect: Rect, session: &SessionState) {
     );
     match ui.state.avatar.clone() {
         Some(image) => {
-            ui.p.rect_gradient(picture, side / 2.0, pal.primary, pal.tertiary);
-            let inner = picture.inset(2.0);
-            ui.p.image(
-                crate::state::image_key("avatar"),
+            crate::modules::bar::pulsing_avatar(
+                ui,
+                picture,
                 &image,
-                inner,
-                inner.w / 2.0,
+                (pal.primary, pal.tertiary),
+                false,
             );
         }
         None => {
