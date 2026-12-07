@@ -381,3 +381,15 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .theme-block.role-secondary { background: color-mix(in srgb, var(--m3-secondary) 55%, transparent); }
 .theme-block.role-tertiary { background: color-mix(in srgb, var(--m3-tertiary) 60%, transparent); }
 .theme-block.bg-none { background: transparent; border-style: dashed; }
+
+.colour-choices { display: flex; flex-wrap: wrap; gap: 10px; }
+.colour-choice {
+  width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; padding: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 15%, transparent);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.colour-choice:hover { transform: scale(1.1); }
+.colour-choice[aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--m3-surface), 0 0 0 4px var(--m3-on-surface);
+}
+.colour-choice:focus-visible { outline: 2px solid var(--m3-primary); outline-offset: 3px; }

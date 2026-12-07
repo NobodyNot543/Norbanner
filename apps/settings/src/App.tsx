@@ -15,6 +15,9 @@ import { DesktopThemes } from "./DesktopThemes";
 import norbannerLogo from "./assets/norbanner-logo.png";
 
 export type Section = "style" | "bar" | "panels" | "look" | "general" | "about";
+/** Quick choices for the system's main colour (`theme.sourceColor`). */
+const MAIN_COLOURS = ["#d32f2f", "#f57c00", "#fbc02d", "#388e3c", "#00897b", "#1e88e5", "#5e35b1", "#d81b60"];
+
 const SECTIONS: readonly Section[] = ["style", "bar", "panels", "look", "general", "about"];
 
 /** Line icons for the navigation pane, drawn on a 24-unit grid. */
@@ -195,6 +198,18 @@ export function App() {
               { value: "custom", label: t.sourceCustom },
             ]}
             onChange={(source) => change({ theme: { source } })} />
+        </Row>
+        <Row label={t.mainColours} hint={t.mainColoursHint} stacked>
+          <div className="colour-choices" role="radiogroup" aria-label={t.mainColours}>
+            {MAIN_COLOURS.map((colour) => {
+              const chosen = config.theme.source === "custom" && config.theme.sourceColor.toLowerCase() === colour;
+              return (
+                <button key={colour} type="button" role="radio" aria-checked={chosen} aria-label={colour}
+                  className="colour-choice" style={{ background: colour }}
+                  onClick={() => change({ theme: { source: "custom", sourceColor: colour } })} />
+              );
+            })}
+          </div>
         </Row>
         <SubRow open={config.theme.source === "custom"} label={t.customColour}>
           <ColourInput label={t.customColour} value={config.theme.sourceColor}
@@ -462,6 +477,14 @@ export function App() {
           <Slider label={t.animations} min={0} max={300} value={Math.round(config.appearance.animScale * 100)}
             format={(v) => (v === 0 ? "—" : `${(v / 100).toFixed(1)}×`)}
             onChange={(v) => change({ appearance: { animScale: v / 100 } })} />
+        </Row>
+        <Row label={t.startupAnimation} hint={t.startupAnimationHint}>
+          <Toggle label={t.startupAnimation} checked={config.appearance.startupAnimation ?? true}
+            onChange={(startupAnimation) => change({ appearance: { startupAnimation } })} />
+        </Row>
+        <Row label={t.shutdownAnimation} hint={t.shutdownAnimationHint}>
+          <Toggle label={t.shutdownAnimation} checked={config.appearance.shutdownAnimation ?? true}
+            onChange={(shutdownAnimation) => change({ appearance: { shutdownAnimation } })} />
         </Row>
       </Card>
       <Card title={t.fonts}>

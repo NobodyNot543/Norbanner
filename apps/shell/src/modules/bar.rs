@@ -792,6 +792,15 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState) {
     }
 }
 
+/// Seconds since the first frame, for the ring's light.
+fn avatar_time() -> f32 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f32()
+}
+
 /// The power button: the user's picture in a gradient ring, or, without
 /// one, a dark well with the power symbol drawn in. The pointer over it
 /// opens the session bubble beside it; a click keeps it open.
@@ -804,10 +813,30 @@ pub fn power_button(ui: &mut Ui, rect: Rect) {
     let shape = rect.centered(side, side);
     let (cx, cy) = shape.center();
     if let Some(picture) = ui.state.avatar.clone() {
-        if hovered {
-            ui.p.glow(shape, side / 2.0, a, 10.0);
-        }
+        // The ring: the accents, a light running slowly around it and a
+        // glow that breathes.
+        let time = avatar_time();
+        let breath = 0.5 + 0.5 * (time * 1.3).sin();
+        ui.p.glow(
+            shape,
+            side / 2.0,
+            a.with_alpha(if hovered { 0.75 } else { 0.18 + 0.17 * breath }),
+            if hovered { 12.0 } else { 6.0 },
+        );
         ui.p.rect_gradient(shape, side / 2.0, a, b);
+        let ring = side / 2.0 - 1.25;
+        let start = time * 1.1;
+        for (k, alpha) in [(0.0_f32, 0.9_f32), (0.35, 0.45), (0.7, 0.2)] {
+            ui.p.arc(
+                cx,
+                cy,
+                ring,
+                start - k,
+                0.55,
+                2.5,
+                pal.on_primary.with_alpha(alpha * (0.55 + 0.45 * breath)),
+            );
+        }
         let inner = shape.inset(2.5);
         ui.p.image(
             crate::state::image_key("avatar"),

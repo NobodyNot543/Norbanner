@@ -118,9 +118,6 @@ pub enum Action {
     CalendarMonth(i32),
     SetWallpaper(std::path::PathBuf),
     SetVariant(String),
-    /// The system's main colour: one of these (`0xRRGGBB`), or `None` for
-    /// the wallpaper's.
-    SetMainColour(Option<u32>),
     SetMode(bool),
     CopyText(String),
     Quit,

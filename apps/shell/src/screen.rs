@@ -234,6 +234,8 @@ pub struct Screen {
     /// The session bubble was opened by a click or a shortcut: it stays
     /// when the pointer leaves it.
     pub session_pinned: bool,
+    /// The intro or the Game Over covers the screen last frame.
+    pub covered: bool,
     pub bar_state: BarState,
     pub dash_state: DashState,
     pub osd_state: OsdState,
@@ -341,6 +343,7 @@ impl Screen {
             window_app: None,
             dashboard_pinned: false,
             session_pinned: false,
+            covered: false,
             bar_state: BarState::default(),
             dash_state: DashState::default(),
             osd_state: OsdState::default(),
@@ -454,7 +457,8 @@ impl Screen {
 
     /// Whether the pointer at logical `(x, y)` belongs to the shell.
     pub fn owns(&self, x: f32, y: f32) -> bool {
-        self.scene.contains(x, y) || self.hits.iter().any(|h| h.rect.contains(x, y))
+        // The intro or the Game Over covers the whole screen.
+        self.covered || self.scene.contains(x, y) || self.hits.iter().any(|h| h.rect.contains(x, y))
     }
 
     /// Lets the mouse through everywhere except where the shell is.
@@ -917,6 +921,11 @@ impl Screen {
             drawer(&mut ui, &placements.windows, |ui, r| {
                 window_list::draw(ui, r, window_app);
             });
+            // The intro or the Game Over, over everything.
+            if let Some(overlay) = state.overlay {
+                let (w, h) = placements.size;
+                crate::modules::overlay::draw(&mut ui, Rect::new(0.0, 0.0, w, h), overlay, now);
+            }
         })?;
         self.hits = hits;
         Ok(())

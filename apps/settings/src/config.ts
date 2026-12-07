@@ -36,6 +36,8 @@ export interface Config {
     padding: Scale;
     font: { family: { sans: string; mono: string; material: string }; size: Scale };
     animScale: number;
+    startupAnimation: boolean;
+    shutdownAnimation: boolean;
     transparency: { enabled: boolean; base: number; layers: number };
   };
   theme: { source: SchemeSource; sourceColor: string; mode: Mode; variant: string };

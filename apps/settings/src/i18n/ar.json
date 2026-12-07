@@ -204,5 +204,11 @@
   "themeCyber": "سايبر ثلاثي الأبعاد",
   "themeCyberHint": "Claude والنظام والموسيقى مائلة ثلاثية الأبعاد",
   "themedFolders": "مجلدات بألوان السمة",
-  "lyricsBeautiful": "Beautiful (تضيء الكلمات وتتوهج)"
+  "lyricsBeautiful": "Beautiful (تضيء الكلمات وتتوهج)",
+  "mainColours": "اللون الرئيسي",
+  "mainColoursHint": "اختيار سريع للون النظام بأكمله.",
+  "startupAnimation": "حركة البدء",
+  "startupAnimationHint": "شهب من الضوء تسقط نحو الشعار أثناء بدء Norbanner.",
+  "shutdownAnimation": "حركة الإيقاف",
+  "shutdownAnimationHint": "\"Game Over\" على الشاشة كلها قبل إيقاف تشغيل الحاسوب."
 }

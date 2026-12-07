@@ -10,6 +10,7 @@ pub mod lyric_fx;
 pub mod lyrics;
 pub mod mixer;
 pub mod osd;
+pub mod overlay;
 pub mod session;
 pub mod tray;
 pub mod update;

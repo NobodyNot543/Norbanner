@@ -579,13 +579,29 @@ const WORDS: &[(&str, [&str; 4])] = &[
     ("pill", ["Pill", "Cápsula", "Pilule", "Cápsula"]),
     ("audio_output", ["Output", "Salida", "Sortie", "Saída"]),
     (
-        "main_colour",
+        "session_logout",
+        ["Sign out", "Cerrar sesión", "Déconnexion", "Sair"],
+    ),
+    (
+        "shutting_down",
         [
-            "Main colour",
-            "Color principal",
-            "Couleur principale",
-            "Cor principal",
+            "Shutting down…",
+            "Apagando…",
+            "Arrêt en cours…",
+            "Desligando…",
         ],
+    ),
+    (
+        "session_shutdown",
+        ["Shut down", "Apagar", "Éteindre", "Desligar"],
+    ),
+    (
+        "session_sleep",
+        ["Sleep", "Suspender", "Veille", "Suspender"],
+    ),
+    (
+        "session_restart",
+        ["Restart", "Reiniciar", "Redémarrer", "Reiniciar"],
     ),
     ("audio_input", ["Input", "Entrada", "Entrée", "Entrada"]),
     (

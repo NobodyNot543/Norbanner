@@ -204,5 +204,11 @@
   "themeCyber": "Cyber 3D",
   "themeCyberHint": "Claude, sistema y música inclinados en 3D",
   "themedFolders": "Carpetas con los colores del tema",
-  "lyricsBeautiful": "Beautiful (las palabras se iluminan y brillan)"
+  "lyricsBeautiful": "Beautiful (las palabras se iluminan y brillan)",
+  "mainColours": "Color principal",
+  "mainColoursHint": "Una elección rápida del color de todo el sistema.",
+  "startupAnimation": "Animación de inicio",
+  "startupAnimationHint": "Meteoritos de luz que caen hacia el logo mientras Norbanner arranca.",
+  "shutdownAnimation": "Animación de apagado",
+  "shutdownAnimationHint": "\"Game Over\" en toda la pantalla antes de que el equipo se apague."
 }

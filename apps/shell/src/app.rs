@@ -110,6 +110,8 @@ const TIMER_WAVE: usize = 7;
 /// Moves what animates on the desktop (a turning record, waves, hover
 /// effects, drop places), only while something does.
 pub(crate) const TIMER_DESK_ANIM: usize = 8;
+/// Turns the light around the user's picture in the bar, slowly.
+const TIMER_AVATAR: usize = 9;
 /// Lines show this much early, so their slide is under way as they are
 /// sung (the word sweep itself follows the exact position).
 const LYRICS_LEAD: Duration = Duration::from_millis(80);
@@ -718,6 +720,8 @@ pub struct App {
     mixer_pending: bool,
     /// The mixer's microphone test, while it runs.
     mic_test: Option<norbanner_shell::audio_devices::MicTest>,
+    /// The session action waiting for the Game Over to end.
+    after_overlay: Option<shell_session::Action>,
     /// When the Wi-Fi panel last asked for a scan.
     wifi_scanned: Option<Instant>,
     /// When the Bluetooth panel last looked.
@@ -846,6 +850,7 @@ impl App {
             mixer_asked: None,
             mixer_pending: false,
             mic_test: None,
+            after_overlay: None,
             wifi_scanned: None,
             bluetooth_looked: None,
             quit: false,
@@ -876,8 +881,13 @@ impl App {
         unsafe {
             SetTimer(Some(control), TIMER_POLL, 33, None);
             SetTimer(Some(control), TIMER_SECOND, 1000, None);
+            SetTimer(Some(control), TIMER_AVATAR, 80, None);
         }
         app.reserve_space();
+        // The intro covers the screens while everything else settles.
+        if app.config.appearance.startup_animation {
+            app.state.overlay = Some(crate::modules::overlay::Overlay::Intro(Instant::now()));
+        }
         Ok(app)
     }
 
@@ -2422,6 +2432,17 @@ impl App {
             }
             Action::Session(action) => {
                 self.perform(Action::CloseDrawers);
+                // Shutting down: Game Over first, then the computer goes off.
+                if action == shell_session::Action::Shutdown
+                    && self.config.appearance.shutdown_animation
+                    && self.after_overlay.is_none()
+                {
+                    self.after_overlay = Some(action);
+                    self.state.overlay =
+                        Some(crate::modules::overlay::Overlay::Outro(Instant::now()));
+                    self.mark_all_dirty();
+                    return;
+                }
                 if let Err(error) = shell_session::run(action) {
                     norbanner_shell::log::line(&format!("session action failed: {error}"));
                 }
@@ -2824,18 +2845,6 @@ impl App {
                 self.save_config(|c| c.theme.variant = variant);
                 self.recompute_theme();
                 self.launcher.refresh(&self.state.apps, &self.config);
-            }
-            Action::SetMainColour(colour) => {
-                self.save_config(|c| match colour {
-                    Some(colour) => {
-                        c.theme.source = SchemeSource::Custom;
-                        c.theme.source_color = format!("#{colour:06x}");
-                    }
-                    None => c.theme.source = SchemeSource::Wallpaper,
-                });
-                self.recompute_theme();
-                self.launcher.refresh(&self.state.apps, &self.config);
-                self.mark_all_dirty();
             }
             Action::SetMode(dark) => {
                 self.save_config(|c| c.theme.mode = if dark { Mode::Dark } else { Mode::Light });
@@ -3255,6 +3264,13 @@ impl App {
             }
             Event::Timer(TIMER_LYRICS) => self.sync_lyrics(),
             Event::Timer(TIMER_DESK_ANIM) => self.desk_anim_tick(),
+            Event::Timer(TIMER_AVATAR) => {
+                if self.state.avatar.is_some() {
+                    for screen in &mut self.screens {
+                        screen.dirty |= screen.bar_state.power.is_some();
+                    }
+                }
+            }
             Event::Timer(TIMER_WAVE) => {
                 for screen in &mut self.screens {
                     screen.dirty |= screen.lyrics.wanted;
@@ -4053,6 +4069,36 @@ impl App {
         if dashboard_open && playing {
             for screen in &mut self.screens {
                 screen.dirty |= screen.dashboard.wanted || screen.launcher.wanted;
+            }
+        }
+        // The intro or the Game Over: every screen, every frame, until it
+        // ends; then the shutdown it was waiting for.
+        if let Some(overlay) = self.state.overlay {
+            if overlay.done(now) {
+                match self.after_overlay.take() {
+                    Some(action) => {
+                        if let Err(error) = shell_session::run(action) {
+                            norbanner_shell::log::line(&format!("session action failed: {error}"));
+                            self.state.overlay = None;
+                        }
+                    }
+                    // A Game Over stays black until the computer is off, or
+                    // gives the screens back if Windows did not shut down
+                    // (an app refused).
+                    None if matches!(overlay, crate::modules::overlay::Overlay::Outro(_))
+                        && overlay.elapsed(now) < overlay.length() + 20.0 => {}
+                    None => self.state.overlay = None,
+                }
+            }
+            for screen in &mut self.screens {
+                screen.covered = self.state.overlay.is_some();
+                screen.dirty = true;
+            }
+            animating |= self.state.overlay.is_some();
+            if self.state.overlay.is_none() {
+                for screen in &mut self.screens {
+                    screen.covered = false;
+                }
             }
         }
         // The window panel's player: its bars move with the song.

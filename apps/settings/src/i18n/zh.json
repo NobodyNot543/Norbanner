@@ -204,5 +204,11 @@
   "themeCyber": "赛博 3D",
   "themeCyberHint": "Claude、系统和音乐 3D 倾斜",
   "themedFolders": "文件夹使用主题颜色",
-  "lyricsBeautiful": "Beautiful（词语点亮并发光）"
+  "lyricsBeautiful": "Beautiful（词语点亮并发光）",
+  "mainColours": "主色",
+  "mainColoursHint": "快速选择整个系统的颜色。",
+  "startupAnimation": "启动动画",
+  "startupAnimationHint": "Norbanner 启动时，光之流星坠向标志。",
+  "shutdownAnimation": "关机动画",
+  "shutdownAnimationHint": "电脑关机前全屏显示 \"Game Over\"。"
 }

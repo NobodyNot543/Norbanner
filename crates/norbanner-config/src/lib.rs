@@ -160,6 +160,11 @@ section!(
         font: FontConfig = FontConfig::default(),
         /// Multiplies every animation duration; 0 turns animations off.
         anim_scale: f32 = 1.0,
+        /// Meteors of light falling into Norbanner's logo while the shell
+        /// starts.
+        startup_animation: bool = true,
+        /// "Game Over" on the whole screen before the computer shuts down.
+        shutdown_animation: bool = true,
         transparency: Transparency = Transparency::default(),
     }
 );

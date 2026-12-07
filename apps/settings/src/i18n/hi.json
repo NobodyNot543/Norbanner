@@ -204,5 +204,11 @@
   "themeCyber": "साइबर 3D",
   "themeCyberHint": "Claude, सिस्टम और संगीत 3D में झुके",
   "themedFolders": "थीम के रंगों में फ़ोल्डर",
-  "lyricsBeautiful": "Beautiful (शब्द चमकते हैं)"
+  "lyricsBeautiful": "Beautiful (शब्द चमकते हैं)",
+  "mainColours": "मुख्य रंग",
+  "mainColoursHint": "पूरे सिस्टम के रंग का त्वरित चुनाव।",
+  "startupAnimation": "शुरुआती एनिमेशन",
+  "startupAnimationHint": "Norbanner शुरू होते समय रोशनी के उल्कापिंड लोगो की ओर गिरते हैं।",
+  "shutdownAnimation": "बंद होने का एनिमेशन",
+  "shutdownAnimationHint": "कंप्यूटर बंद होने से पहले पूरी स्क्रीन पर \"Game Over\"।"
 }

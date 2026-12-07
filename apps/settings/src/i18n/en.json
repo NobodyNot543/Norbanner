@@ -204,5 +204,11 @@
   "themeCyber": "Cyber 3D",
   "themeCyberHint": "Claude, system and music turned in depth",
   "themedFolders": "Folders in the theme's colours",
-  "lyricsBeautiful": "Beautiful (words light up and glow)"
+  "lyricsBeautiful": "Beautiful (words light up and glow)",
+  "mainColours": "Main colour",
+  "mainColoursHint": "A quick choice for the colour of the whole system.",
+  "startupAnimation": "Startup animation",
+  "startupAnimationHint": "Meteors of light falling into the logo while Norbanner starts.",
+  "shutdownAnimation": "Shutdown animation",
+  "shutdownAnimationHint": "\"Game Over\" on the whole screen before the computer shuts down."
 }
