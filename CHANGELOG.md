@@ -6,6 +6,41 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.54]
+
+### English
+
+- Startup animation: while Norbanner starts, streaks of light fall like
+  meteors into its logo, light rays turn out of it and the screen flashes
+  before the shell appears.
+- Shutdown animation: "GAME OVER" through interference (colour split,
+  jumping slices, scan lines, noise), then the screen switches off like an
+  old tube before the computer shuts down. Both can be turned off in
+  Settings → Appearance → Animations.
+- The session bubble has smaller, coloured buttons with their names, and
+  the main colour moved to Settings (quick colours beside the custom one).
+- The light around the user's picture on the power button turns slowly.
+- The volume mixer has a livelier look: a gradient badge, apps on tiles,
+  glowing sliders, lit default devices and a segmented microphone meter.
+
+### Español
+
+- Animación de inicio: mientras Norbanner arranca, rayos de luz caen como
+  meteoritos hacia su logo, salen destellos de él y la pantalla se ilumina
+  antes de que aparezca el shell.
+- Animación de apagado: "GAME OVER" entre interferencias (colores
+  separados, franjas que saltan, líneas de barrido, ruido) y la pantalla se
+  apaga como un televisor antiguo antes de que el equipo se apague. Ambas se
+  pueden desactivar en Configuración → Apariencia → Animaciones.
+- La burbuja de sesión tiene botones más pequeños, de colores y con su
+  nombre; el color principal pasó a Configuración (colores rápidos junto al
+  personalizado).
+- La luz alrededor de la foto del usuario en el botón de apagado gira
+  despacio.
+- El mezclador de volumen se ve más vivo: insignia con degradado, apps en
+  mosaicos, deslizadores que brillan, dispositivos predeterminados
+  resaltados y un medidor de micrófono por segmentos.
+
 ## [0.1.53]
 
 ### English
