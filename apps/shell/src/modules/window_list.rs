@@ -33,7 +33,7 @@ fn header_height(ui: &Ctx) -> f32 {
 }
 
 fn controls_height(ui: &Ctx) -> f32 {
-    ui.t.bar_inner * 1.1
+    ui.t.bar_inner * 0.85
 }
 
 /// What `app` is playing, when it is the app the player controls belong to.
@@ -191,7 +191,7 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
     // The player's buttons, when this app is the one playing.
     if let Some(track) = playing(ui.state, app) {
         let strip = Rect::new(area.x, y, area.w, controls_h);
-        let button = strip.h * 0.82;
+        let button = strip.h * 0.72;
         let gap = t.spacing.medium;
         let controls = [
             (icons::SKIP_PREVIOUS, Control::Previous, track.previous),
@@ -217,10 +217,10 @@ pub fn draw(ui: &mut Ui, rect: Rect, app: Option<&DesktopApp>) {
                 (None, pal.on_surface)
             };
             if enabled {
-                ui.icon_button(b, glyph, t.icon.large, 1.0, bg, fg, Action::Media(control));
+                ui.icon_button(b, glyph, t.icon.medium, 1.0, bg, fg, Action::Media(control));
             } else {
                 let (cx, cy) = b.center();
-                ui.p.icon(glyph, cx, cy, t.icon.large, 1.0, pal.outline);
+                ui.p.icon(glyph, cx, cy, t.icon.medium, 1.0, pal.outline);
             }
             bx += button + gap;
         }
