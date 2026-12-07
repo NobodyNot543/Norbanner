@@ -6,6 +6,22 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.55]
+
+### English
+
+- New startup animation: meteors of light race into the middle and, when
+  they hit, colour bursts out and floods the whole screen with a shock wave
+  and sparks; the logo pops out of the hit and everything gives way to the
+  shell. The app's name no longer shows, only the logo.
+
+### Español
+
+- Nueva animación de inicio: meteoritos de luz se lanzan hacia el centro y,
+  al chocar, el color estalla y llena toda la pantalla con una onda expansiva
+  y chispas; el logo sale del choque y todo da paso al shell. Ya no aparece
+  el nombre de la aplicación, solo el logo.
+
 ## [0.1.54]
 
 ### English
