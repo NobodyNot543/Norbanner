@@ -2,9 +2,10 @@
 //! Over" while the computer shuts down. Each can be turned off in Settings
 //! → Appearance → Animations.
 //!
-//! Intro: on black, streaks of light fall like meteors from every side
-//! into the middle, where Norbanner's logo lights up; light rays turn out
-//! of it, the whole screen flashes and fades away to the shell.
+//! Intro: on black, streaks of light race like meteors from every side
+//! into the middle; when they hit, colour bursts out and floods the whole
+//! screen, Norbanner's logo pops out of it, and it all gives way to the
+//! shell.
 //!
 //! Game Over: the screen goes black and "GAME OVER" appears through
 //! interference (colour split, slices that jump sideways, scan lines and
@@ -19,7 +20,7 @@ use norbanner_theme::Color;
 use crate::{icons, render::paint::TextStyle, state::image_key, strings::word, ui::Ui};
 
 /// How long the intro lasts, in seconds.
-pub const INTRO: f32 = 3.2;
+pub const INTRO: f32 = 2.4;
 /// How long the Game Over lasts before the computer shuts down.
 pub const OUTRO: f32 = 3.4;
 
@@ -76,113 +77,160 @@ pub fn draw(ui: &mut Ui, r: Rect, overlay: Overlay, now: Instant) {
     }
 }
 
+/// When the meteors hit the logo.
+const IMPACT: f32 = 1.0;
+
+/// 1 − (1 − x)³: fast, then settling.
+fn out_cubic(x: f32) -> f32 {
+    1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
+}
+
 fn intro(ui: &mut Ui, r: Rect, t: f32) {
     let pal = *ui.pal;
+    let logo_image = ui.state.logo.clone();
     let (cx, cy) = r.center();
     let s = r.w.min(r.h);
-    // Everything fades away to the shell at the end.
-    let fade = 1.0 - ramp(t, 2.45, INTRO);
+    let reach = (r.w * r.w + r.h * r.h).sqrt() * 0.5;
+    // Everything gives way to the shell once the colour has filled it.
+    let fade = 1.0 - ramp(t, 1.45, INTRO);
     if fade <= 0.0 {
         return;
     }
-    ui.p.rect(r, 0.0, Color::rgba(0.01, 0.01, 0.025, fade));
+    let white = Color::rgba(1.0, 1.0, 1.0, 1.0);
+    ui.p.faded(fade, |p| {
+        p.rect(r, 0.0, Color::rgba(0.0, 0.0, 0.0, 1.0));
 
-    // A glow gathering in the middle as the meteors arrive.
-    let gather = ramp(t, 0.3, 1.6) * fade;
-    let core = s * (0.05 + 0.12 * gather);
-    ui.p.glow(
-        Rect::new(cx - core, cy - core, core * 2.0, core * 2.0),
-        core,
-        pal.primary.with_alpha(0.35 * gather),
-        s * 0.12,
-    );
-
-    // Meteors: from every side into the middle, faster as they come.
-    let colours = [pal.primary, pal.tertiary, Color::rgba(1.0, 1.0, 1.0, 1.0)];
-    for i in 0..40u32 {
-        let delay = 0.05 + rnd(i, 1) * 1.1;
-        let length = 0.55 + rnd(i, 2) * 0.45;
-        let p = (t - delay) / length;
-        if !(0.0..1.0).contains(&p) {
-            continue;
-        }
-        let angle = rnd(i, 3) * TAU;
-        let (dx, dy) = (angle.cos(), angle.sin());
-        let from = s * (0.75 + rnd(i, 4) * 0.5);
-        let eased = p * p;
-        let head = (
-            cx + dx * from * (1.0 - eased),
-            cy + dy * from * (1.0 - eased),
-        );
-        let tail_len = s * (0.06 + 0.2 * p);
-        let tail = (head.0 + dx * tail_len, head.1 + dy * tail_len);
-        let colour = colours[(i % 3) as usize];
-        let alpha = fade * (1.0 - (p - 0.85).max(0.0) / 0.15);
-        let width = 1.5 + rnd(i, 5) * 2.5;
-        ui.p.line(tail, head, width * 2.5, colour.with_alpha(0.12 * alpha));
-        ui.p.line(tail, head, width, colour.with_alpha(0.75 * alpha));
-        ui.p.circle(head.0, head.1, width * 1.6, colour.with_alpha(alpha));
-        ui.p.circle(head.0, head.1, width * 4.0, colour.with_alpha(0.15 * alpha));
-    }
-
-    // Rays turning out of the logo once it is lit.
-    let rays = ramp(t, 1.35, 1.9) * (1.0 - ramp(t, 2.3, 2.9)) * fade;
-    if rays > 0.0 {
-        for i in 0..18u32 {
-            let angle = i as f32 / 18.0 * TAU + t * 0.35 + rnd(i, 6) * 0.2;
-            let reach = s * (0.25 + 0.55 * rnd(i, 7)) * (0.6 + 0.4 * rays);
+        // Meteors: from every side, faster and faster, all into the middle
+        // at the same moment.
+        let colours = [pal.primary, pal.tertiary, white];
+        for i in 0..44u32 {
+            let start = rnd(i, 1) * 0.4;
+            let arrive = IMPACT - rnd(i, 2) * 0.08;
+            let k = (t - start) / (arrive - start);
+            if !(0.0..1.0).contains(&k) {
+                continue;
+            }
+            let angle = rnd(i, 3) * TAU;
             let (dx, dy) = (angle.cos(), angle.sin());
-            let start = s * 0.09;
-            ui.p.line(
-                (cx + dx * start, cy + dy * start),
-                (cx + dx * reach, cy + dy * reach),
-                2.0 + 3.0 * rnd(i, 8),
-                Color::rgba(1.0, 1.0, 1.0, 0.14 * rays),
+            let away = reach * (0.9 + rnd(i, 4) * 0.6) * (1.0 - k.powf(2.4));
+            let head = (cx + dx * away, cy + dy * away);
+            let tail_len = s * (0.04 + 0.32 * k * k);
+            let tail = (head.0 + dx * tail_len, head.1 + dy * tail_len);
+            let colour = colours[(i % 3) as usize];
+            let alpha = ramp(k, 0.0, 0.15);
+            let width = 1.2 + rnd(i, 5) * 2.2;
+            p.line(tail, head, width * 3.0, colour.with_alpha(0.15 * alpha));
+            p.line(tail, head, width, colour.with_alpha(0.85 * alpha));
+            p.circle(head.0, head.1, width * 1.4, white.with_alpha(alpha));
+        }
+        // The point they all race to, brightening as they come.
+        let coming = ramp(t, 0.5, IMPACT);
+        if t < IMPACT {
+            p.circle(
+                cx,
+                cy,
+                s * (0.003 + 0.01 * coming),
+                white.with_alpha(0.3 + 0.7 * coming),
             );
         }
-    }
 
-    // The logo, growing in as the light gathers, with its name under it.
-    let shown = ramp(t, 0.9, 1.5) * fade;
-    if shown > 0.0 {
-        let side = s * 0.17 * (0.75 + 0.25 * shown + 0.05 * ramp(t, 1.9, 2.5));
+        let since = t - IMPACT;
+        if since < 0.0 {
+            return;
+        }
+        // Boom: colour bursts out of the middle and floods the screen.
+        let burst = out_cubic(since / 0.55);
+        let radius = reach * 2.4 * burst;
+        p.radial(
+            cx,
+            cy,
+            radius,
+            &[
+                (0.0, white),
+                (0.12, pal.primary_container),
+                (0.35, pal.primary),
+                (0.65, pal.tertiary),
+                (0.85, pal.secondary.with_alpha(0.7)),
+                (1.0, pal.secondary.with_alpha(0.0)),
+            ],
+        );
+        // A second, later wave of the other accent, so the colour moves.
+        let wave = out_cubic((since - 0.12) / 0.6);
+        if wave > 0.0 {
+            p.radial(
+                cx,
+                cy,
+                reach * 2.0 * wave,
+                &[
+                    (0.0, pal.tertiary.with_alpha(0.0)),
+                    (0.55, pal.tertiary.with_alpha(0.45)),
+                    (0.8, pal.primary.with_alpha(0.3)),
+                    (1.0, pal.primary.with_alpha(0.0)),
+                ],
+            );
+        }
+        // The white-hot heart of the hit.
+        let heat = 1.0 - ramp(since, 0.05, 0.4);
+        if heat > 0.0 {
+            p.radial(
+                cx,
+                cy,
+                s * (0.1 + 0.5 * burst),
+                &[(0.0, white.with_alpha(heat)), (1.0, white.with_alpha(0.0))],
+            );
+        }
+        // The shock wave.
+        let ring = since / 0.5;
+        if ring < 1.0 {
+            p.arc(
+                cx,
+                cy,
+                reach * 1.3 * out_cubic(ring),
+                0.0,
+                TAU,
+                s * 0.02 * (1.0 - ring) + 1.0,
+                white.with_alpha(0.8 * (1.0 - ring)),
+            );
+        }
+        // Sparks thrown out of it.
+        let flight = since / 0.8;
+        if flight < 1.0 {
+            for i in 0..70u32 {
+                let angle = rnd(i, 9) * TAU;
+                let (dx, dy) = (angle.cos(), angle.sin());
+                let far = s * (0.15 + 0.9 * rnd(i, 10)) * out_cubic(flight);
+                let head = (cx + dx * far, cy + dy * far);
+                let trail = s * 0.05 * (1.0 - flight);
+                let tail = (head.0 - dx * trail, head.1 - dy * trail);
+                let colour = colours[(i % 3) as usize];
+                p.line(
+                    tail,
+                    head,
+                    1.0 + 2.0 * rnd(i, 11),
+                    colour.with_alpha(1.0 - flight),
+                );
+            }
+        }
+        // The logo, popping out of the hit: too big, then settling.
+        let pop = since / 0.35;
+        let scale = if pop < 1.0 {
+            0.4 + 0.8 * out_cubic(pop)
+        } else {
+            1.2 - 0.2 * out_cubic((since - 0.35) / 0.3)
+        };
+        let side = s * 0.2 * scale;
         let logo = Rect::new(cx - side / 2.0, cy - side / 2.0, side, side);
-        ui.p.glow(
-            logo,
-            side / 2.0,
-            pal.primary.with_alpha(0.55 * shown),
-            s * 0.06,
+        p.radial(
+            cx,
+            cy,
+            side * 1.1,
+            &[(0.0, white.with_alpha(0.55)), (1.0, white.with_alpha(0.0))],
         );
-        ui.p.faded(shown, |p| match ui.state.logo.clone() {
-            Some(image) => p.image_fit(image_key(&format!("logo:{}", image.width)), &image, logo),
-            None => p.icon(icons::DEPLOYED_CODE, cx, cy, side * 0.8, 1.0, pal.primary),
+        p.faded(ramp(since, 0.0, 0.08), |p| match &logo_image {
+            Some(image) => p.image_fit(image_key(&format!("logo:{}", image.width)), image, logo),
+            None => p.icon(icons::DEPLOYED_CODE, cx, cy, side * 0.8, 1.0, white),
         });
-        let name = ramp(t, 1.3, 1.8) * fade;
-        let size = s * 0.04;
-        ui.p.text_gradient(
-            "NORBANNER",
-            Rect::new(r.x, logo.bottom() + s * 0.03, r.w, size * 1.6),
-            TextStyle::new(size).weight(850.0).center(),
-            pal.primary.with_alpha(name),
-            pal.tertiary.with_alpha(name),
-        );
-    }
-
-    // The flash: the whole screen lights up, then gives way.
-    let flash = ramp(t, 1.85, 2.05) * (1.0 - ramp(t, 2.05, 2.75));
-    if flash > 0.0 {
-        let tint = pal.primary_container;
-        ui.p.rect(
-            r,
-            0.0,
-            Color::rgba(
-                0.85 + 0.15 * tint.r,
-                0.85 + 0.15 * tint.g,
-                0.85 + 0.15 * tint.b,
-                0.88 * flash,
-            ),
-        );
-    }
+    });
 }
 
 fn outro(ui: &mut Ui, r: Rect, t: f32) {

@@ -37,7 +37,8 @@ use windows_numerics::{Matrix3x2, Vector2};
 use windows::Win32::Graphics::Direct2D::{
     Common::D2D1_GRADIENT_STOP, D2D1_BUFFER_PRECISION_8BPC_UNORM,
     D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED, D2D1_COLOR_SPACE_SRGB, D2D1_EXTEND_MODE_CLAMP,
-    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, ID2D1Brush, ID2D1LinearGradientBrush,
+    D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, ID2D1Brush,
+    ID2D1LinearGradientBrush,
 };
 
 use super::{Gpu, fonts};
@@ -837,6 +838,58 @@ impl<'a> Painter<'a> {
                 .dc
                 .FillRoundedRectangle(&rounded(r, radius), &brush)
         };
+    }
+
+    /// A disc around `(cx, cy)` filled with light: `stops` go from the
+    /// middle (0) to the rim (1).
+    pub fn radial(&mut self, cx: f32, cy: f32, radius: f32, stops: &[(f32, Color)]) {
+        if radius <= 0.0 || stops.is_empty() {
+            return;
+        }
+        let stops: Vec<D2D1_GRADIENT_STOP> = stops
+            .iter()
+            .map(|&(position, c)| D2D1_GRADIENT_STOP {
+                position,
+                color: color(c),
+            })
+            .collect();
+        let centre = Vector2 { X: cx, Y: cy };
+        // SAFETY: Creates brush resources on this device context for one
+        // draw, between BeginDraw and EndDraw.
+        unsafe {
+            let Ok(collection) = self.gpu.dc.CreateGradientStopCollection(
+                &stops,
+                D2D1_COLOR_SPACE_SRGB,
+                D2D1_COLOR_SPACE_SRGB,
+                D2D1_BUFFER_PRECISION_8BPC_UNORM,
+                D2D1_EXTEND_MODE_CLAMP,
+                D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
+            ) else {
+                return;
+            };
+            let Ok(brush) = self.gpu.dc.CreateRadialGradientBrush(
+                &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    center: centre,
+                    gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+                    radiusX: radius,
+                    radiusY: radius,
+                },
+                None,
+                &collection,
+            ) else {
+                return;
+            };
+            brush.SetOpacity(self.opacity);
+            let brush: ID2D1Brush = brush.into();
+            self.gpu.dc.FillEllipse(
+                &D2D1_ELLIPSE {
+                    point: centre,
+                    radiusX: radius,
+                    radiusY: radius,
+                },
+                &brush,
+            );
+        }
     }
 
     /// A soft glow around `r`: stacked, fading outlines.
