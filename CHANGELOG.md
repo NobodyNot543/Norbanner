@@ -6,6 +6,37 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.53]
+
+### English
+
+- The panel of the app that is playing shows just its name, the ✕ to close
+  it and the player; the player's bars always have room and move with the
+  song, on every screen.
+- The volume mixer lists the speakers and the microphones: a click makes
+  one Windows' default. It also opens Windows' spatial sound setting and
+  tests the microphone with a level bar (nothing is recorded or kept).
+- The power button shows the user's picture. The pointer over it opens the
+  session bubble beside it (a click keeps it open): who is signed in, sign
+  out, shut down, sleep and restart in a row, and the system's main colour
+  (the wallpaper's or one of eight). The session menu on the right edge is
+  gone.
+
+### Español
+
+- El panel de la app que suena muestra solo su nombre, la ✕ para cerrarla y
+  el reproductor; las barras del reproductor siempre tienen espacio y se
+  mueven con la canción, en todas las pantallas.
+- El mezclador de volumen lista los altavoces y los micrófonos: un clic
+  hace uno el predeterminado de Windows. También abre el ajuste de sonido
+  espacial de Windows y prueba el micrófono con una barra de nivel (no se
+  graba ni se guarda nada).
+- El botón de apagado muestra la foto del usuario. Al pasar el ratón por
+  encima se abre la burbuja de sesión a su lado (un clic la deja abierta):
+  quién ha iniciado sesión, cerrar sesión, apagar, suspender y reiniciar en
+  fila, y el color principal del sistema (el del fondo de pantalla o uno de
+  ocho). El menú de sesión del borde derecho ya no está.
+
 ## [0.1.52]
 
 ### English
