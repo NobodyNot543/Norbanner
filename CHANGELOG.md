@@ -6,6 +6,17 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.51]
+
+### English
+
+- The player buttons in an app's window panel are smaller.
+
+### Español
+
+- Los botones de reproducción del panel de ventanas de una app son más
+  pequeños.
+
 ## [0.1.50]
 
 ### English
