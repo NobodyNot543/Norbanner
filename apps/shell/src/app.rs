@@ -650,6 +650,9 @@ pub struct App {
     /// The desktop's animation timer runs, and how often.
     desk_anim: bool,
     desk_anim_ms: u32,
+    /// When the drip liquid last moved on, and when it was last saved.
+    drip_last: Option<Instant>,
+    drip_saved: Instant,
     /// Follows Claude Code's logs between refreshes, on a worker.
     claude: Arc<std::sync::Mutex<norbanner_shell::claude_usage::Tracker>>,
     claude_busy: Arc<std::sync::atomic::AtomicBool>,
@@ -799,6 +802,8 @@ impl App {
             desk_hover_left: None,
             desk_anim: false,
             desk_anim_ms: 0,
+            drip_last: None,
+            drip_saved: Instant::now(),
             claude: Arc::default(),
             claude_busy: Arc::default(),
             tokens,
@@ -884,6 +889,8 @@ impl App {
             SetTimer(Some(control), TIMER_AVATAR, 40, None);
         }
         app.reserve_space();
+        // The liquid the drip widget left last time is still there.
+        app.state.drip.levels = crate::modules::drip::load();
         // The intro covers the screens while everything else settles.
         if app.config.appearance.startup_animation {
             app.state.overlay = Some(crate::modules::overlay::Overlay::Intro(Instant::now()));
@@ -2706,6 +2713,16 @@ impl App {
                 open_uri("ms-settings:privacy-location");
             }
             Action::OpenPlayer => self.open_player(),
+            Action::CleanDrip(screen) => {
+                let level = self.state.drip.level(screen);
+                if level > 0.0 {
+                    self.state
+                        .drip
+                        .draining
+                        .insert(screen, (level, Instant::now()));
+                    self.mark_desks_dirty();
+                }
+            }
             Action::ToggleBluetooth => self.toggle_bluetooth(),
             Action::BluetoothSearch => {
                 if !self.state.bt_panel.searching {
@@ -4011,6 +4028,7 @@ impl App {
                 screen.dirty = true;
             }
         }
+        self.drip_tick(now);
         self.draw_desks(now);
         self.keep_desk_animating(now);
         let mut animating = false;

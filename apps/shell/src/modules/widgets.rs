@@ -283,6 +283,13 @@ pub fn draw(
             edge,
         );
     }
+    // The liquid the drip music widgets left, under the widgets.
+    let sources: Vec<(Rect, &Widget)> = widgets
+        .iter()
+        .filter(|w| w.screen == view.screen && w.kind == "music" && w.style == "drip")
+        .map(|w| (rect_of(w, bounds), w))
+        .collect();
+    crate::modules::drip::pool(ui, bounds, view.screen, &sources);
     if view.editing {
         ui.p.rect(bounds, 0.0, Color::rgba(0.0, 0.0, 0.0, 0.3));
         grid(ui, bounds);
@@ -310,7 +317,9 @@ pub fn draw(
         // Turned in depth, while editing too: what is seen is what it is.
         let tilt = w_ui.p.begin_tilt(r, widget.tilt);
         // Paper notes are their own card.
-        let paper = widget.kind == "notes" && matches!(widget.style.as_str(), "list" | "sticky");
+        let paper = (widget.kind == "notes" && matches!(widget.style.as_str(), "list" | "sticky"))
+            // The drip card is its own melting shape.
+            || (widget.kind == "music" && widget.style == "drip");
         if !paper {
             card(&mut w_ui, widget, r, bounds);
         }
@@ -875,6 +884,7 @@ fn music(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
         "spectrum" => music_spectrum(ui, widget, card, r),
         "record" => music_record(ui, widget, card, r),
         "front" => music_front(ui, widget, card, r),
+        "drip" => music_drip(ui, widget, card),
         _ => music_glass(ui, widget, card, r),
     }
 }
@@ -1651,6 +1661,76 @@ pub(crate) fn music_front_at(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect, 
     if controls_h > 0.0 {
         let row = Rect::new(r.x, r.bottom() - controls_h, r.w, controls_h);
         trio(ui, track, row, main, on_main, white(0.95));
+    }
+}
+
+/// Drip: a melting glass card, the cover on top, the names, the progress
+/// and the controls under it; its drips fall to the bottom of the screen
+/// (see `drip`).
+fn music_drip(ui: &mut Ui, widget: &Widget, card: Rect) {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let (main, on_main, _) = accent(ui, widget);
+    let body = crate::modules::drip::body(ui, widget, card, main);
+    let track = ui.state.media.clone();
+    let track = track.as_ref();
+    let (title, artist) = title_and_artist(track);
+    let inner = body.inset((card.w * 0.075).max(t.spacing.medium));
+    let gap = t.spacing.medium;
+    let controls_h = if widget.shows("controls") {
+        (inner.w * 0.16).clamp(28.0, 42.0)
+    } else {
+        0.0
+    };
+    let title_h = if widget.shows("title") {
+        t.font.normal * 1.5
+    } else {
+        0.0
+    };
+    let artist_h = if widget.shows("artist") {
+        t.font.smaller * 1.5
+    } else {
+        0.0
+    };
+    let progress_h = 4.0 + t.spacing.small + time_size(ui, inner.w) * 1.4;
+    let side = (inner.h - title_h - artist_h - progress_h - controls_h - gap * 3.0)
+        .min(inner.w)
+        .max(0.0);
+    let cover = Rect::new(inner.x + (inner.w - side) / 2.0, inner.y, side, side);
+    if side > 8.0 {
+        cover_art(ui, track, cover, t.rounding.medium, main);
+    }
+    let mut y = cover.bottom() + gap;
+    if title_h > 0.0 {
+        ui.p.text(
+            &title,
+            Rect::new(inner.x, y, inner.w, title_h),
+            TextStyle::new(t.font.normal)
+                .weight(700.0)
+                .face(&widget.font),
+            p.on_surface,
+        );
+        y += title_h;
+    }
+    if artist_h > 0.0 {
+        ui.p.text(
+            &artist,
+            Rect::new(inner.x, y, inner.w, artist_h),
+            TextStyle::new(t.font.smaller).weight(500.0),
+            p.on_surface_variant,
+        );
+        y += artist_h;
+    }
+    progress_line(
+        ui,
+        widget,
+        track,
+        Rect::new(inner.x, y + gap * 0.5, inner.w, progress_h),
+        main,
+    );
+    if controls_h > 0.0 {
+        let row = Rect::new(inner.x, inner.bottom() - controls_h, inner.w, controls_h);
+        trio(ui, track, row, main, on_main, p.on_surface);
     }
 }
 

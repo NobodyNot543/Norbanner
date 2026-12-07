@@ -899,6 +899,32 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     ("spectrum", ["Spectrum", "Espectro", "Spectre", "Espectro"]),
+    ("drip", ["Drip", "Goteo", "Gouttes", "Gotejamento"]),
+    (
+        "drip_rate",
+        [
+            "Drip rhythm",
+            "Ritmo de goteo",
+            "Rythme des gouttes",
+            "Ritmo do gotejamento",
+        ],
+    ),
+    ("drip_slow", ["Slow", "Lento", "Lent", "Lento"]),
+    ("drip_normal", ["Normal", "Normal", "Normal", "Normal"]),
+    ("drip_fast", ["Fast", "Rápido", "Rapide", "Rápido"]),
+    (
+        "drip_clean",
+        [
+            "Clean up the drips",
+            "Limpiar el goteo",
+            "Nettoyer les gouttes",
+            "Limpar o gotejamento",
+        ],
+    ),
+    (
+        "drip_clean_short",
+        ["Clean up", "Limpiar", "Nettoyer", "Limpar"],
+    ),
     ("record", ["Record", "Disco", "Disque", "Disco"]),
     ("front", ["Front", "Portada", "Couverture", "Capa"]),
     ("list", ["List", "Lista", "Liste", "Lista"]),

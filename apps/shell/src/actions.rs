@@ -80,6 +80,9 @@ pub enum Action {
     /// Brings the app that is playing to the front (opens it if it has no
     /// window): a click on a song's cover.
     OpenPlayer,
+    /// Cleans up the liquid the drip music widget left on this screen
+    /// (by number).
+    CleanDrip(u32),
     /// Opens or closes the Bluetooth panel beside the bar's Bluetooth icon.
     ToggleBluetooth,
     /// Looks for Bluetooth devices nearby.

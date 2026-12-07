@@ -368,6 +368,9 @@ section!(
         /// Turned in depth, in degrees: positive brings its left side
         /// closer and sends the right side back; 0 is flat.
         tilt: f32 = 0.0,
+        /// How fast a `drip` music widget drips and fills the desktop:
+        /// `slow`, `normal` or `fast`.
+        drip: String = "normal".into(),
     }
 );
 
@@ -393,7 +396,7 @@ pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
     (
         "music",
         &[
-            "crystal", "wave", "vinyl", "poster", "pill", "spectrum", "record", "front",
+            "crystal", "wave", "vinyl", "poster", "pill", "spectrum", "record", "front", "drip",
         ],
     ),
     ("claude", &["summary", "chart"]),
@@ -488,6 +491,7 @@ pub fn widget_min_size(kind: &str, style: &str) -> (f32, f32) {
         ("music", "spectrum") => (360.0, 150.0),
         ("music", "record") => (400.0, 170.0),
         ("music", "front") => (220.0, 320.0),
+        ("music", "drip") => (240.0, 380.0),
         ("music", _) => (330.0, 150.0),
         ("lyrics", "lines") => (300.0, 140.0),
         ("lyrics", "beautiful") => (320.0, 200.0),
@@ -519,6 +523,7 @@ pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
         ("music", "spectrum") => (420.0, 170.0),
         ("music", "record") => (480.0, 200.0),
         ("music", "front") => (260.0, 380.0),
+        ("music", "drip") => (300.0, 470.0),
         ("music", _) => (380.0, 180.0),
         ("lyrics", "lines") => (480.0, 180.0),
         ("lyrics", "beautiful") => (520.0, 320.0),

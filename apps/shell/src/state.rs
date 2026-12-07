@@ -152,6 +152,8 @@ pub struct SystemState {
     pub inputs: Vec<norbanner_shell::audio_devices::Device>,
     /// The microphone's level while the mixer's test runs.
     pub mic_level: Option<f32>,
+    /// The liquid the drip music widgets leave on the desktop.
+    pub drip: crate::modules::drip::Liquid,
     /// The intro or the Game Over, while one fills the screens.
     pub overlay: Option<crate::modules::overlay::Overlay>,
     /// The Wi-Fi panel.

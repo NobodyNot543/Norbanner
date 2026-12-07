@@ -11,7 +11,8 @@ use windows::{
         Direct2D::{
             Common::{
                 D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F,
-                D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN, D2D1_PIXEL_FORMAT,
+                D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED,
+                D2D1_FIGURE_END_OPEN, D2D1_PIXEL_FORMAT,
             },
             D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE,
             D2D1_ARC_SIZE_SMALL, D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1,
@@ -890,6 +891,93 @@ impl<'a> Painter<'a> {
                 &brush,
             );
         }
+    }
+
+    /// Builds a path through `points`, closed and filled or open.
+    fn path_through(
+        &self,
+        points: &[(f32, f32)],
+        closed: bool,
+    ) -> Option<windows::Win32::Graphics::Direct2D::ID2D1PathGeometry1> {
+        let (&first, rest) = points.split_first()?;
+        let to = |(x, y): (f32, f32)| Vector2 { X: x, Y: y };
+        // SAFETY: Geometry is built within this frame.
+        unsafe {
+            let path = self.gpu.d2d_factory.CreatePathGeometry().ok()?;
+            let sink = path.Open().ok()?;
+            sink.BeginFigure(
+                to(first),
+                if closed {
+                    D2D1_FIGURE_BEGIN_FILLED
+                } else {
+                    D2D1_FIGURE_BEGIN_HOLLOW
+                },
+            );
+            let rest: Vec<Vector2> = rest.iter().map(|&p| to(p)).collect();
+            sink.AddLines(&rest);
+            sink.EndFigure(if closed {
+                D2D1_FIGURE_END_CLOSED
+            } else {
+                D2D1_FIGURE_END_OPEN
+            });
+            sink.Close().ok()?;
+            Some(path)
+        }
+    }
+
+    /// The shape through `points`, filled from `top` at its highest point
+    /// to `bottom` at its lowest, with a rim of `outline` (width, colour).
+    pub fn shape(
+        &mut self,
+        points: &[(f32, f32)],
+        top: Color,
+        bottom: Color,
+        outline: Option<(f32, Color)>,
+    ) {
+        if points.len() < 3 {
+            return;
+        }
+        let Some(path) = self.path_through(points, true) else {
+            return;
+        };
+        let (y0, y1) = points.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| {
+            (lo.min(p.1), hi.max(p.1))
+        });
+        let x = points[0].0;
+        if let Some(fill) = self.gradient((x, y0), (x, y1.max(y0 + 1.0)), top, bottom) {
+            let fill: ID2D1Brush = fill.into();
+            // SAFETY: Drawing between BeginDraw and EndDraw.
+            unsafe { self.gpu.dc.FillGeometry(&path, &fill, None) };
+        }
+        if let Some((width, c)) = outline
+            && let Some(brush) = self.brush(c)
+        {
+            let style = self.round_stroke();
+            // SAFETY: As above.
+            unsafe {
+                self.gpu
+                    .dc
+                    .DrawGeometry(&path, &brush, width, style.as_ref())
+            };
+        }
+    }
+
+    /// A line through `points`, with round joins and caps.
+    pub fn polyline(&mut self, points: &[(f32, f32)], width: f32, c: Color) {
+        if points.len() < 2 || c.a <= 0.0 {
+            return;
+        }
+        let Some(path) = self.path_through(points, false) else {
+            return;
+        };
+        let Some(brush) = self.brush(c) else { return };
+        let style = self.round_stroke();
+        // SAFETY: Drawing between BeginDraw and EndDraw.
+        unsafe {
+            self.gpu
+                .dc
+                .DrawGeometry(&path, &brush, width, style.as_ref())
+        };
     }
 
     /// A soft glow around `r`: stacked, fading outlines.
