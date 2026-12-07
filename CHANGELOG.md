@@ -6,6 +6,22 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.56]
+
+### English
+
+- The user's picture on the power button, and in the session bubble, beats
+  like a heart: two quick beats and a rest, swelling a little, glowing
+  brighter and sending a ripple out of its ring. The bar redraws only while
+  it beats.
+
+### Español
+
+- La foto del usuario en el botón de apagado, y en la burbuja de sesión,
+  late como un corazón: dos latidos rápidos y una pausa; crece un poco,
+  brilla más y suelta una onda desde su anillo. La barra solo se redibuja
+  mientras late.
+
 ## [0.1.55]
 
 ### English
