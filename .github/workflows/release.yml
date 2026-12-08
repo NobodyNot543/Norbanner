@@ -259,24 +259,29 @@ jobs:
         run: |
           $nsis = 'target/release/bundle/nsis'
           $setup = "Norbanner_${env:VERSION}_x64-setup.exe"
-          $signature = Get-Content "$nsis/$setup.sig" -Raw
-          $repo = "https://github.com/$env:GITHUB_REPOSITORY"
-          $manifest = [ordered]@{
-            version   = $env:VERSION
-            notes     = "$repo/releases/tag/$env:GITHUB_REF_NAME"
-            pub_date  = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-            platforms = [ordered]@{
-              'windows-x86_64' = [ordered]@{
-                signature = $signature.Trim()
-                url       = "$repo/releases/download/$env:GITHUB_REF_NAME/$setup"
+          New-Item -ItemType Directory -Force upload | Out-Null
+          Copy-Item "$nsis/$setup" upload/
+          Copy-Item "$nsis/$setup" upload/Norbanner-Setup.exe
+
+          # Only a production-signed installer has a valid Tauri updater
+          # signature. Unsigned releases publish the installer only.
+          if ($env:SIGNING_MODE -eq 'Production') {
+            $signature = Get-Content "$nsis/$setup.sig" -Raw
+            $repo = "https://github.com/$env:GITHUB_REPOSITORY"
+            $manifest = [ordered]@{
+              version   = $env:VERSION
+              notes     = "$repo/releases/tag/$env:GITHUB_REF_NAME"
+              pub_date  = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+              platforms = [ordered]@{
+                'windows-x86_64' = [ordered]@{
+                  signature = $signature.Trim()
+                  url       = "$repo/releases/download/$env:GITHUB_REF_NAME/$setup"
+                }
               }
             }
+            $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM upload/latest.json
+            Copy-Item "$nsis/$setup.sig" upload/
           }
-          New-Item -ItemType Directory -Force upload | Out-Null
-          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM upload/latest.json
-          Copy-Item "$nsis/$setup" upload/
-          Copy-Item "$nsis/$setup.sig" upload/
-          Copy-Item "$nsis/$setup" upload/Norbanner-Setup.exe
 
           # The release text is this version's section of CHANGELOG.md (English
           # and Spanish), between its heading and the next one.

@@ -6,6 +6,18 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.60]
+
+### English
+
+- Sleep now uses a Modern Standby-aware Windows path, with a dedicated full-screen transition when the shutdown animation is enabled.
+- Release workflow: unsigned tagged releases can publish the installer without requiring a Tauri updater signing key. Updater metadata is published only for production-signed releases.
+
+### Español
+
+- La suspensión ahora utiliza una ruta de Windows compatible con Modern Standby, con una transición a pantalla completa cuando está activada la animación de apagado.
+- Flujo de publicación: las versiones sin firma pueden publicar el instalador sin exigir una clave de firma del actualizador Tauri. Los metadatos del actualizador solo se publican en versiones firmadas para producción.
+
 ## [0.1.59]
 
 ### English
