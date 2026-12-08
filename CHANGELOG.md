@@ -6,6 +6,24 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.59]
+
+### English
+
+- Fixed: with the Wi-Fi panel (or Bluetooth, the mixer or the launcher)
+  open, the pointer over the user's picture opened the session bubble on top
+  of it, the two drawn over each other. The pointer no longer opens it while
+  another panel is open; a click on the picture closes those panels and
+  opens it.
+
+### Español
+
+- Arreglado: con el panel de Wi-Fi (o el de Bluetooth, el mezclador o el
+  lanzador) abierto, pasar el ratón por la foto del usuario abría la burbuja
+  de sesión encima y se dibujaban una sobre otra. Ahora el ratón no la abre
+  mientras otro panel está abierto; un clic en la foto cierra esos paneles y
+  la abre.
+
 ## [0.1.58]
 
 ### English
