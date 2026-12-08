@@ -2443,18 +2443,24 @@ impl App {
             }
             Action::Session(action) => {
                 self.perform(Action::CloseDrawers);
-                // Shutting down: Game Over first, then the computer goes off.
-                if action == shell_session::Action::Shutdown
-                    && self.config.appearance.shutdown_animation
+                // Shutting down or sleeping: Game Over first, then the action.
+                if matches!(
+                    action,
+                    shell_session::Action::Shutdown | shell_session::Action::Sleep
+                ) && self.config.appearance.shutdown_animation
                     && self.after_overlay.is_none()
                 {
                     self.after_overlay = Some(action);
-                    self.state.overlay =
-                        Some(crate::modules::overlay::Overlay::Outro(Instant::now()));
+                    let now = Instant::now();
+                    self.state.overlay = Some(if action == shell_session::Action::Sleep {
+                        crate::modules::overlay::Overlay::Sleep(now)
+                    } else {
+                        crate::modules::overlay::Overlay::Outro(now)
+                    });
                     self.mark_all_dirty();
                     return;
                 }
-                if let Err(error) = shell_session::run(action) {
+                if let Err(error) = shell_session::run_with_window(action, self.control) {
                     norbanner_shell::log::line(&format!("session action failed: {error}"));
                 }
             }
@@ -4102,19 +4108,18 @@ impl App {
             }
         }
         // The intro or the Game Over: every screen, every frame, until it
-        // ends; then the shutdown it was waiting for.
+        // ends; then the session action it was waiting for.
         if let Some(overlay) = self.state.overlay {
             if overlay.done(now) {
                 match self.after_overlay.take() {
                     Some(action) => {
-                        if let Err(error) = shell_session::run(action) {
+                        if let Err(error) = shell_session::run_with_window(action, self.control) {
                             norbanner_shell::log::line(&format!("session action failed: {error}"));
                             self.state.overlay = None;
                         }
                     }
-                    // A Game Over stays black until the computer is off, or
-                    // gives the screens back if Windows did not shut down
-                    // (an app refused).
+                    // A shutdown stays black briefly while Windows acts, or
+                    // restores the screens if Windows refuses it.
                     None if matches!(overlay, crate::modules::overlay::Overlay::Outro(_))
                         && overlay.elapsed(now) < overlay.length() + 20.0 => {}
                     None => self.state.overlay = None,
