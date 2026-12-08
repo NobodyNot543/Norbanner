@@ -1996,6 +1996,10 @@ impl App {
             }
         } else {
             screen.launcher.set(false, scale, now);
+            // The other panels on that side make way for it.
+            screen.wifi.set(false, scale, now);
+            screen.bluetooth.set(false, scale, now);
+            screen.mixer.set(false, scale, now);
             screen.session.set(true, scale, now);
             screen.session_pinned = true;
             self.session.focused = 0;
@@ -3917,7 +3921,13 @@ impl App {
                     && pointer.is_some_and(|(x, y)| {
                         x <= bubble.right() && y >= bubble.y && y <= bubble.bottom()
                     });
-                let want = over_button || over_bubble;
+                // Not over another open panel (Wi-Fi, Bluetooth, the mixer,
+                // the launcher): the two would draw over each other.
+                let busy = screen.wifi.wanted
+                    || screen.bluetooth.wanted
+                    || screen.mixer.wanted
+                    || screen.launcher.wanted;
+                let want = !busy && (over_button || over_bubble);
                 if want != screen.session.wanted {
                     screen.session.set(want, scale, now);
                     screen.dirty = true;
