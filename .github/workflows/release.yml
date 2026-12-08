@@ -7,7 +7,8 @@ name: Release
 on:
   push:
     tags: ['v*']
-  # Manual runs exercise test-signing only, with no release or updater output.
+  # Manual runs build unsigned when SignPath is not configured; otherwise they
+  # use test-signing. Neither path publishes a release or updater output.
   workflow_dispatch:
 
 permissions:
@@ -63,18 +64,28 @@ jobs:
       - name: Build installer
         shell: pwsh
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ env.SIGNING_MODE != 'Test' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.SIGNING_MODE != 'Test' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ (env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned') && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ (env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned') && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: ./scripts/build-installer.ps1
+
+      - name: Upload unsigned test installer
+        if: env.SIGNING_MODE == 'UnsignedTest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: norbanner-unsigned-test-${{ env.VERSION }}
+          path: target/release/bundle/nsis/Norbanner_${{ env.VERSION }}_x64-setup.exe
+          if-no-files-found: error
+          retention-days: 7
 
       # Windows code signing through SignPath Foundation (FIRMA-DE-CODIGO.md).
       # Tag pushes without SignPath remain unsigned, as before. Manual runs
-      # are isolated test builds; configured tags require production. Two requests,
+      # are isolated test builds, signed only when SignPath is configured;
+      # configured tags require production. Two requests,
       # approved by hand in SignPath: first the two programs, then the
       # installer rebuilt around them. The installer must be signed before the
       # updater signature (.sig) is made, or the updater rejects it.
       - name: Collect the programs to sign
-        if: env.SIGNING_MODE != 'Unsigned'
+        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force sign/binaries | Out-Null
@@ -82,7 +93,7 @@ jobs:
           Copy-Item apps/settings/src-tauri/binaries/norbanner-x86_64-pc-windows-msvc.exe sign/binaries/norbanner.exe
 
       - name: Upload the programs to sign
-        if: env.SIGNING_MODE != 'Unsigned'
+        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
         id: unsigned-binaries
         uses: actions/upload-artifact@v7
         with:
@@ -90,7 +101,7 @@ jobs:
           path: sign/binaries
 
       - name: Sign the programs
-        if: env.SIGNING_MODE != 'Unsigned'
+        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -105,7 +116,7 @@ jobs:
           output-artifact-directory: sign/binaries-signed
 
       - name: Verify both signed programs
-        if: env.SIGNING_MODE != 'Unsigned'
+        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
         timeout-minutes: 5
         shell: pwsh
         env:
@@ -119,7 +130,7 @@ jobs:
       # from the first build, so bundling again keeps the signature intact
       # (checked locally with a test certificate).
       - name: Rebuild the installer around the signed programs
-        if: env.SIGNING_MODE != 'Unsigned'
+        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
         timeout-minutes: 10
         shell: pwsh
         env:
@@ -139,7 +150,7 @@ jobs:
           Copy-Item "target/release/bundle/nsis/Norbanner_${env:VERSION}_x64-setup.exe" sign/installer/Norbanner-Setup.exe
 
       - name: Upload the installer to sign
-        if: env.SIGNING_MODE != 'Unsigned'
+        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
         id: unsigned-installer
         uses: actions/upload-artifact@v7
         with:
@@ -147,7 +158,7 @@ jobs:
           path: sign/installer
 
       - name: Sign the installer
-        if: env.SIGNING_MODE != 'Unsigned'
+        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -161,7 +172,7 @@ jobs:
           output-artifact-directory: sign/installer-signed
 
       - name: Verify and use the signed installer
-        if: env.SIGNING_MODE != 'Unsigned'
+        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
         timeout-minutes: 5
         shell: pwsh
         env:
@@ -186,7 +197,7 @@ jobs:
           Pop-Location
 
       - name: Keep signing artifacts and diagnostics
-        if: always() && env.SIGNING_MODE != '' && env.SIGNING_MODE != 'Unsigned'
+        if: always() && (env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production')
         uses: actions/upload-artifact@v7
         with:
           name: signpath-${{ env.SIGNING_MODE }}-${{ env.VERSION }}
@@ -207,14 +218,24 @@ jobs:
           If a signature remains invalid, send its status/message and the signing request IDs to SignPath support.
           '@ >> $env:GITHUB_STEP_SUMMARY
 
+      - name: Explain the unsigned test build
+        if: always() && env.SIGNING_MODE == 'UnsignedTest'
+        shell: pwsh
+        run: |
+          @'
+          SignPath is not configured. This manual run built an unsigned test installer.
+          Download the norbanner-unsigned-test artifact from this run.
+          No release, Authenticode signing, antivirus release analysis or updater signature was produced.
+          '@ >> $env:GITHUB_STEP_SUMMARY
+
       - name: Update Defender definitions for release analysis
-        if: env.SIGNING_MODE != 'Test'
+        if: env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned'
         timeout-minutes: 5
         shell: pwsh
         run: Update-MpSignature -ErrorAction Stop
 
       - name: Analyze the final release files with Microsoft Defender
-        if: env.SIGNING_MODE != 'Test'
+        if: env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned'
         timeout-minutes: 10
         shell: pwsh
         run: |
@@ -222,7 +243,7 @@ jobs:
             target/release/norbanner-settings.exe,apps/settings/src-tauri/binaries/norbanner-x86_64-pc-windows-msvc.exe,"target/release/bundle/nsis/Norbanner_${env:VERSION}_x64-setup.exe"
 
       - name: Keep antivirus verification evidence
-        if: always() && env.SIGNING_MODE != '' && env.SIGNING_MODE != 'Test'
+        if: always() && (env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned')
         uses: actions/upload-artifact@v7
         with:
           name: antivirus-${{ env.VERSION }}
@@ -233,7 +254,7 @@ jobs:
       # latest.json is what the in-app updater reads; Norbanner-Setup.exe is a
       # stable name for the website's "latest" download link.
       - name: Prepare release files
-        if: env.SIGNING_MODE != 'Test'
+        if: env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned'
         shell: pwsh
         run: |
           $nsis = 'target/release/bundle/nsis'
@@ -268,7 +289,7 @@ jobs:
           $section | Set-Content -Encoding utf8NoBOM notes.md
 
       - name: Publish release
-        if: env.SIGNING_MODE != 'Test'
+        if: env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

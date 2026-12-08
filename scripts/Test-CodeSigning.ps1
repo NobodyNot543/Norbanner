@@ -42,6 +42,9 @@ try {
     $lane = & $modeScript -EventName workflow_dispatch @common -Policy release-signing
     if ($lane.Mode -ne 'Test' -or $lane.Policy -ne 'test-signing') { throw 'Manual runs must always be tests.' }
     Write-Host 'PASS: manual run uses only test-signing, even with production configured'
+    $lane = & $modeScript -EventName workflow_dispatch -Version 0.1.17
+    if ($lane.Mode -ne 'UnsignedTest' -or $lane.Policy) { throw 'Manual runs without SignPath config must build unsigned.' }
+    Write-Host 'PASS: manual run without signing config builds an unsigned test installer'
     $lane = & $modeScript -EventName push -Version 0.1.17 -RefName v0.1.17
     if ($lane.Mode -ne 'Unsigned') { throw 'Unsigned release compatibility lost.' }
     Write-Host 'PASS: absent organization preserves unsigned tag releases'
@@ -52,7 +55,8 @@ try {
     Assert-Rejected 'unknown policy on public release' { & $modeScript -EventName push @common -Policy typo } '*public release requires*'
     Assert-Rejected 'missing production pin' { & $modeScript -EventName push @common -Policy release-signing } '*production certificate thumbprint*'
     Assert-Rejected 'test certificate as production pin' { & $modeScript -EventName push @common -Policy release-signing -ProductionThumbprint $testPin } '*production certificate thumbprint*'
-    Assert-Rejected 'test without configuration' { & $modeScript -EventName workflow_dispatch -Version 0.1.17 } '*Configure SIGNPATH*'
+    Assert-Rejected 'partial manual signing config' { & $modeScript -EventName workflow_dispatch -Version 0.1.17 -Organization configured } '*Test signing requires*'
+    Assert-Rejected 'partial release signing config' { & $modeScript -EventName push -Version 0.1.17 -RefName v0.1.17 -Organization configured } '*Configure SIGNPATH*'
     Assert-Rejected 'tag mismatch' { & $modeScript -EventName push -Version 0.1.17 -RefName v0.1.16 } '*does not match*'
     & $verifyScript -Mode Production -ProductionThumbprint $prodPin -Path $fixture -ReportDirectory $root
     $report = @(Get-Content (Join-Path $root 'signature-report.json') -Raw | ConvertFrom-Json)
@@ -80,9 +84,12 @@ try {
     Assert-Rejected 'missing signer' { & $verifyScript -Mode Production -ProductionThumbprint $prodPin -Path $fixture } '*no Authenticode signature*'
     $workflow = Get-Content (Join-Path $PSScriptRoot '../.github/workflows/release.yml') -Raw
     foreach ($name in @('Prepare release files', 'Publish release')) {
-        if ($workflow -notmatch ("- name: " + [regex]::Escape($name) + "\r?\n        if: env.SIGNING_MODE != 'Test'")) {
-            throw "$name must exclude the test lane."
+        if ($workflow -notmatch ("- name: " + [regex]::Escape($name) + "\r?\n        if: env.SIGNING_MODE == 'Production' \|\| env.SIGNING_MODE == 'Unsigned'")) {
+            throw "$name must exclude both test lanes."
         }
+    }
+    if ($workflow -notmatch "- name: Upload unsigned test installer\r?\n        if: env.SIGNING_MODE == 'UnsignedTest'") {
+        throw 'Unsigned manual test builds must upload the installer as an artifact.'
     }
     if ($workflow -notmatch "- name: Sign the final production installer for the updater\r?\n        if: env.SIGNING_MODE == 'Production'") {
         throw 'Test lane must never generate an updater signature.'
@@ -95,7 +102,7 @@ try {
         @{ Name = 'Rebuild the installer around the signed programs'; Minutes = 10 },
         @{ Name = 'Verify and use the signed installer'; Minutes = 5 }
     )) {
-        $block = "- name: " + [regex]::Escape($entry.Name) + "\r?\n        if: env.SIGNING_MODE != 'Unsigned'\r?\n        timeout-minutes: " + $entry.Minutes + "\r?\n"
+        $block = "- name: " + [regex]::Escape($entry.Name) + "\r?\n        if: env.SIGNING_MODE == 'Test' \|\| env.SIGNING_MODE == 'Production'\r?\n        timeout-minutes: " + $entry.Minutes + "\r?\n"
         if ($workflow -notmatch $block) { throw "$($entry.Name) must have a bounded timeout." }
     }
     Write-Host 'PASS: native verification steps have bounded timeouts'
