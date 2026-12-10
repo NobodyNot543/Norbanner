@@ -6,6 +6,26 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.60]
+
+### English
+
+- Fixed: pausing Spotify (or another player) sometimes made its window
+  panel lose the player and show the plain window list, because Windows can
+  hand its "current" media session to another app (a paused browser tab) as
+  soon as the player pauses. Norbanner now keeps following the player while
+  it is open and paused, and moves to another app only when that one starts
+  playing.
+
+### Español
+
+- Arreglado: al pausar Spotify (u otro reproductor) su panel de ventana a
+  veces perdía el reproductor y mostraba la lista de ventanas, porque
+  Windows puede pasar su sesión multimedia "actual" a otra app (una pestaña
+  del navegador en pausa) en cuanto el reproductor se pausa. Ahora
+  Norbanner sigue al reproductor mientras esté abierto y en pausa, y solo
+  cambia a otra app cuando esa empieza a sonar.
+
 ## [0.1.59]
 
 ### English
