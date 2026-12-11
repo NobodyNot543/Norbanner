@@ -44,6 +44,12 @@
   "wallpaperApplyError": "Impossible de changer le fond",
   "barPersistent": "Toujours afficher la barre",
   "barPersistentHint": "Désactivée, elle apparaît au bord gauche.",
+  "barSide": "Côté de la barre",
+  "barSideLeft": "Gauche",
+  "barSideRight": "Droite",
+  "barSideTop": "Haut",
+  "barSideBottom": "Bas",
+  "side": "Côté",
   "barEntries": "Éléments",
   "entryNames": {
     "logo": "Logo (ouvre le lanceur)",

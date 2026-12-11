@@ -9,7 +9,7 @@
 use std::time::Instant;
 
 use anyhow::Result;
-use norbanner_config::Config;
+use norbanner_config::{Config, Side};
 use norbanner_core::{
     anim::{Anim, Curve},
     geom::Rect,
@@ -526,14 +526,58 @@ impl Screen {
                 .set(bar_target, curve, config.appearance.anim_scale, now);
         }
         let bar_w = self.bar_width.value(now).max(border);
-        let inner = Rect::new(
-            bar_w,
-            border,
-            (w - bar_w - border).max(0.0),
-            (h - border * 2.0).max(0.0),
-        );
+        let inner = match config.bar.side {
+            Side::Left => Rect::new(
+                bar_w,
+                border,
+                (w - bar_w - border).max(0.0),
+                (h - border * 2.0).max(0.0),
+            ),
+            Side::Right => Rect::new(
+                border,
+                border,
+                (w - bar_w - border).max(0.0),
+                (h - border * 2.0).max(0.0),
+            ),
+            Side::Top => Rect::new(
+                border,
+                bar_w,
+                (w - border * 2.0).max(0.0),
+                (h - bar_w - border).max(0.0),
+            ),
+            Side::Bottom => Rect::new(
+                border,
+                border,
+                (w - border * 2.0).max(0.0),
+                (h - bar_w - border).max(0.0),
+            ),
+        };
         let radius = t.rounding.extra_large;
         let k = config.border.smoothing;
+        let bar_edge = Edge::from(config.bar.side);
+        // `along` is a y on the left and right edges and an x on top and
+        // bottom, so the middle of the hole flips axes with the bar.
+        let center_along = match bar_edge {
+            Edge::Left | Edge::Right => inner.y + inner.h / 2.0,
+            Edge::Top | Edge::Bottom => inner.x + inner.w / 2.0,
+        };
+        // Keeps a bubble of `size` at `along` inside the frame, hugging the
+        // hole's edges.
+        let hug_along = |along: f32, size: f32| match bar_edge {
+            Edge::Left | Edge::Right => hug_edges(inner, along, size, radius),
+            Edge::Top | Edge::Bottom => hug_range(inner.x, inner.right(), along, size, radius),
+        };
+        let along_of = |r: Rect| match bar_edge {
+            Edge::Left | Edge::Right => r.center().1,
+            Edge::Top | Edge::Bottom => r.center().0,
+        };
+        let hug = |r: Rect, size: f32| hug_along(along_of(r), size);
+        // A bubble's extent along the bar: its height on a side bar, its
+        // width on a top or bottom one.
+        let across = |vertical: f32, horizontal: f32| match bar_edge {
+            Edge::Left | Edge::Right => vertical,
+            Edge::Top | Edge::Bottom => horizontal,
+        };
 
         // The dashboard has its own size (Settings → Panels).
         let dash_tokens = Tokens::for_dashboard(config, self.scale);
@@ -552,10 +596,10 @@ impl Screen {
         // in the bar, on the right edge.
         let (session_place, session_right) = match self.bar_state.power {
             Some(button) => {
-                let along = hug_edges(inner, button.center().1, sh, radius);
+                let along = hug(button, across(sh, sw));
                 (
                     melt_into_frame(
-                        place(inner, Edge::Left, along, sw, sh, session_p, radius, k),
+                        place(inner, bar_edge, along, sw, sh, session_p, radius, k),
                         inner,
                     ),
                     false,
@@ -607,35 +651,51 @@ impl Screen {
             k,
         );
         self.placements = Placements {
-            dashboard: place(
-                inner,
-                Edge::Top,
-                center_x,
-                dw,
-                dh,
-                self.dashboard.progress(now),
-                radius,
-                k,
-            ),
-            launcher: place(
-                inner,
-                Edge::Bottom,
-                center_x,
-                lw,
-                lh,
-                self.launcher.progress(now),
-                radius,
-                k,
-            ),
+            dashboard: {
+                let edge = Edge::from(config.dashboard.side);
+                let along = match edge {
+                    Edge::Top | Edge::Bottom => center_x,
+                    Edge::Left | Edge::Right => center_y,
+                };
+                place(
+                    inner,
+                    edge,
+                    along,
+                    dw,
+                    dh,
+                    self.dashboard.progress(now),
+                    radius,
+                    k,
+                )
+            },
+            launcher: {
+                let edge = Edge::from(config.launcher.side);
+                let along = match edge {
+                    Edge::Top | Edge::Bottom => center_x,
+                    Edge::Left | Edge::Right => center_y,
+                };
+                place(
+                    inner,
+                    edge,
+                    along,
+                    lw,
+                    lh,
+                    self.launcher.progress(now),
+                    radius,
+                    k,
+                )
+            },
             session: session_place,
             tray: {
                 let (tw, th) = tray::size(ctx);
-                let along = self.bar_state.tray.map_or(center_y, |r| r.center().1);
-                let along = hug_edges(inner, along, th, radius);
+                let along = hug_along(
+                    self.bar_state.tray.map_or(center_along, along_of),
+                    across(th, tw),
+                );
                 melt_into_frame(
                     place(
                         inner,
-                        Edge::Left,
+                        bar_edge,
                         along,
                         tw,
                         th,
@@ -648,12 +708,14 @@ impl Screen {
             },
             wifi: {
                 let (fw, fh) = wifi::size(ctx);
-                let along = self.bar_state.network.map_or(center_y, |r| r.center().1);
-                let along = hug_edges(inner, along, fh, radius);
+                let along = hug_along(
+                    self.bar_state.network.map_or(center_along, along_of),
+                    across(fh, fw),
+                );
                 melt_into_frame(
                     place(
                         inner,
-                        Edge::Left,
+                        bar_edge,
                         along,
                         fw,
                         fh,
@@ -666,12 +728,14 @@ impl Screen {
             },
             bluetooth: {
                 let (bw, bh) = bluetooth::size(ctx);
-                let along = self.bar_state.bluetooth.map_or(center_y, |r| r.center().1);
-                let along = hug_edges(inner, along, bh, radius);
+                let along = hug_along(
+                    self.bar_state.bluetooth.map_or(center_along, along_of),
+                    across(bh, bw),
+                );
                 melt_into_frame(
                     place(
                         inner,
-                        Edge::Left,
+                        bar_edge,
                         along,
                         bw,
                         bh,
@@ -684,11 +748,15 @@ impl Screen {
             },
             update: {
                 let (uw, uh) = update::size(ctx);
-                // At the bar's lower end, clear of the frame's corner.
+                // At the bar's far end, clear of the frame's corner.
+                let along = match bar_edge {
+                    Edge::Left | Edge::Right => inner.bottom() - radius - uh / 2.0,
+                    Edge::Top | Edge::Bottom => inner.right() - radius - uw / 2.0,
+                };
                 place(
                     inner,
-                    Edge::Left,
-                    inner.bottom() - radius - uh / 2.0,
+                    bar_edge,
+                    along,
                     uw,
                     uh,
                     self.update.progress(now),
@@ -709,12 +777,19 @@ impl Screen {
             windows: {
                 let app = self.window_app.as_ref().map(|(_, app)| app);
                 let (ww, wh) = window_list::size(ctx, app);
-                let along = self.window_app.as_ref().map_or(center_y, |(y, _)| *y);
-                // The top of the panel lines up with the tile.
+                let along = match bar_edge {
+                    // The top of the panel lines up with the tile.
+                    Edge::Left | Edge::Right => {
+                        self.window_app.as_ref().map_or(center_along, |(y, _)| *y)
+                            - ctx.t.bar_inner * 0.4
+                            + wh / 2.0
+                    }
+                    Edge::Top | Edge::Bottom => center_along,
+                };
                 place(
                     inner,
-                    Edge::Left,
-                    along - ctx.t.bar_inner * 0.4 + wh / 2.0,
+                    bar_edge,
+                    along,
                     ww,
                     wh,
                     self.windows.progress(now),
@@ -724,7 +799,12 @@ impl Screen {
             },
             osd: osd_place,
             mixer: mixer_place,
-            dashboard_open: Rect::new(center_x - dw / 2.0, inner.y, dw, dh),
+            dashboard_open: match Edge::from(config.dashboard.side) {
+                Edge::Top => Rect::new(center_x - dw / 2.0, inner.y, dw, dh),
+                Edge::Bottom => Rect::new(center_x - dw / 2.0, inner.bottom() - dh, dw, dh),
+                Edge::Left => Rect::new(inner.x, center_y - dh / 2.0, dw, dh),
+                Edge::Right => Rect::new(inner.right() - dw, center_y - dh / 2.0, dw, dh),
+            },
             osd_open: Rect::new(inner.right() - ow, center_y - oh / 2.0, ow, oh),
             mixer_open: Rect::new(inner.right() - ow - mw, center_y - mh / 2.0, mw, mh),
             bar_width: bar_w,
@@ -864,8 +944,13 @@ impl Screen {
                 now,
                 layer,
             };
-            let (_, h) = placements.size;
-            let bar_rect = Rect::new(0.0, 0.0, placements.bar_width, h);
+            let (w, h) = placements.size;
+            let bar_rect = match config.bar.side {
+                Side::Left => Rect::new(0.0, 0.0, placements.bar_width, h),
+                Side::Right => Rect::new(w - placements.bar_width, 0.0, placements.bar_width, h),
+                Side::Top => Rect::new(0.0, 0.0, w, placements.bar_width),
+                Side::Bottom => Rect::new(0.0, h - placements.bar_width, w, placements.bar_width),
+            };
             if placements.bar_width > config.border.thickness + 1.0 {
                 let full = bar::width(
                     tokens.bar_inner,
@@ -876,7 +961,12 @@ impl Screen {
                     / (full - config.border.thickness).max(1.0))
                 .clamp(0.0, 1.0);
                 ui.p.clip(bar_rect);
-                let full_rect = Rect::new(placements.bar_width - full, 0.0, full, h);
+                let full_rect = match config.bar.side {
+                    Side::Left => Rect::new(placements.bar_width - full, 0.0, full, h),
+                    Side::Right => Rect::new(w - placements.bar_width, 0.0, full, h),
+                    Side::Top => Rect::new(0.0, placements.bar_width - full, w, full),
+                    Side::Bottom => Rect::new(0.0, h - placements.bar_width, w, full),
+                };
                 let before = ui.p.opacity;
                 ui.p.opacity = before * reveal;
                 bar::draw(&mut ui, full_rect, bar_state, monitor);
@@ -946,14 +1036,20 @@ fn is_dark(palette: &Palette) -> bool {
     0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b < 0.5
 }
 
-/// Draws a drawer's content clipped to the part that has come out.
-/// Keeps a side bubble of height `h` centred at `along` inside the frame;
-/// near the top or bottom it goes all the way, to melt into that edge.
+/// Keeps a side bubble of height `h` centred at `along` inside the frame
+/// vertically; near the top or bottom it goes all the way, to melt into that
+/// edge.
 fn hug_edges(inner: Rect, along: f32, h: f32, radius: f32) -> f32 {
-    let low = inner.y + h / 2.0;
-    let high = inner.bottom() - h / 2.0;
+    hug_range(inner.y, inner.bottom(), along, h, radius)
+}
+
+/// `along` kept inside [`start`, `end`] with room for `size`, melting into an
+/// edge near its ends.
+fn hug_range(start: f32, end: f32, along: f32, size: f32, radius: f32) -> f32 {
+    let low = start + size / 2.0;
+    let high = end - size / 2.0;
     if low > high {
-        return inner.y + inner.h / 2.0;
+        return start + (end - start) / 2.0;
     }
     let along = along.clamp(low, high);
     if along > high - radius * 1.5 {
@@ -1013,4 +1109,19 @@ impl Drop for Screen {
 /// The HMONITOR as an isize key.
 pub fn monitor_key(monitor: HMONITOR) -> isize {
     monitor.0 as isize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bubble_hugs_the_edges_of_its_axis() {
+        // In the middle it stays; near an end it melts into the edge.
+        assert_eq!(hug_range(0.0, 100.0, 50.0, 20.0, 10.0), 50.0);
+        assert_eq!(hug_range(0.0, 100.0, 2.0, 20.0, 10.0), 10.0);
+        assert_eq!(hug_range(0.0, 100.0, 98.0, 20.0, 10.0), 90.0);
+        // A bubble bigger than the axis is centred.
+        assert_eq!(hug_range(0.0, 100.0, 50.0, 200.0, 10.0), 50.0);
+    }
 }

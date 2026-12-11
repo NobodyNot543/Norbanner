@@ -44,6 +44,12 @@
   "wallpaperApplyError": "Could not change the wallpaper",
   "barPersistent": "Always show the bar",
   "barPersistentHint": "Off, it slides out when the pointer reaches the left edge.",
+  "barSide": "Bar side",
+  "barSideLeft": "Left",
+  "barSideRight": "Right",
+  "barSideTop": "Top",
+  "barSideBottom": "Bottom",
+  "side": "Side",
   "barEntries": "Items",
   "entryNames": {
     "logo": "Logo (opens the launcher)",

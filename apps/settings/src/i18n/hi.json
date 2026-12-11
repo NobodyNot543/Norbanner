@@ -44,6 +44,12 @@
   "wallpaperApplyError": "वॉलपेपर नहीं बदल सका",
   "barPersistent": "बार हमेशा दिखाएँ",
   "barPersistentHint": "बंद होने पर, पॉइंटर बाएँ किनारे पर आने से दिखता है।",
+  "barSide": "बार की ओर",
+  "barSideLeft": "बाएँ",
+  "barSideRight": "दाएँ",
+  "barSideTop": "ऊपर",
+  "barSideBottom": "नीचे",
+  "side": "ओर",
   "barEntries": "आइटम",
   "entryNames": {
     "logo": "लोगो (लॉन्चर खोलता है)",
