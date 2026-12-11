@@ -14,7 +14,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use norbanner_config::{Config, Mode, SchemeSource};
+use norbanner_config::{Config, Mode, SchemeSource, Side};
 use norbanner_shell::{
     desktops::{self, WindowDesktops},
     icons::IconImage,
@@ -69,7 +69,7 @@ use crate::{
     events::Event,
     hotkeys::{self, Hooks},
     media::{self, Control},
-    modules::{bar, launcher::LauncherState, session::SessionState},
+    modules::{Edge, bar, launcher::LauncherState, session::SessionState},
     render::{Gpu, paint},
     screen::{self, Drag, Screen},
     state::{ActiveWindow, Clock, DesktopApp, LyricsView, SystemState},
@@ -526,6 +526,36 @@ fn open_uri(uri: &str) {
             None,
             SW_SHOWNORMAL,
         );
+    }
+}
+
+/// Whether the pointer is on `bubble` (hanging off `edge`) or on the way
+/// there from `button`, the bar icon it grows out of.
+fn bubble_reached(
+    pointer: Option<(f32, f32)>,
+    bubble: norbanner_core::geom::Rect,
+    button: Option<norbanner_core::geom::Rect>,
+    edge: Edge,
+) -> bool {
+    let Some((x, y)) = pointer else {
+        return false;
+    };
+    match edge {
+        // The near side (toward the bar) is left open for the crossing.
+        Edge::Left => x <= bubble.right() && y >= bubble.y && y <= bubble.bottom(),
+        Edge::Right => x >= bubble.x && y >= bubble.y && y <= bubble.bottom(),
+        Edge::Top => {
+            x >= bubble.x
+                && x <= bubble.right()
+                && y >= button.map_or(bubble.y, |r| r.y)
+                && y <= bubble.bottom()
+        }
+        Edge::Bottom => {
+            x >= bubble.x
+                && x <= bubble.right()
+                && y >= bubble.y
+                && y <= button.map_or(bubble.bottom(), |r| r.bottom())
+        }
     }
 }
 
@@ -1177,10 +1207,22 @@ impl App {
             let s = screen.scale;
             let px = |v: f32| (v * s).round() as i32;
             let reserve = enabled.then(|| Reserve {
-                left: px(bar),
-                top: px(border),
-                right: px(border),
-                bottom: px(border),
+                left: px(match self.config.bar.side {
+                    Side::Left => bar,
+                    _ => border,
+                }),
+                top: px(match self.config.bar.side {
+                    Side::Top => bar,
+                    _ => border,
+                }),
+                right: px(match self.config.bar.side {
+                    Side::Right => bar,
+                    _ => border,
+                }),
+                bottom: px(match self.config.bar.side {
+                    Side::Bottom => bar,
+                    _ => border,
+                }),
             });
             screen.exclusive.set(screen.rect, reserve, force);
         }
@@ -3821,26 +3863,56 @@ impl App {
             let t = Tokens::for_scale(config, screen.scale);
             let full_bar = bar::width(t.bar_inner, config.border.thickness, t.padding.small);
             let pointer = screen.pointer;
+            let bar_edge = Edge::from(config.bar.side);
             let p = screen.placements;
             if screen.is_fullscreen {
                 continue;
             }
-            // Dashboard: the top edge above it, and the drawer itself.
+            // Dashboard: the edge it opens from, and the drawer itself.
             if config.dashboard.enabled && config.dashboard.show_on_hover {
+                let edge = Edge::from(config.dashboard.side);
                 let open = p.dashboard_open;
+                let open_len = match edge {
+                    Edge::Top | Edge::Bottom => open.h,
+                    Edge::Left | Edge::Right => open.w,
+                };
+                let clip_len = match edge {
+                    Edge::Top | Edge::Bottom => p.dashboard.clip.h,
+                    Edge::Left | Edge::Right => p.dashboard.clip.w,
+                };
                 let shown = if screen.dashboard.wanted {
-                    p.dashboard.clip.h.max(open.h * 0.5)
+                    clip_len.max(open_len * 0.5)
                 } else {
                     0.0
                 };
-                // Not over an open launcher: the two would collide.
-                let reachable =
-                    (screen.dashboard.wanted || !screen.top_shared) && !screen.launcher.wanted;
+                // Not over an open launcher: the two would collide. Only the
+                // top edge knows whether another monitor shares it.
+                let shared = matches!(edge, Edge::Top) && screen.top_shared;
+                let reachable = (screen.dashboard.wanted || !shared) && !screen.launcher.wanted;
+                // The strip hugs the drawer's own edge of the hole, so it
+                // stays outside the bar when they share a side.
                 let inside = reachable
-                    && pointer.is_some_and(|(x, y)| {
-                        x >= open.x - rounding
-                            && x <= open.right() + rounding
-                            && y < p.border.max(3.0) + shown
+                    && pointer.is_some_and(|(x, y)| match edge {
+                        Edge::Top => {
+                            x >= open.x - rounding
+                                && x <= open.right() + rounding
+                                && y < open.y.max(3.0) + shown
+                        }
+                        Edge::Bottom => {
+                            x >= open.x - rounding
+                                && x <= open.right() + rounding
+                                && y > open.bottom() - shown
+                        }
+                        Edge::Left => {
+                            y >= open.y - rounding
+                                && y <= open.bottom() + rounding
+                                && x < open.x.max(3.0) + shown
+                        }
+                        Edge::Right => {
+                            y >= open.y - rounding
+                                && y <= open.bottom() + rounding
+                                && x > open.right() - shown
+                        }
                     });
                 if screen.dashboard_pinned {
                     if inside {
@@ -3896,10 +3968,8 @@ impl App {
                 let bubble = p.tray.content;
                 let over_button =
                     button.is_some_and(|r| pointer.is_some_and(|(x, y)| r.contains(x, y)));
-                let over_bubble = screen.tray.wanted
-                    && pointer.is_some_and(|(x, y)| {
-                        x <= bubble.right() && y >= bubble.y && y <= bubble.bottom()
-                    });
+                let over_bubble =
+                    screen.tray.wanted && bubble_reached(pointer, bubble, button, bar_edge);
                 let want = over_button || over_bubble;
                 if want != screen.tray.wanted {
                     screen.tray.set(want, scale, now);
@@ -3918,9 +3988,7 @@ impl App {
                     .power
                     .is_some_and(|r| pointer.is_some_and(|(x, y)| r.contains(x, y)));
                 let over_bubble = screen.session.wanted
-                    && pointer.is_some_and(|(x, y)| {
-                        x <= bubble.right() && y >= bubble.y && y <= bubble.bottom()
-                    });
+                    && bubble_reached(pointer, bubble, screen.bar_state.power, bar_edge);
                 // Not over another open panel (Wi-Fi, Bluetooth, the mixer,
                 // the launcher): the two would draw over each other.
                 let busy = screen.wifi.wanted
@@ -3947,9 +4015,12 @@ impl App {
                 });
                 let panel = p.windows.content;
                 let over_panel = screen.windows.wanted
-                    && pointer.is_some_and(|(x, y)| {
-                        x <= panel.right() && y >= panel.y && y <= panel.bottom()
-                    });
+                    && bubble_reached(
+                        pointer,
+                        panel,
+                        tile.as_ref().map(|(rect, _)| *rect),
+                        bar_edge,
+                    );
                 if let Some((rect, app)) = &tile {
                     let changed = screen
                         .window_app
@@ -3981,7 +4052,15 @@ impl App {
                 } else {
                     config.border.thickness.max(3.0)
                 };
-                let hovered = pointer.is_some_and(|(x, _)| x < reach);
+                let hovered = pointer.is_some_and(|(x, y)| {
+                    let (w, h) = screen.logical_size();
+                    match config.bar.side {
+                        Side::Left => x < reach,
+                        Side::Right => x > w - reach,
+                        Side::Top => y < reach,
+                        Side::Bottom => y > h - reach,
+                    }
+                });
                 if hovered != screen.bar_hovered {
                     screen.bar_hovered = hovered;
                     screen.dirty = true;

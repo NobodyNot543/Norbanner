@@ -44,6 +44,12 @@
   "wallpaperApplyError": "No se pudo cambiar el fondo",
   "barPersistent": "Mostrar siempre la barra",
   "barPersistentHint": "Desactivada, aparece al llevar el puntero al borde izquierdo.",
+  "barSide": "Lado de la barra",
+  "barSideLeft": "Izquierda",
+  "barSideRight": "Derecha",
+  "barSideTop": "Arriba",
+  "barSideBottom": "Abajo",
+  "side": "Lado",
   "barEntries": "Elementos",
   "entryNames": {
     "logo": "Logo (abre el lanzador)",

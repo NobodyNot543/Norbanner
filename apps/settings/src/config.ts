@@ -50,6 +50,8 @@ export interface Config {
   };
   border: { thickness: number; rounding: number; smoothing: number };
   bar: {
+    /** The screen edge the bar sits on. */
+    side: "left" | "right" | "top" | "bottom";
     persistent: boolean;
     /** Image file for the logo; empty uses Norbanner's. */
     logo: string;
@@ -64,6 +66,8 @@ export interface Config {
   };
   dashboard: {
     enabled: boolean; showOnHover: boolean; dragThreshold: number; resourceUpdateInterval: number;
+    /** The screen edge the dashboard opens from. */
+    side: "left" | "right" | "top" | "bottom";
     /** The lyrics island, how its lyrics move, and the dashboard's size (1 = normal). */
     lyrics: boolean; lyricsAnimation: LyricsAnimation; scale: number;
     /** How the playing song looks: the cover filling the card, or round. */
@@ -71,6 +75,8 @@ export interface Config {
   };
   launcher: {
     enabled: boolean; showOnHover: boolean; dragThreshold: number; maxShown: number;
+    /** The screen edge the launcher opens from. */
+    side: "left" | "right" | "top" | "bottom";
     actionPrefix: string; hotkey: string; enableCalculator: boolean;
     /** Settings has been opened once (its launcher button stops glowing). */
     settingsSeen?: boolean;

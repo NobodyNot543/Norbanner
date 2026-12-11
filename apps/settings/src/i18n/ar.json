@@ -44,6 +44,12 @@
   "wallpaperApplyError": "تعذّر تغيير الخلفية",
   "barPersistent": "إظهار الشريط دائمًا",
   "barPersistentHint": "عند الإيقاف، يظهر عند وصول المؤشر إلى الحافة اليسرى.",
+  "barSide": "جهة الشريط",
+  "barSideLeft": "يسار",
+  "barSideRight": "يمين",
+  "barSideTop": "أعلى",
+  "barSideBottom": "أسفل",
+  "side": "الجهة",
   "barEntries": "العناصر",
   "entryNames": {
     "logo": "الشعار (يفتح المشغّل)",

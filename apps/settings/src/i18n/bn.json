@@ -44,6 +44,12 @@
   "wallpaperApplyError": "ওয়ালপেপার বদলানো যায়নি",
   "barPersistent": "বার সবসময় দেখান",
   "barPersistentHint": "বন্ধ থাকলে, পয়েন্টার বাম প্রান্তে গেলে দেখা যায়।",
+  "barSide": "বারের দিক",
+  "barSideLeft": "বাম",
+  "barSideRight": "ডান",
+  "barSideTop": "উপরে",
+  "barSideBottom": "নিচে",
+  "side": "দিক",
   "barEntries": "আইটেম",
   "entryNames": {
     "logo": "লোগো (লঞ্চার খোলে)",

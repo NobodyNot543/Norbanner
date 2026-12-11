@@ -117,6 +117,17 @@ pub enum SchemeSource {
     Custom,
 }
 
+/// The screen edge something sits on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Side {
+    #[default]
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
 section!(
     /// Colours.
     ThemeConfig {
@@ -218,8 +229,10 @@ section!(BarPopouts {
 });
 
 section!(
-    /// The vertical bar on the left edge.
+    /// The bar along one screen edge.
     Bar {
+        /// The edge it sits on: left (the default), right, top or bottom.
+        side: Side = Side::Left,
         /// Always shown and reserved; otherwise it slides out on hover.
         persistent: bool = true,
         /// An image file for the logo at the top (PNG with transparency
@@ -265,6 +278,8 @@ section!(
         enabled: bool = true,
         show_on_hover: bool = true,
         drag_threshold: f32 = 50.0,
+        /// The edge it opens from: top (the default), bottom, left or right.
+        side: Side = Side::Top,
         /// Refresh interval of the resource meters, in milliseconds.
         resource_update_interval: u32 = 1000,
         /// A small island at the top shows the playing song's synced lyrics.
@@ -289,6 +304,8 @@ section!(
         enabled: bool = true,
         show_on_hover: bool = false,
         drag_threshold: f32 = 50.0,
+        /// The edge it opens from: bottom (the default), top, left or right.
+        side: Side = Side::Bottom,
         max_shown: u32 = 7,
         action_prefix: String = ">".into(),
         /// `super` (tap the Windows key), `alt+space`, `ctrl+space`, or `none`.
