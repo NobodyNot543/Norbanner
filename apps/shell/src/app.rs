@@ -529,6 +529,12 @@ fn open_uri(uri: &str) {
     }
 }
 
+/// Whether `runas` can work on this app id: it needs a file behind it, and
+/// packaged (Store) apps have none.
+fn can_run_as_admin(id: &str) -> bool {
+    id.contains(":\\")
+}
+
 /// Whether the bar's app `app_id` (a lowercase program path, or
 /// `shell:AppsFolder\<id>`) is the player Windows names `source` ("Spotify.exe",
 /// "Chrome", a Store app's id).
@@ -1698,6 +1704,7 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(lx, ly))
             .map(|(_, app)| (app.app_id.clone(), app.windows.clone()));
+        let mut from_launcher = false;
         let (app_id, windows) = match tile {
             Some(found) => found,
             None => {
@@ -1712,14 +1719,42 @@ impl App {
                         return self.tray_menu(i, &path, x, y);
                     }
                     Some(Action::Launch(id)) => (id, Vec::new()),
+                    Some(Action::LauncherApp(id)) => {
+                        from_launcher = true;
+                        (id, Vec::new())
+                    }
                     Some(Action::LauncherRun(n)) => match self.launcher.items.get(n) {
                         Some(item) => match &item.kind {
-                            Kind::App(id) => (id.clone(), Vec::new()),
+                            Kind::App(id) => {
+                                from_launcher = true;
+                                (id.clone(), Vec::new())
+                            }
                             _ => return,
                         },
                         None => return,
                     },
-                    _ => return,
+                    Some(_) => return,
+                    None => {
+                        // The launcher's empty space is not the bar: the
+                        // Start menu offers nothing there.
+                        if screen.launcher.wanted {
+                            return;
+                        }
+                        // Nothing under the pointer: the menu Windows'
+                        // taskbar offers on a right-click of empty space.
+                        const TASK_MANAGER: u32 = 1;
+                        let s = strings::text();
+                        let items: Vec<crate::menu::Item> =
+                            vec![Some((TASK_MANAGER, s.task_manager))];
+                        let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
+                        if crate::menu::show(self.menu_ctx(), owner, left + x, top + y, &items)
+                            == Some(TASK_MANAGER)
+                        {
+                            self.perform(Action::TaskManager);
+                        }
+                        self.mark_all_dirty();
+                        return;
+                    }
                 }
             }
         };
@@ -1728,6 +1763,42 @@ impl App {
             .iter()
             .any(|p| p.id.eq_ignore_ascii_case(&app_id) || p.owns(&app_id));
         let s = strings::text();
+        if from_launcher {
+            // The Start menu's menu: Windows' own commands for the app,
+            // with ours above them (run as administrator, pin).
+            use crate::menu::{Entry, ShellChoice, ShellTarget};
+            const RUN_AS_ADMIN: u32 = 4;
+            let mut ours = vec![Entry::Item(
+                PIN,
+                if pinned {
+                    s.unpin_from_bar.to_string()
+                } else {
+                    s.pin_to_bar.to_string()
+                },
+            )];
+            // `runas` works on a file: packaged (Store) apps have none behind
+            // their id, so the entry would only fail.
+            if can_run_as_admin(&app_id) {
+                ours.push(Entry::Item(RUN_AS_ADMIN, s.run_as_admin.to_string()));
+            }
+            let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
+            let chosen = crate::menu::show_shell(
+                self.menu_ctx(),
+                owner,
+                left + x,
+                top + y,
+                &ShellTarget::Item(&app_id),
+                &ours,
+                false,
+            );
+            match chosen {
+                ShellChoice::Ours(RUN_AS_ADMIN) => self.perform(Action::LaunchAsAdmin(app_id)),
+                ShellChoice::Ours(PIN) => self.perform(Action::TogglePin(app_id)),
+                _ => {}
+            }
+            self.mark_all_dirty();
+            return;
+        }
         let mut items: Vec<crate::menu::Item> = vec![Some((
             PIN,
             if pinned {
@@ -2371,10 +2442,17 @@ impl App {
                     screen.osd.set(false, scale, now);
                 }
             }
-            Action::Launch(id) => {
+            Action::Launch(id) | Action::LauncherApp(id) => {
                 self.launcher.record(&id);
                 self.close_keyboard_drawers();
                 if let Err(error) = shell_launcher::open(&id) {
+                    norbanner_shell::log::line(&format!("{error}"));
+                }
+            }
+            Action::LaunchAsAdmin(id) => {
+                self.launcher.record(&id);
+                self.close_keyboard_drawers();
+                if let Err(error) = shell_launcher::open_as_admin(&id) {
                     norbanner_shell::log::line(&format!("{error}"));
                 }
             }
@@ -2593,6 +2671,11 @@ impl App {
             Action::OpenSoundSettings => open_uri("ms-settings:sound"),
             Action::OpenPowerSettings => open_uri("ms-settings:powersleep"),
             Action::OpenDateSettings => open_uri("ms-settings:dateandtime"),
+            Action::TaskManager => {
+                if let Err(error) = shell_launcher::open("taskmgr.exe") {
+                    norbanner_shell::log::line(&format!("{error}"));
+                }
+            }
             Action::AppVolumeStep(id, delta) => {
                 let step = self.config.services.audio_increment;
                 if let Some(app) = self.state.mixer.iter_mut().find(|a| a.id == id) {
@@ -4201,6 +4284,16 @@ fn wake(control: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_path_backed_apps_can_run_as_admin() {
+        assert!(can_run_as_admin(
+            r"shell:AppsFolder\C:\Program Files\App\app.exe"
+        ));
+        assert!(!can_run_as_admin(
+            r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+        ));
+    }
 
     #[test]
     fn players_match_their_apps() {

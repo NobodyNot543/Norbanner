@@ -13,6 +13,12 @@ pub enum Action {
     CloseDrawers,
     /// Opens the app with this shell id and closes the launcher.
     Launch(String),
+    /// Opens the app with this shell id as administrator (UAC), as the
+    /// taskbar's "Run as administrator" does.
+    LaunchAsAdmin(String),
+    /// Opens the app with this shell id from a launcher row, whose
+    /// right-click menu is the Start menu's.
+    LauncherApp(String),
     /// Runs the launcher row at this index.
     LauncherRun(usize),
     LauncherSelect(usize),
@@ -107,6 +113,8 @@ pub enum Action {
     OpenPowerSettings,
     OpenDateSettings,
     OpenSettings,
+    /// Opens Windows' Task Manager.
+    TaskManager,
     /// Opens Settings, which installs the newer version, from its bubble.
     InstallUpdate,
     /// Puts the update bubble away until a newer version still.
