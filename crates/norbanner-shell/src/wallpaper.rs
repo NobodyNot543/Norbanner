@@ -81,16 +81,26 @@ pub fn engine_running() -> bool {
 /// The current wallpaper in Wallpaper Engine's config, as a file that can be
 /// decoded here.
 fn engine_current(config: &serde_json::Value) -> Option<PathBuf> {
-    let selected = config
+    // The file is per user: `<user>/general/wallpaperconfig/…`.
+    let users = config.as_object()?;
+    let me = std::env::var("USERNAME").unwrap_or_default();
+    let general = users
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(&me))
+        .or_else(|| users.iter().next())
+        .and_then(|(_, user)| user.get("general"))?;
+    let selected = general
         .get("wallpaperconfig")?
         .get("selectedwallpapers")?
         .as_object()?;
     // One wallpaper per monitor; the shell has a single colour scheme, so
-    // the first monitor with one decides it.
+    // the main monitor decides it, or the first one with a wallpaper.
     let file = PathBuf::from(
         selected
-            .values()
-            .find_map(|monitor| monitor.get("file")?.as_str())?,
+            .get("Monitor0")
+            .and_then(|monitor| monitor.get("file"))
+            .or_else(|| selected.values().find_map(|monitor| monitor.get("file")))?
+            .as_str()?,
     );
     if is_image(&file) && file.is_file() {
         return Some(file);
@@ -269,8 +279,12 @@ mod tests {
         let result = (|| -> std::io::Result<()> {
             let config = |file: &Path| {
                 serde_json::json!({
-                    "wallpaperconfig": {
-                        "selectedwallpapers": { "Monitor0": { "file": file.to_string_lossy() } }
+                    "someone": {
+                        "general": {
+                            "wallpaperconfig": {
+                                "selectedwallpapers": { "Monitor0": { "file": file.to_string_lossy() } }
+                            }
+                        }
                     }
                 })
             };
