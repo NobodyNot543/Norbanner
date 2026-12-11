@@ -23,7 +23,7 @@ use norbanner_shell::{
     sysinfo::Sampler,
     system, taskbar,
     tracker::{self, WindowTracker},
-    watch::RegistryWatch,
+    watch::{FileWatch, RegistryWatch},
     workarea::{self, Reserve},
 };
 use norbanner_theme::{Theme, Variant};
@@ -92,6 +92,8 @@ pub const WM_LOCK_KEYS: u32 = WM_APP + 17;
 pub const WM_CONFIG: u32 = WM_APP + 18;
 /// The wallpaper's registry key changed.
 pub const WM_WALLPAPER: u32 = WM_APP + 19;
+/// Wallpaper Engine's own wallpaper changed.
+const WM_ENGINE_WALLPAPER: u32 = WM_APP + 22;
 /// A lyrics lookup ended.
 pub const WM_LYRICS: u32 = WM_APP + 20;
 /// Windows was about to show its volume or brightness indicator (hidden).
@@ -680,6 +682,11 @@ pub struct App {
     /// `Control Panel\Desktop`, where Windows records the wallpaper however
     /// it is changed (Settings, slideshow, Spotlight, another app).
     wallpaper_watch: Option<RegistryWatch>,
+    /// Wallpaper Engine's folder, while it runs: its wallpaper decides the
+    /// colours, and it changes without Windows' wallpaper changing.
+    engine_watch: Option<FileWatch>,
+    /// The next wallpaper read must not be skipped as unchanged.
+    wallpaper_forced: bool,
     /// The wallpaper the colours and the glass were last made from: its
     /// path and when the file was written.
     wallpaper_stamp: Option<(PathBuf, Option<std::time::SystemTime>)>,
@@ -832,6 +839,10 @@ impl App {
                 control.0 as isize,
                 WM_WALLPAPER,
             ),
+            engine_watch: norbanner_shell::wallpaper::engine_folder().and_then(|folder| {
+                FileWatch::new(&folder, control.0 as isize, WM_ENGINE_WALLPAPER)
+            }),
+            wallpaper_forced: false,
             wallpaper_stamp: wallpaper_stamp(),
             window_desktops: WindowDesktops::new(),
             tracker: WindowTracker::default(),
@@ -1046,15 +1057,21 @@ impl App {
             .spawn(move || {
                 // SAFETY: COM for this worker thread only.
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                // The same wallpaper the colours come from: Wallpaper
+                // Engine's when it runs.
+                let source = norbanner_shell::wallpaper::engine()
+                    .or_else(norbanner_shell::wallpaper::current);
                 if let Some(side) = full_side
-                    && let Some(full) = norbanner_shell::wallpaper::current()
-                        .and_then(|path| norbanner_shell::wallpaper::full(&path, side))
+                    && let Some(full) = source
+                        .as_ref()
+                        .and_then(|path| norbanner_shell::wallpaper::full(path, side))
                 {
                     let _ = tx.send(Work::Wallpaper(full));
                     wake(control);
                 }
-                let Some(mut image) = norbanner_shell::wallpaper::current()
-                    .and_then(|path| norbanner_shell::wallpaper::thumbnail(&path, 360))
+                let Some(mut image) = source
+                    .as_ref()
+                    .and_then(|path| norbanner_shell::wallpaper::thumbnail(path, 360))
                 else {
                     return;
                 };
@@ -1081,8 +1098,12 @@ impl App {
             .spawn(move || {
                 // SAFETY: COM for this worker thread only.
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-                let source = norbanner_shell::wallpaper::current()
-                    .and_then(|path| norbanner_shell::wallpaper::pixels(&path))
+                use norbanner_shell::wallpaper;
+                // Wallpaper Engine's wallpaper is what the user sees; the
+                // static one behind it is the fallback.
+                let source = wallpaper::engine()
+                    .and_then(|path| wallpaper::pixels(&path))
+                    .or_else(|| wallpaper::current().and_then(|path| wallpaper::pixels(&path)))
                     .and_then(|pixels| norbanner_theme::source_from_pixels(&pixels));
                 if let Some(source) = source {
                     let _ = tx.send(Work::Theme(source));
@@ -2856,11 +2877,18 @@ impl App {
                 }
             }
             Action::SetWallpaper(path) => {
-                self.close_keyboard_drawers();
-                if let Err(error) = norbanner_shell::wallpaper::set(&path) {
-                    norbanner_shell::log::line(&format!("could not set the wallpaper: {error}"));
+                if norbanner_shell::wallpaper::engine_running() {
+                    // Wallpaper Engine owns the visible wallpaper.
+                    norbanner_shell::log::line("wallpaper: Wallpaper Engine is managing it");
+                } else {
+                    self.close_keyboard_drawers();
+                    if let Err(error) = norbanner_shell::wallpaper::set(&path) {
+                        norbanner_shell::log::line(&format!(
+                            "could not set the wallpaper: {error}"
+                        ));
+                    }
+                    self.wallpaper_changed(true);
                 }
-                self.wallpaper_changed(true);
             }
             Action::SetVariant(variant) => {
                 self.save_config(|c| c.theme.variant = variant);
@@ -3264,7 +3292,17 @@ impl App {
                 self.poll_pointer();
                 self.desk_poll();
             }
-            Event::Timer(TIMER_SECOND) => self.second(),
+            Event::Timer(TIMER_SECOND) => {
+                self.second();
+                // Wallpaper Engine may start after us: its file is watched
+                // from then on, so its wallpaper changes recolour the shell.
+                if self.engine_watch.is_none()
+                    && let Some(folder) = norbanner_shell::wallpaper::engine_folder()
+                {
+                    self.engine_watch =
+                        FileWatch::new(&folder, self.control.0 as isize, WM_ENGINE_WALLPAPER);
+                }
+            }
             Event::Timer(TIMER_WINDOWS) => {
                 // SAFETY: One-shot: stop it.
                 unsafe {
@@ -3281,7 +3319,8 @@ impl App {
                 unsafe {
                     let _ = KillTimer(Some(self.control), TIMER_WALLPAPER);
                 }
-                self.wallpaper_changed(false);
+                let force = std::mem::take(&mut self.wallpaper_forced);
+                self.wallpaper_changed(force);
             }
             Event::Timer(TIMER_LYRICS) => self.sync_lyrics(),
             Event::Timer(TIMER_DESK_ANIM) => self.desk_anim_tick(),
@@ -3462,6 +3501,18 @@ impl App {
                 if let Some(watch) = &mut self.wallpaper_watch {
                     watch.arm();
                 }
+                // SAFETY: One-shot timer on our window, restarted by each change.
+                unsafe {
+                    SetTimer(Some(self.control), TIMER_WALLPAPER, 400, None);
+                }
+            }
+            WM_ENGINE_WALLPAPER => {
+                if let Some(watch) = &mut self.engine_watch {
+                    watch.arm();
+                }
+                // Wallpaper Engine's file changed, not Windows' wallpaper:
+                // its stamp would drop the change, so force the re-read.
+                self.wallpaper_forced = true;
                 // SAFETY: One-shot timer on our window, restarted by each change.
                 unsafe {
                     SetTimer(Some(self.control), TIMER_WALLPAPER, 400, None);

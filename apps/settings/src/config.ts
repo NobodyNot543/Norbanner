@@ -89,6 +89,8 @@ export interface Config {
   /** Norbanner's own desktop; its widgets are arranged on the desktop itself. */
   desktop: {
     enabled: boolean;
+    /** Draw the wallpaper behind the desktop (off shows the real one). */
+    wallpaper?: boolean;
     /** What an icon does under the pointer. */
     hoverEffect?: HoverEffect;
     /** Folders in the theme's colours instead of Windows' yellow. */
@@ -131,6 +133,10 @@ export const applyWallpaperFile = async (path: string) => {
   wallpaperRequest = undefined;
   wallpaperSelectionRequest = undefined;
 };
+/** Whether Wallpaper Engine owns the visible wallpaper. */
+export const wallpaperEngineRunning = () => invoke<boolean>("wallpaper_engine_running");
+/** Puts Windows' own desktop back (a solid colour). */
+export const clearWallpaper = () => invoke<void>("clear_wallpaper");
 /** A data URI preview of the image at `path`, or null if it cannot be shown. */
 export const logoPreview = (path: string) => invoke<string | null>("logo_preview", { path });
 export const getAutostart = () => invoke<boolean>("get_autostart");

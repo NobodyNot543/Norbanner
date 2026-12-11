@@ -198,7 +198,9 @@ pub fn draw(
     extras: DeskExtras,
 ) -> Vec<(usize, Rect)> {
     let mut placed = Vec::new();
-    wallpaper(ui, bounds);
+    if ui.config.desktop.wallpaper {
+        wallpaper(ui, bounds);
+    }
     let dragging = extras.dragged.is_some();
     for fence in extras.fences {
         draw_fence(ui, fence, bounds);
