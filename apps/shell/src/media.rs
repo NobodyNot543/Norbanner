@@ -536,6 +536,54 @@ impl Drop for Current {
     }
 }
 
+/// Every media session Windows lists now.
+fn listed(manager: &Manager) -> Vec<Session> {
+    manager
+        .GetSessions()
+        .ok()
+        .map(|sessions| {
+            (0..sessions.Size().unwrap_or(0))
+                .filter_map(|i| sessions.GetAt(i).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn is_playing(session: &Session) -> bool {
+    session
+        .GetPlaybackInfo()
+        .and_then(|info| info.PlaybackStatus())
+        .is_ok_and(|status| status == Status::Playing)
+}
+
+/// The session to follow. Windows' own pick may move to another app (a
+/// paused browser tab) the moment the player pauses, which would make the
+/// player look gone; so the one followed stays while it is still listed,
+/// unless another starts playing.
+fn choose(manager: &Manager, following: Option<&Session>) -> Option<Session> {
+    let windows = manager.GetCurrentSession().ok();
+    if let Some(pick) = &windows
+        && is_playing(pick)
+    {
+        return Some(pick.clone());
+    }
+    let sessions = listed(manager);
+    let playing = sessions.iter().find(|s| is_playing(s)).cloned();
+    if let Some(following) = following
+        && sessions.contains(following)
+    {
+        return Some(
+            if is_playing(following) {
+                Some(following.clone())
+            } else {
+                playing
+            }
+            .unwrap_or_else(|| following.clone()),
+        );
+    }
+    playing.or(windows)
+}
+
 fn run(
     window: &AtomicIsize,
     message: u32,
@@ -564,11 +612,30 @@ fn run(
         .ok();
     let mut current: Option<Current> = None;
     let mut generation: u64 = 0;
+    // Every session's playback is watched, so one starting to play is
+    // followed even when Windows' pick does not change.
+    let mut watched: Vec<(Session, i64)> = Vec::new();
     events.mark(SESSION);
     while inbox.recv().is_ok() && window.load(Ordering::Acquire) != 0 {
         let mut dirty = events.dirty.swap(0, Ordering::AcqRel);
-        if dirty & SESSION != 0 {
-            let session = manager.GetCurrentSession().ok();
+        if dirty & (SESSION | PLAYBACK) != 0 {
+            if dirty & SESSION != 0 {
+                for (session, token) in watched.drain(..) {
+                    let _ = session.RemovePlaybackInfoChanged(token);
+                }
+                for session in listed(&manager) {
+                    let others = events.clone();
+                    if let Ok(token) =
+                        session.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
+                            others.mark(PLAYBACK);
+                            Ok(())
+                        }))
+                    {
+                        watched.push((session, token));
+                    }
+                }
+            }
+            let session = choose(&manager, current.as_ref().map(|active| &active.session));
             if session.as_ref() != current.as_ref().map(|active| &active.session) {
                 generation = generation.wrapping_add(1);
                 current = session.map(|session| Current::new(session, events));
@@ -610,11 +677,13 @@ fn run(
             }
             if target == generation
                 && let Some(active) = &current
-                && manager.GetCurrentSession().ok().as_ref() == Some(&active.session)
             {
                 active.command(control);
             }
         }
+    }
+    for (session, token) in watched {
+        let _ = session.RemovePlaybackInfoChanged(token);
     }
     if let Some(token) = sessions_event {
         let _ = manager.RemoveSessionsChanged(token);

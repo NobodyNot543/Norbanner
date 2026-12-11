@@ -17,6 +17,21 @@ copia la sección de la versión que se publica a la release de GitHub.
 
 - La suspensión ahora utiliza una ruta de Windows compatible con Modern Standby, con una transición a pantalla completa cuando está activada la animación de apagado.
 - Flujo de publicación: las versiones sin firma pueden publicar el instalador sin exigir una clave de firma del actualizador Tauri. Los metadatos del actualizador solo se publican en versiones firmadas para producción.
+- Fixed: pausing Spotify (or another player) sometimes made its window
+  panel lose the player and show the plain window list, because Windows can
+  hand its "current" media session to another app (a paused browser tab) as
+  soon as the player pauses. Norbanner now keeps following the player while
+  it is open and paused, and moves to another app only when that one starts
+  playing.
+
+### Español
+
+- Arreglado: al pausar Spotify (u otro reproductor) su panel de ventana a
+  veces perdía el reproductor y mostraba la lista de ventanas, porque
+  Windows puede pasar su sesión multimedia "actual" a otra app (una pestaña
+  del navegador en pausa) en cuanto el reproductor se pausa. Ahora
+  Norbanner sigue al reproductor mientras esté abierto y en pausa, y solo
+  cambia a otra app cuando esa empieza a sonar.
 
 ## [0.1.59]
 
