@@ -46,9 +46,9 @@ fn layout(ui: &Ctx) -> Layout {
     // meters slim down to make it.
     let front = ui.config.dashboard.media_style != "classic";
     let (meter, media) = if front {
-        (28.0, t.dash_media_width * 1.45)
+        (t.font.small * 2.2, t.dash_media_width * 1.45)
     } else {
-        (36.0, t.dash_media_width)
+        (t.font.small * 2.8, t.dash_media_width)
     };
     Layout {
         user_h: 64.0 + t.padding.large * 2.0,
@@ -359,10 +359,20 @@ fn resources_card(ui: &mut Ui, rect: Rect) {
             );
         }
         let cx = x + bar_w / 2.0;
+        let percent = format!("{}%", (value * 100.0).round() as u32);
+        let style = TextStyle::new(t.font.small).center();
+        // Shrink the number instead of letting it run into the next meter.
+        let (text_w, _) = ui.p.measure(&percent, style);
+        let room = column - t.padding.small;
+        let style = if text_w > room {
+            TextStyle::new(t.font.small * (room / text_w).max(0.6)).center()
+        } else {
+            style
+        };
         ui.p.text(
-            &format!("{}%", (value * 100.0).round() as u32),
+            &percent,
             Rect::new(area.x + column * i as f32, area.y, column, percent_h),
-            TextStyle::new(t.font.small).center(),
+            style,
             pal.on_surface_variant,
         );
         let cell = Rect::new(
