@@ -174,6 +174,7 @@ pub fn show_shell(
     y: i32,
     target: &ShellTarget,
     ours: &[Entry],
+    can_rename: bool,
 ) -> ShellChoice {
     const OURS: u32 = 0x8000;
     // SAFETY: Documented shell calls; the Windows menu and the shell's
@@ -193,7 +194,12 @@ pub fn show_shell(
         let mut items = nodes(ours, OURS);
         let windows_menu = CreatePopupMenu().ok();
         if let (Some(shell), Some(menu)) = (&shell, windows_menu) {
-            let _ = shell.QueryContextMenu(menu, 0, 1, OURS - 1, CMF_NORMAL | CMF_CANRENAME);
+            let flags = if can_rename {
+                CMF_NORMAL | CMF_CANRENAME
+            } else {
+                CMF_NORMAL
+            };
+            let _ = shell.QueryContextMenu(menu, 0, 1, OURS - 1, flags);
             ACTIVE.with(|active| *active.borrow_mut() = shell.cast::<IContextMenu2>().ok());
             let theirs = read(menu);
             if !items.is_empty() && !theirs.is_empty() {
