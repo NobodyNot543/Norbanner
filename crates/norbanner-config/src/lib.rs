@@ -598,6 +598,9 @@ section!(
         /// Norbanner's own desktop in place of Windows': the wallpaper, the
         /// Desktop folder's icons and widgets.
         enabled: bool = true,
+        /// Draw the wallpaper behind the desktop. Off, the real one shows
+        /// through (Wallpaper Engine's included).
+        wallpaper: bool = true,
         /// Show the Desktop folder's files and shortcuts.
         icons: bool = true,
         /// What an icon does under the pointer: `lift`, `glow`, `tile` or

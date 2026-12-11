@@ -145,6 +145,88 @@ impl Drop for RegistryWatch {
     }
 }
 
+/// Posts `message` to a window when something in `folder` is written, like
+/// [`RegistryWatch`]: Wallpaper Engine rewrites its `config.json` when its
+/// wallpaper changes.
+pub struct FileWatch {
+    change: HANDLE,
+    wait: HANDLE,
+    target: Box<Target>,
+}
+
+impl FileWatch {
+    #[must_use]
+    pub fn new(folder: &std::path::Path, hwnd: isize, message: u32) -> Option<Self> {
+        use windows::Win32::Storage::FileSystem::{
+            FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+            FindFirstChangeNotificationW,
+        };
+        // SAFETY: The path lives for the call; the handle is closed in `Drop`.
+        // A wallpaper file may be rewritten in place or replaced atomically,
+        // so both a write and a rename count.
+        let change = unsafe {
+            FindFirstChangeNotificationW(
+                &windows::core::HSTRING::from(folder.as_os_str()),
+                false,
+                FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME,
+            )
+        }
+        .ok()?;
+        let mut watch = Self {
+            change,
+            wait: HANDLE::default(),
+            target: Box::new(Target {
+                window: hwnd,
+                message,
+                notified: AtomicBool::new(false),
+            }),
+        };
+        watch.arm().then_some(watch)
+    }
+
+    /// Listens for the next change.
+    pub fn arm(&mut self) -> bool {
+        // As in `RegistryWatch::arm`.
+        if !self.wait.is_invalid() && !self.target.notified.swap(false, Ordering::AcqRel) {
+            return true;
+        }
+        // SAFETY: Every handle belongs to this watch; `target` outlives the
+        // wait, which `Drop` cancels before freeing it.
+        unsafe {
+            use windows::Win32::Storage::FileSystem::FindNextChangeNotification;
+            if !self.wait.is_invalid() {
+                let _ = UnregisterWaitEx(self.wait, Some(INVALID_HANDLE_VALUE));
+                self.wait = HANDLE::default();
+            }
+            if FindNextChangeNotification(self.change).is_err() {
+                return false;
+            }
+            RegisterWaitForSingleObject(
+                &mut self.wait,
+                self.change,
+                Some(changed),
+                Some(std::ptr::from_ref(&*self.target).cast()),
+                INFINITE,
+                WT_EXECUTEONLYONCE,
+            )
+            .is_ok()
+        }
+    }
+}
+
+impl Drop for FileWatch {
+    fn drop(&mut self) {
+        // SAFETY: As in `RegistryWatch`'s.
+        unsafe {
+            use windows::Win32::Storage::FileSystem::FindCloseChangeNotification;
+            if !self.wait.is_invalid() {
+                let _ = UnregisterWaitEx(self.wait, Some(INVALID_HANDLE_VALUE));
+            }
+            let _ = FindCloseChangeNotification(self.change);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

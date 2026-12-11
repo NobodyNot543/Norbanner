@@ -14,7 +14,12 @@ use windows::{
             CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
             CoUninitialize,
         },
-        UI::Shell::{DesktopWallpaper, IDesktopWallpaper},
+        UI::{
+            Shell::{DesktopWallpaper, IDesktopWallpaper},
+            WindowsAndMessaging::{
+                SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
+            },
+        },
     },
     core::{HSTRING, PCWSTR, PWSTR},
 };
@@ -232,6 +237,37 @@ pub async fn apply_wallpaper_file(path: String) -> Result<(), String> {
             unsafe { desktop.SetWallpaper(PCWSTR::null(), &path) }
                 .map_err(|error| error.to_string())
         })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Whether Wallpaper Engine manages the wallpaper: the gallery leaves the
+/// desktop to it then.
+#[tauri::command]
+pub fn wallpaper_engine_running() -> bool {
+    norbanner_shell::wallpaper::engine_running()
+}
+
+/// Puts Windows' own desktop back (a solid colour): the gallery's "off".
+/// Not refused while Wallpaper Engine runs: turning the desktop picture off
+/// is exactly what a user may want then.
+#[tauri::command]
+pub async fn clear_wallpaper() -> Result<(), String> {
+    let guard = ApplyGuard::acquire()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        let mut empty = [0u16];
+        // SAFETY: An empty, null-terminated image path and documented flags.
+        unsafe {
+            SystemParametersInfoW(
+                SPI_SETDESKWALLPAPER,
+                0,
+                Some(empty.as_mut_ptr().cast()),
+                SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+            )
+        }
+        .map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?

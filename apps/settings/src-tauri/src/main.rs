@@ -497,7 +497,9 @@ fn main() {
             logo_preview,
             wallpapers::wallpaper_selection,
             wallpapers::apply_wallpaper,
-            wallpapers::apply_wallpaper_file
+            wallpapers::apply_wallpaper_file,
+            wallpapers::wallpaper_engine_running,
+            wallpapers::clear_wallpaper
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {

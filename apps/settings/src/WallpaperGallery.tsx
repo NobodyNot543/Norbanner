@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Card } from "./controls";
-import { applyWallpaper, applyWallpaperFile, loadWallpaperPreview, loadWallpaperSelection, pickImage } from "./config";
+import { applyWallpaper, applyWallpaperFile, clearWallpaper, loadWallpaperPreview, loadWallpaperSelection, pickImage, wallpaperEngineRunning } from "./config";
 import { WALLPAPERS } from "./wallpaper-catalog";
 
 interface WallpaperTexts {
@@ -13,11 +13,15 @@ interface WallpaperTexts {
   wallpaperNames: readonly string[];
   wallpaperFromPc: string;
   wallpaperFromPcLabel: string;
+  wallpaperOff: string;
+  wallpaperEngineHint: string;
   logoImages: string;
 }
 
 /** Marks the computer's own image tile while it is being applied. */
 const FROM_PC = 0;
+/** Marks the "off" tile while Windows' own desktop is being put back. */
+const OFF = -1;
 
 /** Mounted only in Appearance. No polling, full-size image decoding or remote URLs. */
 export function WallpaperGallery({ texts, onApplied }: { texts: WallpaperTexts; onApplied: (preview: string) => void }) {
@@ -25,6 +29,7 @@ export function WallpaperGallery({ texts, onApplied }: { texts: WallpaperTexts; 
   const [pending, setPending] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [applied, setApplied] = useState(false);
+  const [engine, setEngine] = useState(false);
   const busy = useRef(false);
   const revision = useRef(0);
   const mounted = useRef(true);
@@ -33,9 +38,15 @@ export function WallpaperGallery({ texts, onApplied }: { texts: WallpaperTexts; 
     let alive = true;
     mounted.current = true;
     const current = revision.current;
-    loadWallpaperSelection().then((id) => {
-      if (alive && revision.current === current) setSelected(id);
-    }).catch(() => { /* An unavailable read must not prevent an explicit choice. */ });
+    void (async () => {
+      const running = await wallpaperEngineRunning().catch(() => false);
+      if (!alive) return;
+      setEngine(running);
+      const id = await loadWallpaperSelection().catch(() => null);
+      // Wallpaper Engine owns the wallpaper: Norbanner's last pick is not
+      // what is shown, so it is not marked.
+      if (alive && revision.current === current && !running) setSelected(id);
+    })();
     return () => { alive = false; mounted.current = false; };
   }, []);
 
@@ -83,6 +94,25 @@ export function WallpaperGallery({ texts, onApplied }: { texts: WallpaperTexts; 
     }
   };
 
+  /** Windows' own desktop again: no wallpaper picture at all. */
+  const chooseOff = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    revision.current += 1;
+    setPending(OFF);
+    setFailed(false);
+    setApplied(false);
+    try {
+      await clearWallpaper();
+      if (mounted.current) { setSelected(null); setApplied(true); }
+    } catch {
+      if (mounted.current) setFailed(true);
+    } finally {
+      busy.current = false;
+      if (mounted.current) setPending(null);
+    }
+  };
+
   return <Card title={texts.wallpaperGalleryTitle}>
     <p className="wallpaper-hint">{texts.wallpaperGalleryHint}</p>
     <div className="wallpaper-grid">
@@ -112,9 +142,19 @@ export function WallpaperGallery({ texts, onApplied }: { texts: WallpaperTexts; 
           <span className="wallpaper-pick-label">{texts.wallpaperFromPc}</span>
         </span>
       </button>
+      <button type="button" className="wallpaper-choice wallpaper-choice-wide" title={texts.wallpaperOff}
+        aria-label={texts.wallpaperOff} aria-busy={pending === OFF || undefined}
+        disabled={pending !== null} onClick={() => void chooseOff()}>
+        <span className="wallpaper-image wallpaper-pick">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" /><path d="m6 18 12-12" />
+          </svg>
+          <span className="wallpaper-pick-label">{texts.wallpaperOff}</span>
+        </span>
+      </button>
     </div>
     <p className="wallpaper-status" role={failed ? "alert" : "status"}>
-      {pending !== null ? texts.wallpaperApplying : failed ? texts.wallpaperApplyError : applied ? texts.wallpaperApplied : ""}
+      {pending !== null ? texts.wallpaperApplying : failed ? texts.wallpaperApplyError : applied ? texts.wallpaperApplied : engine ? texts.wallpaperEngineHint : ""}
     </p>
   </Card>;
 }

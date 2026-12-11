@@ -357,6 +357,10 @@ export function App() {
           <Toggle label={t.themedFolders} checked={config.desktop?.themedFolders ?? true}
             onChange={(themedFolders) => change({ desktop: { themedFolders } })} />
         </SubRow>
+        <SubRow open={config.desktop?.enabled ?? true} label={t.desktopWallpaper}>
+          <Toggle label={t.desktopWallpaper} checked={config.desktop?.wallpaper ?? true}
+            onChange={(wallpaper) => change({ desktop: { wallpaper } })} />
+        </SubRow>
         <SubRow open={config.desktop?.enabled ?? true} label={t.hoverEffect}>
           <Select label={t.hoverEffect} value={config.desktop?.hoverEffect ?? "lift"}
             options={HOVER_EFFECTS.map((value) => ({ value, label: hoverLabel(t, value) }))}
