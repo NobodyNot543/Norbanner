@@ -610,6 +610,15 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
+        "going_to_sleep",
+        [
+            "Going to sleep…",
+            "Entrando en suspensión…",
+            "Mise en veille…",
+            "Entrando em suspensão…",
+        ],
+    ),
+    (
         "session_shutdown",
         ["Shut down", "Apagar", "Éteindre", "Desligar"],
     ),

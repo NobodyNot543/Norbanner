@@ -1,5 +1,5 @@
 //! Full-screen moments: the intro while the shell starts and the "Game
-//! Over" while the computer shuts down. Each can be turned off in Settings
+//! Over" while the computer shuts down or sleeps. Each can be turned off in Settings
 //! → Appearance → Animations.
 //!
 //! Intro: on black, streaks of light race like meteors from every side
@@ -21,7 +21,7 @@ use crate::{icons, render::paint::TextStyle, state::image_key, strings::word, ui
 
 /// How long the intro lasts, in seconds.
 pub const INTRO: f32 = 2.4;
-/// How long the Game Over lasts before the computer shuts down.
+/// How long the Game Over lasts before shutdown or sleep.
 pub const OUTRO: f32 = 3.4;
 
 /// What fills the screen, and since when.
@@ -29,19 +29,20 @@ pub const OUTRO: f32 = 3.4;
 pub enum Overlay {
     Intro(Instant),
     Outro(Instant),
+    Sleep(Instant),
 }
 
 impl Overlay {
     /// Seconds since it started.
     pub fn elapsed(self, now: Instant) -> f32 {
-        let (Self::Intro(start) | Self::Outro(start)) = self;
+        let (Self::Intro(start) | Self::Outro(start) | Self::Sleep(start)) = self;
         now.saturating_duration_since(start).as_secs_f32()
     }
 
     pub fn length(self) -> f32 {
         match self {
             Self::Intro(_) => INTRO,
-            Self::Outro(_) => OUTRO,
+            Self::Outro(_) | Self::Sleep(_) => OUTRO,
         }
     }
 
@@ -73,7 +74,8 @@ pub fn draw(ui: &mut Ui, r: Rect, overlay: Overlay, now: Instant) {
     let t = overlay.elapsed(now);
     match overlay {
         Overlay::Intro(_) => intro(ui, r, t),
-        Overlay::Outro(_) => outro(ui, r, t),
+        Overlay::Outro(_) => outro(ui, r, t, "shutting_down"),
+        Overlay::Sleep(_) => outro(ui, r, t, "going_to_sleep"),
     }
 }
 
@@ -233,7 +235,7 @@ fn intro(ui: &mut Ui, r: Rect, t: f32) {
     });
 }
 
-fn outro(ui: &mut Ui, r: Rect, t: f32) {
+fn outro(ui: &mut Ui, r: Rect, t: f32, status: &str) {
     let (cx, cy) = r.center();
     let s = r.w.min(r.h);
     let black = ramp(t, 0.0, 0.35);
@@ -304,7 +306,7 @@ fn outro(ui: &mut Ui, r: Rect, t: f32) {
         // What is happening, small, under the words.
         let small = s * 0.022;
         ui.p.text(
-            word("shutting_down"),
+            word(status),
             Rect::new(r.x, text_rect.bottom() + s * 0.02, r.w, small * 1.6),
             TextStyle::new(small).weight(600.0).center(),
             Color::rgba(1.0, 1.0, 1.0, 0.55 * alpha),

@@ -58,6 +58,13 @@ copia la sección de la versión que se publica a la release de GitHub.
 
 ### English
 
+- Sleep now uses a Modern Standby-aware Windows path, with a dedicated full-screen transition when the shutdown animation is enabled.
+- Release workflow: unsigned tagged releases can publish the installer without requiring a Tauri updater signing key. Updater metadata is published only for production-signed releases.
+
+### Español
+
+- La suspensión ahora utiliza una ruta de Windows compatible con Modern Standby, con una transición a pantalla completa cuando está activada la animación de apagado.
+- Flujo de publicación: las versiones sin firma pueden publicar el instalador sin exigir una clave de firma del actualizador Tauri. Los metadatos del actualizador solo se publican en versiones firmadas para producción.
 - Fixed: pausing Spotify (or another player) sometimes made its window
   panel lose the player and show the plain window list, because Windows can
   hand its "current" media session to another app (a paused browser tab) as

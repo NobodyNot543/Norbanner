@@ -174,7 +174,7 @@ section!(
         /// Meteors of light falling into Norbanner's logo while the shell
         /// starts.
         startup_animation: bool = true,
-        /// "Game Over" on the whole screen before the computer shuts down.
+        /// "Game Over" on the whole screen before shutdown or sleep.
         shutdown_animation: bool = true,
         transparency: Transparency = Transparency::default(),
     }
