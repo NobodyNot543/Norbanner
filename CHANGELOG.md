@@ -6,6 +6,20 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.62]
+
+### English
+
+- The flip clock's cards are dark, see-through glass with a touch of the
+  theme's colour and light digits. While a card flips, the digit behind it
+  no longer shows through the turning flap.
+
+### Español
+
+- Las tarjetas del reloj flip son de cristal oscuro translúcido, con un toque
+  del color del tema y dígitos claros. Mientras una tarjeta se voltea, el
+  dígito de detrás ya no se transparenta a través de la paleta que gira.
+
 ## [0.1.61]
 
 ### English
