@@ -6,6 +6,40 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.61]
+
+### English
+
+- Eight new styles for the clock widget (right-click it → Style):
+  - Flip: one light card per digit, split across the middle, that flips
+    over when the digit changes, as a split-flap clock.
+  - Neon: glowing digits in the theme's colour.
+  - Words: a grid of letters that lights up the time in words ("SON LAS
+    DIEZ Y CUARTO", "IT IS A QUARTER PAST TEN"), with a dot for each minute
+    between the fives.
+  - Rings: hours, minutes and seconds as progress rings, the time beside.
+  - LED dots: the time drawn in dots.
+  - Orbit: the hour, minute and second as planets around a sun.
+  - Big gradient: the time in very bold type with the theme's gradient.
+  - Retro LCD: a lit LCD panel with its unlit segments showing faintly.
+
+### Español
+
+- Ocho estilos nuevos para el widget de reloj (clic derecho → Estilo):
+  - Flip: una tarjeta clara por dígito, partida por la mitad, que se voltea
+    cuando cambia el dígito, como un reloj de paletas.
+  - Neón: dígitos que brillan con el color del tema.
+  - Palabras: una cuadrícula de letras que enciende la hora en palabras
+    ("SON LAS DIEZ Y CUARTO"), con un punto por cada minuto entre los cincos.
+  - Anillos: horas, minutos y segundos como anillos de progreso, con la hora
+    al lado.
+  - Puntos LED: la hora dibujada con puntos.
+  - Órbita: la hora, los minutos y los segundos como planetas alrededor de un
+    sol.
+  - Degradado grande: la hora en letra muy gruesa con el degradado del tema.
+  - LCD retro: una pantalla LCD encendida con sus segmentos apagados
+    visibles de fondo.
+
 ## [0.1.60]
 
 ### English
