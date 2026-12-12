@@ -781,6 +781,7 @@ impl App {
             at.1,
             &target,
             &ours,
+            true,
         );
         match choice {
             crate::menu::ShellChoice::Rename => desktop_items::properties(&ids[0]),

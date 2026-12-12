@@ -263,6 +263,16 @@ export function App() {
           <Toggle label={t.showOnHover} checked={config.bar.showOnHover}
             onChange={(showOnHover) => change({ bar: { showOnHover } })} />
         </SubRow>
+        <Row label={t.barSide}>
+          <Segmented label={t.barSide} value={config.bar.side}
+            options={[
+              { value: "left", label: t.barSideLeft },
+              { value: "right", label: t.barSideRight },
+              { value: "top", label: t.barSideTop },
+              { value: "bottom", label: t.barSideBottom },
+            ]}
+            onChange={(side) => change({ bar: { side } })} />
+        </Row>
       </Card>
       <Card title={t.barLogo}>
         <div className="logo-picker">
@@ -347,6 +357,10 @@ export function App() {
           <Toggle label={t.themedFolders} checked={config.desktop?.themedFolders ?? true}
             onChange={(themedFolders) => change({ desktop: { themedFolders } })} />
         </SubRow>
+        <SubRow open={config.desktop?.enabled ?? true} label={t.desktopWallpaper}>
+          <Toggle label={t.desktopWallpaper} checked={config.desktop?.wallpaper ?? true}
+            onChange={(wallpaper) => change({ desktop: { wallpaper } })} />
+        </SubRow>
         <SubRow open={config.desktop?.enabled ?? true} label={t.hoverEffect}>
           <Select label={t.hoverEffect} value={config.desktop?.hoverEffect ?? "lift"}
             options={HOVER_EFFECTS.map((value) => ({ value, label: hoverLabel(t, value) }))}
@@ -374,6 +388,16 @@ export function App() {
             value={Math.round((config.dashboard.scale ?? 1) * 100)}
             onChange={(v) => change({ dashboard: { scale: v / 100 } })} />
         </SubRow>
+        <Row label={t.side}>
+          <Segmented label={t.side} value={config.dashboard.side}
+            options={[
+              { value: "top", label: t.barSideTop },
+              { value: "bottom", label: t.barSideBottom },
+              { value: "left", label: t.barSideLeft },
+              { value: "right", label: t.barSideRight },
+            ]}
+            onChange={(side) => change({ dashboard: { side } })} />
+        </Row>
         <Row label={t.lyricsIsland} hint={t.lyricsIslandHint}>
           <Toggle label={t.lyricsIsland} checked={config.dashboard.lyrics ?? false}
             onChange={(lyrics) => change({ dashboard: { lyrics } })} />
@@ -401,6 +425,16 @@ export function App() {
           <Select label={t.hotkey} value={config.launcher.hotkey}
             options={HOTKEYS.map((value) => ({ value, label: hotkeyLabel(value) }))}
             onChange={(hotkey) => change({ launcher: { hotkey } })} />
+        </Row>
+        <Row label={t.side}>
+          <Segmented label={t.side} value={config.launcher.side}
+            options={[
+              { value: "bottom", label: t.barSideBottom },
+              { value: "top", label: t.barSideTop },
+              { value: "left", label: t.barSideLeft },
+              { value: "right", label: t.barSideRight },
+            ]}
+            onChange={(side) => change({ launcher: { side } })} />
         </Row>
         <Row label={t.maxShown}>
           <Stepper label={t.maxShown} min={3} max={12} value={config.launcher.maxShown}

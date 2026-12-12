@@ -843,7 +843,7 @@ fn item_icon(ui: &mut Ui, item: &Item, rect: Rect) {
 /// What clicking an item does.
 fn item_action(item: &Item, index: usize) -> Action {
     match &item.kind {
-        Kind::App(id) => Action::Launch(id.clone()),
+        Kind::App(id) => Action::LauncherApp(id.clone()),
         _ => Action::LauncherRun(index),
     }
 }

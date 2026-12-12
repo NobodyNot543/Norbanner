@@ -138,10 +138,41 @@ fn accents(ui: &Ui) -> (Color, Color) {
     (ui.pal.primary, ui.pal.tertiary)
 }
 
+/// The bar's long axis: vertical on the left and right edges, horizontal on
+/// the top and bottom ones.
+#[derive(Clone, Copy, PartialEq)]
+enum Along {
+    Vertical,
+    Horizontal,
+}
+
+impl Along {
+    fn of(bar: Rect) -> Self {
+        if bar.w > bar.h {
+            Along::Horizontal
+        } else {
+            Along::Vertical
+        }
+    }
+
+    /// Where the bar starts and how long it is on this axis.
+    fn span(self, bar: Rect) -> (f32, f32) {
+        match self {
+            Along::Vertical => (bar.y, bar.h),
+            Along::Horizontal => (bar.x, bar.w),
+        }
+    }
+}
+
 pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     let t = *ui.t;
     let inner = t.bar_inner;
-    let x = bar.x + (bar.w - inner) / 2.0;
+    let along = Along::of(bar);
+    let (cross_start, cross_len) = match along {
+        Along::Vertical => (bar.x, bar.w),
+        Along::Horizontal => (bar.y, bar.h),
+    };
+    let cross = cross_start + (cross_len - inner) / 2.0;
     let entries: Vec<Entry> = ui
         .config
         .bar
@@ -189,7 +220,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
         0.0
     };
     // The roomiest layout that fits.
-    let available = bar.h - v_padding * 2.0;
+    let available = along.span(bar).1 - v_padding * 2.0;
     let levels = Fit::levels(ui.config.bar.workspaces.max_window_icons as usize);
     let (fit, heights) = levels
         .iter()
@@ -213,15 +244,23 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
         .max(1) as f32;
     let free = ((left - active_h) / spacers).max(0.0);
 
-    // Scrolling: workspaces over the workspace island, volume over the top
-    // half, brightness over the bottom half.
-    let top_half = Rect::new(bar.x, bar.y, bar.w, bar.h / 2.0);
-    let bottom_half = Rect::new(bar.x, bar.y + bar.h / 2.0, bar.w, bar.h / 2.0);
+    // Scrolling: workspaces over the workspace island, volume over the
+    // first half, brightness over the second.
+    let (first_half, second_half) = match along {
+        Along::Vertical => (
+            Rect::new(bar.x, bar.y, bar.w, bar.h / 2.0),
+            Rect::new(bar.x, bar.y + bar.h / 2.0, bar.w, bar.h / 2.0),
+        ),
+        Along::Horizontal => (
+            Rect::new(bar.x, bar.y, bar.w / 2.0, bar.h),
+            Rect::new(bar.x + bar.w / 2.0, bar.y, bar.w / 2.0, bar.h),
+        ),
+    };
     if ui.config.bar.scroll_actions.volume {
-        ui.scroll(top_half, Action::VolumeStep(0));
+        ui.scroll(first_half, Action::VolumeStep(0));
     }
     if ui.config.bar.scroll_actions.brightness {
-        ui.scroll(bottom_half, Action::BrightnessStep(monitor, 0));
+        ui.scroll(second_half, Action::BrightnessStep(monitor, 0));
     }
 
     state.app_tiles.clear();
@@ -229,7 +268,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     state.network = None;
     state.bluetooth = None;
     state.power = None;
-    let mut y = bar.y + v_padding;
+    let mut along_pos = along.span(bar).0 + v_padding;
     for (entry, height) in entries.iter().zip(&heights) {
         if height.is_some_and(|h| h <= 0.0) {
             continue;
@@ -239,24 +278,27 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
         } else {
             free
         });
-        let rect = Rect::new(x, y, inner, h);
+        let rect = match along {
+            Along::Vertical => Rect::new(cross, along_pos, inner, h),
+            Along::Horizontal => Rect::new(along_pos, cross, h, inner),
+        };
         match entry {
             Entry::Logo => logo(ui, rect),
-            Entry::Workspaces => workspaces(ui, rect, state, fit),
+            Entry::Workspaces => workspaces(ui, rect, state, fit, along),
             Entry::Spacer => {}
-            Entry::ActiveWindow => active_window(ui, rect),
+            Entry::ActiveWindow => active_window(ui, rect, along),
             Entry::Tray => {
                 state.tray = Some(rect);
                 tray(ui, rect);
             }
-            Entry::Clock => clock(ui, rect, fit),
-            Entry::StatusIcons => status_icons(ui, rect, state),
+            Entry::Clock => clock(ui, rect, fit, along),
+            Entry::StatusIcons => status_icons(ui, rect, state, along),
             Entry::Power => {
                 state.power = Some(rect);
                 power_button(ui, rect);
             }
         }
-        y += h + spacing;
+        along_pos += h + spacing;
     }
 }
 
@@ -326,7 +368,7 @@ fn group_gap(t: &crate::tokens::Tokens) -> f32 {
     t.spacing.medium
 }
 
-fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit) {
+fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit, along: Along) {
     let t = *ui.t;
     let pal = *ui.pal;
     let (a, b) = accents(ui);
@@ -339,11 +381,12 @@ fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit) {
     let current = ui.state.desktops.current;
     let front = ui.state.active.as_ref().map(|w| w.hwnd);
     let side = app_cell(&t);
-    let (cx, _) = rect.center();
+    let (cx, cy) = rect.center();
+    let start = along.span(rect).0;
 
     // Lay out each workspace's apps, a divider between workspaces.
     let mut tiles: Vec<(usize, Rect, crate::state::DesktopApp)> = Vec::new();
-    let mut y = rect.y + t.padding.small;
+    let mut pos = start + t.padding.small;
     let mut first = true;
     for i in visible_desktops(ui) {
         let shown = apps_shown(ui, i, fit);
@@ -352,20 +395,28 @@ fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit) {
         }
         if !first {
             let gap = group_gap(&t);
-            ui.p.rect(
-                Rect::new(cx - side * 0.3, y + gap / 2.0 - 0.75, side * 0.6, 1.5),
-                0.75,
-                pal.outline_variant,
-            );
-            y += gap;
+            let divider = match along {
+                Along::Vertical => {
+                    Rect::new(cx - side * 0.3, pos + gap / 2.0 - 0.75, side * 0.6, 1.5)
+                }
+                Along::Horizontal => {
+                    Rect::new(pos + gap / 2.0 - 0.75, cy - side * 0.3, 1.5, side * 0.6)
+                }
+            };
+            ui.p.rect(divider, 0.75, pal.outline_variant);
+            pos += gap;
         }
         first = false;
         let apps = ui.state.desktop_apps.get(i).cloned().unwrap_or_default();
         for app in apps.into_iter().take(shown) {
-            tiles.push((i, Rect::new(cx - side / 2.0, y, side, side), app));
-            y += side + 2.0;
+            let tile = match along {
+                Along::Vertical => Rect::new(cx - side / 2.0, pos, side, side),
+                Along::Horizontal => Rect::new(pos, cy - side / 2.0, side, side),
+            };
+            tiles.push((i, tile, app));
+            pos += side + 2.0;
         }
-        y -= 2.0;
+        pos -= 2.0;
     }
 
     // The selector slides to the app in front: a soft tinted square with a
@@ -373,27 +424,32 @@ fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit) {
     let target = tiles
         .iter()
         .find(|(_, _, app)| front.is_some_and(|hwnd| app.windows.contains(&hwnd)))
-        .map(|(_, tile, _)| tile.y - rect.y);
+        .map(|(_, tile, _)| match along {
+            Along::Vertical => tile.y - rect.y,
+            Along::Horizontal => tile.x - rect.x,
+        });
     match target {
-        Some(y) if !state.selector_shown => {
-            state.selector.snap(y);
+        Some(at) if !state.selector_shown => {
+            state.selector.snap(at);
             state.selector_shown = true;
         }
-        Some(y) => state
+        Some(at) => state
             .selector
-            .set(y, Curve::ExpressiveFastSpatial, scale, ui.now),
+            .set(at, Curve::ExpressiveFastSpatial, scale, ui.now),
         None => state.selector_shown = false,
     }
     if state.selector_shown {
-        let y = rect.y + state.selector.value(ui.now);
-        let square = Rect::new(cx - side / 2.0, y, side, side);
+        let at = start + state.selector.value(ui.now);
+        let square = match along {
+            Along::Vertical => Rect::new(cx - side / 2.0, at, side, side),
+            Along::Horizontal => Rect::new(at, cy - side / 2.0, side, side),
+        };
         ui.p.rect(square, side * 0.24, a.with_alpha(0.22));
-        ui.p.rect_gradient(
-            Rect::new(rect.x + 1.5, y + side * 0.25, 3.0, side * 0.5),
-            1.5,
-            a,
-            b,
-        );
+        let accent = match along {
+            Along::Vertical => Rect::new(rect.x + 1.5, at + side * 0.25, 3.0, side * 0.5),
+            Along::Horizontal => Rect::new(at + side * 0.25, rect.y + 1.5, side * 0.5, 3.0),
+        };
+        ui.p.rect_gradient(accent, 1.5, a, b);
     }
 
     for (i, tile, app) in tiles {
@@ -427,17 +483,22 @@ fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit) {
                 p.image_fit(image_key(&app.app_id), &image, icon);
             });
         } else {
-            ui.p.circle(cx, tile.center().1, side / 6.0, pal.outline);
+            let (tx, ty) = tile.center();
+            ui.p.circle(tx, ty, side / 6.0, pal.outline);
         }
-        // Several windows: a short bar under the icon, longer with more.
+        // Several windows: a short bar beside the icon, longer with more.
         let n = app.windows.len();
         if n > 1 {
             let w = (4.0 + 4.0 * (n.min(4) as f32 - 1.0)).min(side * 0.6);
-            ui.p.rect(
-                Rect::new(cx - w / 2.0, tile.bottom() - 3.0, w, 2.5),
-                1.25,
-                if is_front { b } else { pal.outline },
-            );
+            let marker = match along {
+                Along::Vertical => {
+                    Rect::new(tile.center().0 - w / 2.0, tile.bottom() - 3.0, w, 2.5)
+                }
+                Along::Horizontal => {
+                    Rect::new(tile.right() - 3.0, tile.center().1 - w / 2.0, 2.5, w)
+                }
+            };
+            ui.p.rect(marker, 1.25, if is_front { b } else { pal.outline });
         }
     }
 }
@@ -468,38 +529,53 @@ fn active_label(ui: &Ui) -> String {
 
 const DESKTOP_LABEL: &str = "Norbanner";
 
-fn active_window(ui: &mut Ui, rect: Rect) {
+fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
     let active = ui.state.active.clone();
     let t = *ui.t;
     let (a, b) = accents(ui);
-    // Just the app's name, reading top to bottom a quarter turn, in the
-    // accent gradient.
+    // Just the app's name, reading along the bar in the accent gradient.
     let label = active_label(ui);
     let style = TextStyle::new(t.font.normal).weight(600.0);
     let (text_w, _) = ui.p.measure(&label, style);
-    let shown = (text_w + 6.0).min(rect.h);
+    let shown = (text_w + 6.0).min(along.span(rect).1);
     if shown < 20.0 {
         return;
     }
-    let (cx, _) = rect.center();
-    if let Some(active) = active {
-        ui.click(
-            Rect::new(rect.x, rect.y, rect.w, shown),
-            Action::FocusWindow(active.hwnd),
-        );
-    }
     let line = t.font.normal * 1.5;
-    let cy = rect.y + shown / 2.0;
-    let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
-    ui.p.rotated(90.0, cx, cy, |p| {
-        p.text_gradient(&label, text_rect, style, a, b);
-    });
+    match along {
+        Along::Vertical => {
+            let (cx, _) = rect.center();
+            if let Some(active) = active {
+                ui.click(
+                    Rect::new(rect.x, rect.y, rect.w, shown),
+                    Action::FocusWindow(active.hwnd),
+                );
+            }
+            let cy = rect.y + shown / 2.0;
+            let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
+            ui.p.rotated(90.0, cx, cy, |p| {
+                p.text_gradient(&label, text_rect, style, a, b);
+            });
+        }
+        Along::Horizontal => {
+            let (_, cy) = rect.center();
+            if let Some(active) = active {
+                ui.click(
+                    Rect::new(rect.x, rect.y, shown, rect.h),
+                    Action::FocusWindow(active.hwnd),
+                );
+            }
+            let cx = rect.x + shown / 2.0;
+            let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
+            ui.p.text_gradient(&label, text_rect, style, a, b);
+        }
+    }
 }
 
 fn tray(ui: &mut Ui, rect: Rect) {
     let pal = *ui.pal;
     let t = *ui.t;
-    let side = rect.h.min(rect.w * 0.75);
+    let side = rect.w.min(rect.h) * 0.75;
     ui.icon_button(
         rect.centered(side, side),
         icons::EXPAND_LESS,
@@ -531,7 +607,7 @@ fn clock_height(ui: &Ui, fit: Fit) -> f32 {
     h
 }
 
-fn clock(ui: &mut Ui, rect: Rect, fit: Fit) {
+fn clock(ui: &mut Ui, rect: Rect, fit: Fit, along: Along) {
     let t = *ui.t;
     let pal = *ui.pal;
     let (a, b) = accents(ui);
@@ -543,60 +619,87 @@ fn clock(ui: &mut Ui, rect: Rect, fit: Fit) {
         pal.on_surface,
         Action::ToggleDashboard,
     );
-    let mut y = rect.y + t.padding.small;
-    if c.show_icon && !fit.no_weekday {
+    let mut pos = along.span(rect).0 + t.padding.small;
+    // A piece of the clock, `len` long along the bar.
+    let segment = |pos: &mut f32, len: f32| -> Rect {
+        let r = match along {
+            Along::Vertical => Rect::new(rect.x, *pos, rect.w, len),
+            Along::Horizontal => Rect::new(*pos, rect.y, len, rect.h),
+        };
+        *pos += len;
+        r
+    };
+    // A text piece's length along the bar: its line on a side bar, its
+    // measured width (with slack, or the text is ellipsised) on a top or
+    // bottom one.
+    let fit_len = |measured: f32, line: f32| match along {
+        Along::Vertical => line,
+        Along::Horizontal => measured.max(line) + 8.0,
+    };
+    // Weekday, date and seconds only on a side bar: a horizontal one shows
+    // the compact hour and minute.
+    let stacked = matches!(along, Along::Vertical);
+    if stacked && c.show_icon && !fit.no_weekday {
         let h = t.font.small * 1.25;
         let day = crate::state::format_date(clock.year, clock.month, clock.day, "ddd")
             .trim_end_matches('.')
             .to_uppercase();
         let short: String = day.chars().take(3).collect();
-        ui.p.text(
-            &short,
-            Rect::new(rect.x, y, rect.w, h),
-            TextStyle::new(t.font.small * 0.85).weight(700.0).center(),
-            b,
-        );
-        y += h;
+        let style = TextStyle::new(t.font.small * 0.85).weight(700.0).center();
+        let (tw, _) = ui.p.measure(&short, style);
+        ui.p.text(&short, segment(&mut pos, fit_len(tw, h)), style, b);
     }
     if c.show_date {
         let h = t.font.normal * 1.4;
+        let date = clock.day.to_string();
+        let style = TextStyle::new(t.font.normal).weight(500.0).center();
+        let (tw, _) = ui.p.measure(&date, style);
         ui.p.text(
-            &clock.day.to_string(),
-            Rect::new(rect.x, y, rect.w, h),
-            TextStyle::new(t.font.normal).weight(500.0).center(),
+            &date,
+            segment(&mut pos, fit_len(tw, h)),
+            style,
             pal.on_surface_variant,
         );
-        y += h;
     }
     // Big gradient hours over light minutes, with two dots between.
     let line = digit_line(&t);
     let twelve = ui.config.services.use_twelve_hour_clock;
     let size = t.font.large * 1.0;
-    ui.p.text_gradient(
-        &clock.hour_text(twelve),
-        Rect::new(rect.x, y, rect.w, line),
-        TextStyle::new(size).weight(800.0).center(),
-        a,
-        b,
-    );
-    y += line;
-    let (cx, _) = rect.center();
-    let dot_y = y + t.spacing.extra_small / 2.0;
-    ui.p.circle(cx - 4.0, dot_y, 1.8, a);
-    ui.p.circle(cx + 4.0, dot_y, 1.8, b);
-    y += t.spacing.extra_small;
+    let hours = clock.hour_text(twelve);
+    let style = TextStyle::new(size).weight(800.0).center();
+    let (tw, _) = ui.p.measure(&hours, style);
+    ui.p.text_gradient(&hours, segment(&mut pos, fit_len(tw, line)), style, a, b);
+    let dots = segment(&mut pos, t.spacing.extra_small);
+    let (cx, cy) = rect.center();
+    match along {
+        Along::Vertical => {
+            let dot_y = dots.y + dots.h / 2.0;
+            ui.p.circle(cx - 4.0, dot_y, 1.8, a);
+            ui.p.circle(cx + 4.0, dot_y, 1.8, b);
+        }
+        Along::Horizontal => {
+            let dot_x = dots.x + dots.w / 2.0;
+            ui.p.circle(dot_x, cy - 4.0, 1.8, a);
+            ui.p.circle(dot_x, cy + 4.0, 1.8, b);
+        }
+    }
+    let minutes = format!("{:02}", clock.minute);
+    let style = TextStyle::new(size).weight(300.0).center();
+    let (tw, _) = ui.p.measure(&minutes, style);
     ui.p.text(
-        &format!("{:02}", clock.minute),
-        Rect::new(rect.x, y, rect.w, line),
-        TextStyle::new(size).weight(300.0).center(),
+        &minutes,
+        segment(&mut pos, fit_len(tw, line)),
+        style,
         pal.on_surface,
     );
-    y += line;
     if c.show_seconds {
+        let seconds = format!("{:02}", clock.second);
+        let style = TextStyle::new(t.font.normal).center();
+        let (tw, _) = ui.p.measure(&seconds, style);
         ui.p.text(
-            &format!("{:02}", clock.second),
-            Rect::new(rect.x, y, rect.w, t.font.normal * 1.2),
-            TextStyle::new(t.font.normal).center(),
+            &seconds,
+            segment(&mut pos, fit_len(tw, t.font.normal * 1.2)),
+            style,
             pal.on_surface_variant,
         );
     }
@@ -724,17 +827,26 @@ fn battery_capsule(ui: &mut Ui, area: Rect, percent: u8, charging: bool) {
     );
 }
 
-fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState) {
+fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
     let t = *ui.t;
     let pal = *ui.pal;
     let (a, _) = accents(ui);
     ui.p.rect(rect, t.full, ui.layer);
-    let mut y = rect.y + t.padding.medium;
-    let (cx, _) = rect.center();
+    let mut pos = along.span(rect).0 + t.padding.medium;
     for status in statuses(ui) {
-        let h = status_row(&t, status);
-        let cell = Rect::new(rect.x, y, rect.w, h);
-        let cy = y + t.icon.small / 2.0;
+        let len = status_row(&t, status);
+        let (cell, cx, cy) = match along {
+            Along::Vertical => (
+                Rect::new(rect.x, pos, rect.w, len),
+                rect.center().0,
+                pos + t.icon.small / 2.0,
+            ),
+            Along::Horizontal => (
+                Rect::new(pos, rect.y, len, rect.h),
+                pos + t.icon.small / 2.0,
+                rect.center().1,
+            ),
+        };
         match status {
             Status::Lock => {
                 ui.p.icon(icons::KEYBOARD_CAPSLOCK, cx, cy, t.icon.small, 1.0, a);
@@ -788,7 +900,7 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState) {
                 }
             }
         }
-        y += h;
+        pos += len;
     }
 }
 
@@ -903,4 +1015,19 @@ pub fn power_button(ui: &mut Ui, rect: Rect) {
         stroke / 2.0,
         ink2,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_axis_follows_the_bar_shape() {
+        let tall = Rect::new(0.0, 0.0, 40.0, 800.0);
+        let wide = Rect::new(0.0, 0.0, 800.0, 40.0);
+        assert!(matches!(Along::of(tall), Along::Vertical));
+        assert!(matches!(Along::of(wide), Along::Horizontal));
+        assert_eq!(Along::Vertical.span(tall), (0.0, 800.0));
+        assert_eq!(Along::Horizontal.span(wide), (0.0, 800.0));
+    }
 }

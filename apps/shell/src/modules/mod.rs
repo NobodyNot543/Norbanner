@@ -37,6 +37,17 @@ pub enum Edge {
     Left,
 }
 
+impl From<norbanner_config::Side> for Edge {
+    fn from(side: norbanner_config::Side) -> Self {
+        match side {
+            norbanner_config::Side::Left => Edge::Left,
+            norbanner_config::Side::Right => Edge::Right,
+            norbanner_config::Side::Top => Edge::Top,
+            norbanner_config::Side::Bottom => Edge::Bottom,
+        }
+    }
+}
+
 /// A drawer's open/closed animation.
 #[derive(Clone, Copy, Debug)]
 pub struct Drawer {

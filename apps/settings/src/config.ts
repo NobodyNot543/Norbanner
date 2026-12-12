@@ -50,6 +50,8 @@ export interface Config {
   };
   border: { thickness: number; rounding: number; smoothing: number };
   bar: {
+    /** The screen edge the bar sits on. */
+    side: "left" | "right" | "top" | "bottom";
     persistent: boolean;
     /** Image file for the logo; empty uses Norbanner's. */
     logo: string;
@@ -64,6 +66,8 @@ export interface Config {
   };
   dashboard: {
     enabled: boolean; showOnHover: boolean; dragThreshold: number; resourceUpdateInterval: number;
+    /** The screen edge the dashboard opens from. */
+    side: "left" | "right" | "top" | "bottom";
     /** The lyrics island, how its lyrics move, and the dashboard's size (1 = normal). */
     lyrics: boolean; lyricsAnimation: LyricsAnimation; scale: number;
     /** How the playing song looks: the cover filling the card, or round. */
@@ -71,6 +75,8 @@ export interface Config {
   };
   launcher: {
     enabled: boolean; showOnHover: boolean; dragThreshold: number; maxShown: number;
+    /** The screen edge the launcher opens from. */
+    side: "left" | "right" | "top" | "bottom";
     actionPrefix: string; hotkey: string; enableCalculator: boolean;
     /** Settings has been opened once (its launcher button stops glowing). */
     settingsSeen?: boolean;
@@ -89,6 +95,8 @@ export interface Config {
   /** Norbanner's own desktop; its widgets are arranged on the desktop itself. */
   desktop: {
     enabled: boolean;
+    /** Draw the wallpaper behind the desktop (off shows the real one). */
+    wallpaper?: boolean;
     /** What an icon does under the pointer. */
     hoverEffect?: HoverEffect;
     /** Folders in the theme's colours instead of Windows' yellow. */
@@ -131,6 +139,10 @@ export const applyWallpaperFile = async (path: string) => {
   wallpaperRequest = undefined;
   wallpaperSelectionRequest = undefined;
 };
+/** Whether Wallpaper Engine owns the visible wallpaper. */
+export const wallpaperEngineRunning = () => invoke<boolean>("wallpaper_engine_running");
+/** Puts Windows' own desktop back (a solid colour). */
+export const clearWallpaper = () => invoke<void>("clear_wallpaper");
 /** A data URI preview of the image at `path`, or null if it cannot be shown. */
 export const logoPreview = (path: string) => invoke<string | null>("logo_preview", { path });
 export const getAutostart = () => invoke<boolean>("get_autostart");

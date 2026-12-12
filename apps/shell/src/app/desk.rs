@@ -1242,6 +1242,7 @@ impl App {
             at.1,
             &crate::menu::ShellTarget::Background,
             &entries,
+            true,
         );
         let crate::menu::ShellChoice::Ours(chosen) = choice else {
             // A new file or a paste shows in the folder within a moment.

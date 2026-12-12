@@ -14,7 +14,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use norbanner_config::{Config, Mode, SchemeSource};
+use norbanner_config::{Config, Mode, SchemeSource, Side};
 use norbanner_shell::{
     desktops::{self, WindowDesktops},
     icons::IconImage,
@@ -23,7 +23,7 @@ use norbanner_shell::{
     sysinfo::Sampler,
     system, taskbar,
     tracker::{self, WindowTracker},
-    watch::RegistryWatch,
+    watch::{FileWatch, RegistryWatch},
     workarea::{self, Reserve},
 };
 use norbanner_theme::{Theme, Variant};
@@ -69,7 +69,7 @@ use crate::{
     events::Event,
     hotkeys::{self, Hooks},
     media::{self, Control},
-    modules::{bar, launcher::LauncherState, session::SessionState},
+    modules::{Edge, bar, launcher::LauncherState, session::SessionState},
     render::{Gpu, paint},
     screen::{self, Drag, Screen},
     state::{ActiveWindow, Clock, DesktopApp, LyricsView, SystemState},
@@ -92,6 +92,8 @@ pub const WM_LOCK_KEYS: u32 = WM_APP + 17;
 pub const WM_CONFIG: u32 = WM_APP + 18;
 /// The wallpaper's registry key changed.
 pub const WM_WALLPAPER: u32 = WM_APP + 19;
+/// Wallpaper Engine's own wallpaper changed.
+const WM_ENGINE_WALLPAPER: u32 = WM_APP + 22;
 /// A lyrics lookup ended.
 pub const WM_LYRICS: u32 = WM_APP + 20;
 /// Windows was about to show its volume or brightness indicator (hidden).
@@ -529,6 +531,42 @@ fn open_uri(uri: &str) {
     }
 }
 
+/// Whether the pointer is on `bubble` (hanging off `edge`) or on the way
+/// there from `button`, the bar icon it grows out of.
+fn bubble_reached(
+    pointer: Option<(f32, f32)>,
+    bubble: norbanner_core::geom::Rect,
+    button: Option<norbanner_core::geom::Rect>,
+    edge: Edge,
+) -> bool {
+    let Some((x, y)) = pointer else {
+        return false;
+    };
+    match edge {
+        // The near side (toward the bar) is left open for the crossing.
+        Edge::Left => x <= bubble.right() && y >= bubble.y && y <= bubble.bottom(),
+        Edge::Right => x >= bubble.x && y >= bubble.y && y <= bubble.bottom(),
+        Edge::Top => {
+            x >= bubble.x
+                && x <= bubble.right()
+                && y >= button.map_or(bubble.y, |r| r.y)
+                && y <= bubble.bottom()
+        }
+        Edge::Bottom => {
+            x >= bubble.x
+                && x <= bubble.right()
+                && y >= bubble.y
+                && y <= button.map_or(bubble.bottom(), |r| r.bottom())
+        }
+    }
+}
+
+/// Whether `runas` can work on this app id: it needs a file behind it, and
+/// packaged (Store) apps have none.
+fn can_run_as_admin(id: &str) -> bool {
+    id.contains(":\\")
+}
+
 /// Whether the bar's app `app_id` (a lowercase program path, or
 /// `shell:AppsFolder\<id>`) is the player Windows names `source` ("Spotify.exe",
 /// "Chrome", a Store app's id).
@@ -680,6 +718,11 @@ pub struct App {
     /// `Control Panel\Desktop`, where Windows records the wallpaper however
     /// it is changed (Settings, slideshow, Spotlight, another app).
     wallpaper_watch: Option<RegistryWatch>,
+    /// Wallpaper Engine's folder, while it runs: its wallpaper decides the
+    /// colours, and it changes without Windows' wallpaper changing.
+    engine_watch: Option<FileWatch>,
+    /// The next wallpaper read must not be skipped as unchanged.
+    wallpaper_forced: bool,
     /// The wallpaper the colours and the glass were last made from: its
     /// path and when the file was written.
     wallpaper_stamp: Option<(PathBuf, Option<std::time::SystemTime>)>,
@@ -832,6 +875,10 @@ impl App {
                 control.0 as isize,
                 WM_WALLPAPER,
             ),
+            engine_watch: norbanner_shell::wallpaper::engine_folder().and_then(|folder| {
+                FileWatch::new(&folder, control.0 as isize, WM_ENGINE_WALLPAPER)
+            }),
+            wallpaper_forced: false,
             wallpaper_stamp: wallpaper_stamp(),
             window_desktops: WindowDesktops::new(),
             tracker: WindowTracker::default(),
@@ -1046,15 +1093,21 @@ impl App {
             .spawn(move || {
                 // SAFETY: COM for this worker thread only.
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                // The same wallpaper the colours come from: Wallpaper
+                // Engine's when it runs.
+                let source = norbanner_shell::wallpaper::engine()
+                    .or_else(norbanner_shell::wallpaper::current);
                 if let Some(side) = full_side
-                    && let Some(full) = norbanner_shell::wallpaper::current()
-                        .and_then(|path| norbanner_shell::wallpaper::full(&path, side))
+                    && let Some(full) = source
+                        .as_ref()
+                        .and_then(|path| norbanner_shell::wallpaper::full(path, side))
                 {
                     let _ = tx.send(Work::Wallpaper(full));
                     wake(control);
                 }
-                let Some(mut image) = norbanner_shell::wallpaper::current()
-                    .and_then(|path| norbanner_shell::wallpaper::thumbnail(&path, 360))
+                let Some(mut image) = source
+                    .as_ref()
+                    .and_then(|path| norbanner_shell::wallpaper::thumbnail(path, 360))
                 else {
                     return;
                 };
@@ -1081,8 +1134,12 @@ impl App {
             .spawn(move || {
                 // SAFETY: COM for this worker thread only.
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-                let source = norbanner_shell::wallpaper::current()
-                    .and_then(|path| norbanner_shell::wallpaper::pixels(&path))
+                use norbanner_shell::wallpaper;
+                // Wallpaper Engine's wallpaper is what the user sees; the
+                // static one behind it is the fallback.
+                let source = wallpaper::engine()
+                    .and_then(|path| wallpaper::pixels(&path))
+                    .or_else(|| wallpaper::current().and_then(|path| wallpaper::pixels(&path)))
                     .and_then(|pixels| norbanner_theme::source_from_pixels(&pixels));
                 if let Some(source) = source {
                     let _ = tx.send(Work::Theme(source));
@@ -1177,10 +1234,22 @@ impl App {
             let s = screen.scale;
             let px = |v: f32| (v * s).round() as i32;
             let reserve = enabled.then(|| Reserve {
-                left: px(bar),
-                top: px(border),
-                right: px(border),
-                bottom: px(border),
+                left: px(match self.config.bar.side {
+                    Side::Left => bar,
+                    _ => border,
+                }),
+                top: px(match self.config.bar.side {
+                    Side::Top => bar,
+                    _ => border,
+                }),
+                right: px(match self.config.bar.side {
+                    Side::Right => bar,
+                    _ => border,
+                }),
+                bottom: px(match self.config.bar.side {
+                    Side::Bottom => bar,
+                    _ => border,
+                }),
             });
             screen.exclusive.set(screen.rect, reserve, force);
         }
@@ -1698,6 +1767,7 @@ impl App {
             .iter()
             .find(|(rect, _)| rect.contains(lx, ly))
             .map(|(_, app)| (app.app_id.clone(), app.windows.clone()));
+        let mut from_launcher = false;
         let (app_id, windows) = match tile {
             Some(found) => found,
             None => {
@@ -1712,14 +1782,42 @@ impl App {
                         return self.tray_menu(i, &path, x, y);
                     }
                     Some(Action::Launch(id)) => (id, Vec::new()),
+                    Some(Action::LauncherApp(id)) => {
+                        from_launcher = true;
+                        (id, Vec::new())
+                    }
                     Some(Action::LauncherRun(n)) => match self.launcher.items.get(n) {
                         Some(item) => match &item.kind {
-                            Kind::App(id) => (id.clone(), Vec::new()),
+                            Kind::App(id) => {
+                                from_launcher = true;
+                                (id.clone(), Vec::new())
+                            }
                             _ => return,
                         },
                         None => return,
                     },
-                    _ => return,
+                    Some(_) => return,
+                    None => {
+                        // The launcher's empty space is not the bar: the
+                        // Start menu offers nothing there.
+                        if screen.launcher.wanted {
+                            return;
+                        }
+                        // Nothing under the pointer: the menu Windows'
+                        // taskbar offers on a right-click of empty space.
+                        const TASK_MANAGER: u32 = 1;
+                        let s = strings::text();
+                        let items: Vec<crate::menu::Item> =
+                            vec![Some((TASK_MANAGER, s.task_manager))];
+                        let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
+                        if crate::menu::show(self.menu_ctx(), owner, left + x, top + y, &items)
+                            == Some(TASK_MANAGER)
+                        {
+                            self.perform(Action::TaskManager);
+                        }
+                        self.mark_all_dirty();
+                        return;
+                    }
                 }
             }
         };
@@ -1728,6 +1826,42 @@ impl App {
             .iter()
             .any(|p| p.id.eq_ignore_ascii_case(&app_id) || p.owns(&app_id));
         let s = strings::text();
+        if from_launcher {
+            // The Start menu's menu: Windows' own commands for the app,
+            // with ours above them (run as administrator, pin).
+            use crate::menu::{Entry, ShellChoice, ShellTarget};
+            const RUN_AS_ADMIN: u32 = 4;
+            let mut ours = vec![Entry::Item(
+                PIN,
+                if pinned {
+                    s.unpin_from_bar.to_string()
+                } else {
+                    s.pin_to_bar.to_string()
+                },
+            )];
+            // `runas` works on a file: packaged (Store) apps have none behind
+            // their id, so the entry would only fail.
+            if can_run_as_admin(&app_id) {
+                ours.push(Entry::Item(RUN_AS_ADMIN, s.run_as_admin.to_string()));
+            }
+            let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
+            let chosen = crate::menu::show_shell(
+                self.menu_ctx(),
+                owner,
+                left + x,
+                top + y,
+                &ShellTarget::Item(&app_id),
+                &ours,
+                false,
+            );
+            match chosen {
+                ShellChoice::Ours(RUN_AS_ADMIN) => self.perform(Action::LaunchAsAdmin(app_id)),
+                ShellChoice::Ours(PIN) => self.perform(Action::TogglePin(app_id)),
+                _ => {}
+            }
+            self.mark_all_dirty();
+            return;
+        }
         let mut items: Vec<crate::menu::Item> = vec![Some((
             PIN,
             if pinned {
@@ -2371,10 +2505,17 @@ impl App {
                     screen.osd.set(false, scale, now);
                 }
             }
-            Action::Launch(id) => {
+            Action::Launch(id) | Action::LauncherApp(id) => {
                 self.launcher.record(&id);
                 self.close_keyboard_drawers();
                 if let Err(error) = shell_launcher::open(&id) {
+                    norbanner_shell::log::line(&format!("{error}"));
+                }
+            }
+            Action::LaunchAsAdmin(id) => {
+                self.launcher.record(&id);
+                self.close_keyboard_drawers();
+                if let Err(error) = shell_launcher::open_as_admin(&id) {
                     norbanner_shell::log::line(&format!("{error}"));
                 }
             }
@@ -2593,6 +2734,11 @@ impl App {
             Action::OpenSoundSettings => open_uri("ms-settings:sound"),
             Action::OpenPowerSettings => open_uri("ms-settings:powersleep"),
             Action::OpenDateSettings => open_uri("ms-settings:dateandtime"),
+            Action::TaskManager => {
+                if let Err(error) = shell_launcher::open("taskmgr.exe") {
+                    norbanner_shell::log::line(&format!("{error}"));
+                }
+            }
             Action::AppVolumeStep(id, delta) => {
                 let step = self.config.services.audio_increment;
                 if let Some(app) = self.state.mixer.iter_mut().find(|a| a.id == id) {
@@ -2856,11 +3002,18 @@ impl App {
                 }
             }
             Action::SetWallpaper(path) => {
-                self.close_keyboard_drawers();
-                if let Err(error) = norbanner_shell::wallpaper::set(&path) {
-                    norbanner_shell::log::line(&format!("could not set the wallpaper: {error}"));
+                if norbanner_shell::wallpaper::engine_running() {
+                    // Wallpaper Engine owns the visible wallpaper.
+                    norbanner_shell::log::line("wallpaper: Wallpaper Engine is managing it");
+                } else {
+                    self.close_keyboard_drawers();
+                    if let Err(error) = norbanner_shell::wallpaper::set(&path) {
+                        norbanner_shell::log::line(&format!(
+                            "could not set the wallpaper: {error}"
+                        ));
+                    }
+                    self.wallpaper_changed(true);
                 }
-                self.wallpaper_changed(true);
             }
             Action::SetVariant(variant) => {
                 self.save_config(|c| c.theme.variant = variant);
@@ -3264,7 +3417,17 @@ impl App {
                 self.poll_pointer();
                 self.desk_poll();
             }
-            Event::Timer(TIMER_SECOND) => self.second(),
+            Event::Timer(TIMER_SECOND) => {
+                self.second();
+                // Wallpaper Engine may start after us: its file is watched
+                // from then on, so its wallpaper changes recolour the shell.
+                if self.engine_watch.is_none()
+                    && let Some(folder) = norbanner_shell::wallpaper::engine_folder()
+                {
+                    self.engine_watch =
+                        FileWatch::new(&folder, self.control.0 as isize, WM_ENGINE_WALLPAPER);
+                }
+            }
             Event::Timer(TIMER_WINDOWS) => {
                 // SAFETY: One-shot: stop it.
                 unsafe {
@@ -3281,7 +3444,8 @@ impl App {
                 unsafe {
                     let _ = KillTimer(Some(self.control), TIMER_WALLPAPER);
                 }
-                self.wallpaper_changed(false);
+                let force = std::mem::take(&mut self.wallpaper_forced);
+                self.wallpaper_changed(force);
             }
             Event::Timer(TIMER_LYRICS) => self.sync_lyrics(),
             Event::Timer(TIMER_DESK_ANIM) => self.desk_anim_tick(),
@@ -3462,6 +3626,18 @@ impl App {
                 if let Some(watch) = &mut self.wallpaper_watch {
                     watch.arm();
                 }
+                // SAFETY: One-shot timer on our window, restarted by each change.
+                unsafe {
+                    SetTimer(Some(self.control), TIMER_WALLPAPER, 400, None);
+                }
+            }
+            WM_ENGINE_WALLPAPER => {
+                if let Some(watch) = &mut self.engine_watch {
+                    watch.arm();
+                }
+                // Wallpaper Engine's file changed, not Windows' wallpaper:
+                // its stamp would drop the change, so force the re-read.
+                self.wallpaper_forced = true;
                 // SAFETY: One-shot timer on our window, restarted by each change.
                 unsafe {
                     SetTimer(Some(self.control), TIMER_WALLPAPER, 400, None);
@@ -3821,26 +3997,56 @@ impl App {
             let t = Tokens::for_scale(config, screen.scale);
             let full_bar = bar::width(t.bar_inner, config.border.thickness, t.padding.small);
             let pointer = screen.pointer;
+            let bar_edge = Edge::from(config.bar.side);
             let p = screen.placements;
             if screen.is_fullscreen {
                 continue;
             }
-            // Dashboard: the top edge above it, and the drawer itself.
+            // Dashboard: the edge it opens from, and the drawer itself.
             if config.dashboard.enabled && config.dashboard.show_on_hover {
+                let edge = Edge::from(config.dashboard.side);
                 let open = p.dashboard_open;
+                let open_len = match edge {
+                    Edge::Top | Edge::Bottom => open.h,
+                    Edge::Left | Edge::Right => open.w,
+                };
+                let clip_len = match edge {
+                    Edge::Top | Edge::Bottom => p.dashboard.clip.h,
+                    Edge::Left | Edge::Right => p.dashboard.clip.w,
+                };
                 let shown = if screen.dashboard.wanted {
-                    p.dashboard.clip.h.max(open.h * 0.5)
+                    clip_len.max(open_len * 0.5)
                 } else {
                     0.0
                 };
-                // Not over an open launcher: the two would collide.
-                let reachable =
-                    (screen.dashboard.wanted || !screen.top_shared) && !screen.launcher.wanted;
+                // Not over an open launcher: the two would collide. Only the
+                // top edge knows whether another monitor shares it.
+                let shared = matches!(edge, Edge::Top) && screen.top_shared;
+                let reachable = (screen.dashboard.wanted || !shared) && !screen.launcher.wanted;
+                // The strip hugs the drawer's own edge of the hole, so it
+                // stays outside the bar when they share a side.
                 let inside = reachable
-                    && pointer.is_some_and(|(x, y)| {
-                        x >= open.x - rounding
-                            && x <= open.right() + rounding
-                            && y < p.border.max(3.0) + shown
+                    && pointer.is_some_and(|(x, y)| match edge {
+                        Edge::Top => {
+                            x >= open.x - rounding
+                                && x <= open.right() + rounding
+                                && y < open.y.max(3.0) + shown
+                        }
+                        Edge::Bottom => {
+                            x >= open.x - rounding
+                                && x <= open.right() + rounding
+                                && y > open.bottom() - shown
+                        }
+                        Edge::Left => {
+                            y >= open.y - rounding
+                                && y <= open.bottom() + rounding
+                                && x < open.x.max(3.0) + shown
+                        }
+                        Edge::Right => {
+                            y >= open.y - rounding
+                                && y <= open.bottom() + rounding
+                                && x > open.right() - shown
+                        }
                     });
                 if screen.dashboard_pinned {
                     if inside {
@@ -3896,10 +4102,8 @@ impl App {
                 let bubble = p.tray.content;
                 let over_button =
                     button.is_some_and(|r| pointer.is_some_and(|(x, y)| r.contains(x, y)));
-                let over_bubble = screen.tray.wanted
-                    && pointer.is_some_and(|(x, y)| {
-                        x <= bubble.right() && y >= bubble.y && y <= bubble.bottom()
-                    });
+                let over_bubble =
+                    screen.tray.wanted && bubble_reached(pointer, bubble, button, bar_edge);
                 let want = over_button || over_bubble;
                 if want != screen.tray.wanted {
                     screen.tray.set(want, scale, now);
@@ -3918,9 +4122,7 @@ impl App {
                     .power
                     .is_some_and(|r| pointer.is_some_and(|(x, y)| r.contains(x, y)));
                 let over_bubble = screen.session.wanted
-                    && pointer.is_some_and(|(x, y)| {
-                        x <= bubble.right() && y >= bubble.y && y <= bubble.bottom()
-                    });
+                    && bubble_reached(pointer, bubble, screen.bar_state.power, bar_edge);
                 // Not over another open panel (Wi-Fi, Bluetooth, the mixer,
                 // the launcher): the two would draw over each other.
                 let busy = screen.wifi.wanted
@@ -3947,9 +4149,12 @@ impl App {
                 });
                 let panel = p.windows.content;
                 let over_panel = screen.windows.wanted
-                    && pointer.is_some_and(|(x, y)| {
-                        x <= panel.right() && y >= panel.y && y <= panel.bottom()
-                    });
+                    && bubble_reached(
+                        pointer,
+                        panel,
+                        tile.as_ref().map(|(rect, _)| *rect),
+                        bar_edge,
+                    );
                 if let Some((rect, app)) = &tile {
                     let changed = screen
                         .window_app
@@ -3981,7 +4186,15 @@ impl App {
                 } else {
                     config.border.thickness.max(3.0)
                 };
-                let hovered = pointer.is_some_and(|(x, _)| x < reach);
+                let hovered = pointer.is_some_and(|(x, y)| {
+                    let (w, h) = screen.logical_size();
+                    match config.bar.side {
+                        Side::Left => x < reach,
+                        Side::Right => x > w - reach,
+                        Side::Top => y < reach,
+                        Side::Bottom => y > h - reach,
+                    }
+                });
                 if hovered != screen.bar_hovered {
                     screen.bar_hovered = hovered;
                     screen.dirty = true;
@@ -4201,6 +4414,16 @@ fn wake(control: isize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_path_backed_apps_can_run_as_admin() {
+        assert!(can_run_as_admin(
+            r"shell:AppsFolder\C:\Program Files\App\app.exe"
+        ));
+        assert!(!can_run_as_admin(
+            r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+        ));
+    }
 
     #[test]
     fn players_match_their_apps() {
