@@ -428,6 +428,12 @@ pub fn text() -> &'static Strings {
     }
 }
 
+/// The language the shell speaks: 0 English, 1 Spanish, 2 French, 3
+/// Portuguese.
+pub fn language() -> u8 {
+    CURRENT.load(Ordering::Relaxed)
+}
+
 /// Words for the desktop's menus: widget styles, parts, colours,
 /// backgrounds and the rest, by key, in the current language. Unknown keys
 /// come back as given.
@@ -899,6 +905,26 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     ("spectrum", ["Spectrum", "Espectro", "Spectre", "Espectro"]),
+    (
+        "flip",
+        ["Flip", "Flip (tarjetas)", "Flip (cartes)", "Flip (cartões)"],
+    ),
+    ("words", ["Words", "Palabras", "Mots", "Palavras"]),
+    (
+        "dots",
+        ["LED dots", "Puntos LED", "Points LED", "Pontos LED"],
+    ),
+    ("orbit", ["Orbit", "Órbita", "Orbite", "Órbita"]),
+    (
+        "gradient",
+        [
+            "Big gradient",
+            "Degradado grande",
+            "Grand dégradé",
+            "Degradê grande",
+        ],
+    ),
+    ("lcd", ["Retro LCD", "LCD retro", "LCD rétro", "LCD retrô"]),
     ("drip", ["Drip", "Goteo", "Gouttes", "Gotejamento"]),
     (
         "drip_rate",

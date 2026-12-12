@@ -4,6 +4,7 @@
 pub mod bar;
 pub mod bluetooth;
 pub mod categories;
+pub mod clocks;
 pub mod dashboard;
 pub mod drip;
 pub mod launcher;

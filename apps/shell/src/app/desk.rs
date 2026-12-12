@@ -329,7 +329,14 @@ impl App {
         let dragging = self.desk_icon_drag.as_ref().is_some_and(|d| d.moved)
             || self.desk_fence_drag.as_ref().is_some_and(|d| d.moved);
         let draining = !self.state.drip.draining.is_empty();
-        music || fading || dragging || draining
+        // A flip clock turning its cards.
+        let flipping = self
+            .config
+            .desktop
+            .widgets
+            .iter()
+            .any(|w| w.kind == "clock" && crate::modules::clocks::flipping(w));
+        music || fading || dragging || draining || flipping
     }
 
     /// Moves the drip widgets' liquid on: while a song plays it drips and

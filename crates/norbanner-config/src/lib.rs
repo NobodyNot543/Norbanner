@@ -392,7 +392,13 @@ pub const WIDGET_FONTS: &[&str] = &[
 
 /// Styles each widget kind offers, the first being its default.
 pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
-    ("clock", &["digital", "analog", "stacked"]),
+    (
+        "clock",
+        &[
+            "digital", "analog", "stacked", "flip", "neon", "words", "rings", "dots", "orbit",
+            "gradient", "lcd",
+        ],
+    ),
     (
         "music",
         &[
@@ -483,6 +489,11 @@ pub fn widget_min_size(kind: &str, style: &str) -> (f32, f32) {
     match (kind, style) {
         ("clock", "analog") => (170.0, 170.0),
         ("clock", "stacked") => (160.0, 210.0),
+        ("clock", "flip") => (250.0, 120.0),
+        ("clock", "words") => (230.0, 220.0),
+        ("clock", "rings") => (240.0, 140.0),
+        ("clock", "orbit") => (180.0, 180.0),
+        ("clock", "dots") => (250.0, 110.0),
         ("clock", _) => (230.0, 120.0),
         ("music", "wave") => (360.0, 160.0),
         ("music", "vinyl") => (400.0, 170.0),
@@ -515,6 +526,14 @@ pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
     match (kind, style) {
         ("clock", "analog") => (240.0, 240.0),
         ("clock", "stacked") => (220.0, 300.0),
+        ("clock", "flip") => (380.0, 180.0),
+        ("clock", "neon") => (360.0, 170.0),
+        ("clock", "words") => (300.0, 290.0),
+        ("clock", "rings") => (340.0, 200.0),
+        ("clock", "dots") => (380.0, 160.0),
+        ("clock", "orbit") => (260.0, 260.0),
+        ("clock", "gradient") => (380.0, 190.0),
+        ("clock", "lcd") => (340.0, 150.0),
         ("clock", _) => (340.0, 160.0),
         ("music", "wave") => (420.0, 180.0),
         ("music", "vinyl") => (480.0, 200.0),

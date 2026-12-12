@@ -49,17 +49,26 @@ pub struct Clock {
 
 impl Clock {
     pub fn now() -> Self {
+        Self::now_ms().0
+    }
+
+    /// Now, and the milliseconds into its second (for what moves within a
+    /// second, as a flip clock's cards).
+    pub fn now_ms() -> (Self, u32) {
         // SAFETY: Read-only.
         let t = unsafe { GetLocalTime() };
-        Self {
-            year: i32::from(t.wYear),
-            month: u32::from(t.wMonth),
-            day: u32::from(t.wDay),
-            weekday: u32::from(t.wDayOfWeek),
-            hour: u32::from(t.wHour),
-            minute: u32::from(t.wMinute),
-            second: u32::from(t.wSecond),
-        }
+        (
+            Self {
+                year: i32::from(t.wYear),
+                month: u32::from(t.wMonth),
+                day: u32::from(t.wDay),
+                weekday: u32::from(t.wDayOfWeek),
+                hour: u32::from(t.wHour),
+                minute: u32::from(t.wMinute),
+                second: u32::from(t.wSecond),
+            },
+            u32::from(t.wMilliseconds),
+        )
     }
 
     pub fn hour_text(&self, twelve: bool) -> String {

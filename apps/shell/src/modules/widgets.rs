@@ -711,6 +711,9 @@ fn clock(ui: &mut Ui, widget: &Widget, r: Rect) {
     let twelve = ui.config.services.use_twelve_hour_clock;
     let (main, _, _) = accent(ui, widget);
     let p = *ui.pal;
+    if crate::modules::clocks::draw(ui, widget, r, main) {
+        return;
+    }
     match widget.style.as_str() {
         "analog" => {
             let radius = r.w.min(r.h) / 2.0;
