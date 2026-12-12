@@ -396,7 +396,7 @@ pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
         "clock",
         &[
             "digital", "analog", "stacked", "flip", "neon", "words", "rings", "dots", "orbit",
-            "gradient", "lcd",
+            "gradient", "lcd", "outline",
         ],
     ),
     (
@@ -534,6 +534,7 @@ pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
         ("clock", "orbit") => (260.0, 260.0),
         ("clock", "gradient") => (380.0, 190.0),
         ("clock", "lcd") => (340.0, 150.0),
+        ("clock", "outline") => (380.0, 190.0),
         ("clock", _) => (340.0, 160.0),
         ("music", "wave") => (420.0, 180.0),
         ("music", "vinyl") => (480.0, 200.0),
