@@ -92,18 +92,19 @@ fn time_text(ui: &Ui, widget: &Widget, c: &Clock) -> String {
 
 // ---- flip ----------------------------------------------------------------
 
-/// A card of a flip clock showing `digit`, light like the split-flap
-/// clocks: lighter at the top, a dark digit.
+/// A card of a flip clock showing `digit`: dark see-through glass, a
+/// touch of the theme's colour, a faint rim and a light digit.
 fn face(ui: &mut Ui, card: Rect, digit: char, style: TextStyle, main: Color) {
     let radius = card.w * 0.12;
-    let top = mix(Color::rgba(0.93, 0.93, 0.95, 1.0), main, 0.06);
-    let bottom = mix(Color::rgba(0.74, 0.74, 0.78, 1.0), main, 0.06);
+    let top = mix(Color::rgba(0.1, 0.1, 0.13, 0.5), main, 0.12);
+    let bottom = mix(Color::rgba(0.03, 0.03, 0.05, 0.68), main, 0.06);
     ui.p.rect_vgradient(card, radius, top, bottom);
+    ui.p.outline(card, radius, 1.0, white(0.1));
     ui.p.text(
         &digit.to_string(),
         card,
         style,
-        Color::rgba(0.13, 0.13, 0.16, 1.0),
+        mix(white(0.95), main, 0.12),
     );
 }
 
@@ -152,17 +153,10 @@ fn flip(ui: &mut Ui, widget: &Widget, r: Rect, main: Color) {
         ui.p.glow(
             Rect::new(card.x + 3.0, card.y + 6.0, cw - 6.0, ch - 4.0),
             cw * 0.12,
-            black(0.45),
+            black(0.25),
             cw * 0.12,
         );
         if now_digit != old_digit && turned < 1.0 {
-            // Behind the flap: the new digit's top, the old one's bottom.
-            ui.p.clip(upper);
-            face(ui, card, now_digit, style, main);
-            ui.p.unclip();
-            ui.p.clip(lower);
-            face(ui, card, old_digit, style, main);
-            ui.p.unclip();
             // The flap: the old top folds down to the middle, then the new
             // bottom unfolds from it, darker while edge-on.
             let (half, digit, open) = if turned < 0.5 {
@@ -170,6 +164,24 @@ fn flip(ui: &mut Ui, widget: &Widget, r: Rect, main: Color) {
             } else {
                 (lower, now_digit, ((turned - 0.5) / 0.5 * PI / 2.0).sin())
             };
+            // Behind it: the new digit's top and the old one's bottom, only
+            // where the flap does not cover them (the glass is see-through).
+            let covered = ch / 2.0 * open;
+            let (top_shown, bottom_shown) = if turned < 0.5 {
+                (Rect::new(card.x, card.y, cw, ch / 2.0 - covered), lower)
+            } else {
+                (
+                    upper,
+                    Rect::new(card.x, mid + covered, cw, ch / 2.0 - covered),
+                )
+            };
+            for (shown, digit) in [(top_shown, now_digit), (bottom_shown, old_digit)] {
+                if shown.h > 0.5 {
+                    ui.p.clip(shown);
+                    face(ui, card, digit, style, main);
+                    ui.p.unclip();
+                }
+            }
             ui.p.push_scale_xy(1.0, open.max(0.001), cx, mid);
             ui.p.clip(half);
             face(ui, card, digit, style, main);
@@ -180,19 +192,19 @@ fn flip(ui: &mut Ui, widget: &Widget, r: Rect, main: Color) {
             face(ui, card, now_digit, style, main);
         }
         // The split across the middle, and the hinges at its ends.
-        ui.p.rect(Rect::new(card.x, mid - 1.0, cw, 2.0), 0.0, black(0.45));
+        ui.p.rect(Rect::new(card.x, mid - 1.0, cw, 2.0), 0.0, black(0.6));
         for hinge_x in [card.x - 1.5, card.right() - 2.5] {
             ui.p.rect(
                 Rect::new(hinge_x, mid - ch * 0.06, 4.0, ch * 0.12),
                 2.0,
-                Color::rgba(0.3, 0.3, 0.34, 1.0),
+                mix(Color::rgba(0.22, 0.22, 0.26, 1.0), main, 0.2),
             );
         }
         // A light on the top edge.
         ui.p.rect(
             Rect::new(card.x + cw * 0.15, card.y + 1.0, cw * 0.7, 1.0),
             0.5,
-            white(0.6),
+            white(0.25),
         );
         x += cw + if i % 2 == 1 { cw * 0.3 } else { cw * 0.08 };
     }
