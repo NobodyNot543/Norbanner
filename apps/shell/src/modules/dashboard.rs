@@ -663,7 +663,11 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
         ui.p.glow(play, size / 2.0, accent.with_alpha(0.4), 8.0);
         ui.icon_button(
             play,
-            if playing { icons::PAUSE } else { icons::PLAY_ARROW },
+            if playing {
+                icons::PAUSE
+            } else {
+                icons::PLAY_ARROW
+            },
             size * 0.55,
             1.0,
             Some(accent),
@@ -675,8 +679,18 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
     }
 
     for (dx, glyph, control, enabled) in [
-        (-step, icons::SKIP_PREVIOUS, Control::Previous, track.is_some_and(|track| track.previous)),
-        (step, icons::SKIP_NEXT, Control::Next, track.is_some_and(|track| track.next)),
+        (
+            -step,
+            icons::SKIP_PREVIOUS,
+            Control::Previous,
+            track.is_some_and(|track| track.previous),
+        ),
+        (
+            step,
+            icons::SKIP_NEXT,
+            Control::Next,
+            track.is_some_and(|track| track.next),
+        ),
     ] {
         let button = Rect::new(cx + dx - small / 2.0, cy - small / 2.0, small, small);
         if enabled {
