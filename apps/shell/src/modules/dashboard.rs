@@ -13,6 +13,7 @@
 use crate::{
     actions::Action,
     icons,
+    media::Control,
     render::paint::TextStyle,
     state::{self, format_date},
     strings::{text, word},
@@ -645,6 +646,55 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     dashboard_media(ui, media);
 }
 
+/// The dashboard's compact media controls. Kept local because the shared
+/// widget transport is private to the widgets module in current Norbanner.
+fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
+    let pal = *ui.pal;
+    let track = ui.state.media.clone();
+    let track = track.as_ref();
+    let (cx, cy) = row.center();
+    let size = row.h.min(row.w / 3.0);
+    let small = size * 0.72;
+    let step = (size * 1.5).min(row.w / 3.0);
+    let playing = track.is_some_and(|track| track.playing);
+    let play = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
+
+    if track.is_some_and(|track| track.toggle) {
+        ui.p.glow(play, size / 2.0, accent.with_alpha(0.4), 8.0);
+        ui.icon_button(
+            play,
+            if playing { icons::PAUSE } else { icons::PLAY_ARROW },
+            size * 0.55,
+            1.0,
+            Some(accent),
+            pal.on_primary,
+            Action::Media(Control::PlayPause),
+        );
+    } else {
+        ui.p.icon(icons::PLAY_ARROW, cx, cy, size * 0.55, 1.0, pal.outline);
+    }
+
+    for (dx, glyph, control, enabled) in [
+        (-step, icons::SKIP_PREVIOUS, Control::Previous, track.is_some_and(|track| track.previous)),
+        (step, icons::SKIP_NEXT, Control::Next, track.is_some_and(|track| track.next)),
+    ] {
+        let button = Rect::new(cx + dx - small / 2.0, cy - small / 2.0, small, small);
+        if enabled {
+            ui.icon_button(
+                button,
+                glyph,
+                small * 0.75,
+                1.0,
+                None,
+                pal.on_surface,
+                Action::Media(control),
+            );
+        } else {
+            ui.p.icon(glyph, cx + dx, cy, small * 0.75, 1.0, pal.outline);
+        }
+    }
+}
+
 fn media_page(ui: &mut Ui, area: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
@@ -745,7 +795,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
     );
     if let Some(track) = track {
         let album = if track.album.is_empty() {
-            text().unknown_album
+            "Unknown album"
         } else {
             track.album.as_str()
         };
@@ -853,7 +903,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
     }
 
     let controls_h = (t.icon.large + t.padding.small).min(content.h * 0.12);
-    super::widgets::media_transport(
+    dashboard_transport(
         ui,
         Rect::new(
             content.x + content.w * 0.08,
@@ -870,7 +920,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
     let heading_icon = Rect::new(lyrics.x, heading_y, t.icon.small, t.icon.small);
     draw_lyrics_icon(ui, heading_icon, pal.on_surface);
     ui.p.text(
-        text().lyrics,
+        "Lyrics",
         Rect::new(
             heading_icon.right() + t.spacing.small,
             heading_y - t.font.smaller * 0.12,
@@ -1027,7 +1077,7 @@ fn draw_no_lyrics(
         muted,
     );
     ui.p.text(
-        text().no_lyrics,
+        word("nothing_lyrics"),
         Rect::new(area.x, cy + radius + spacing, area.w, font_size * 1.7),
         TextStyle::new(font_size * 0.9).center(),
         muted.with_alpha(0.9),
@@ -1282,7 +1332,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
     let mut progress_y = title_y + title_h;
     let album = track.map_or_else(String::new, |track| {
         if track.album.is_empty() {
-            text().unknown_album.to_string()
+            "Unknown album".to_string()
         } else {
             track.album.clone()
         }
@@ -1386,7 +1436,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
         (area.w - t.padding.small * 2.0).max(1.0),
         button,
     );
-    super::widgets::media_transport(ui, controls, accent);
+    dashboard_transport(ui, controls, accent);
 
     if let Some((frame, cat)) = cat.filter(|_| cat_height > 1.0) {
         let cat_h = cat_height;
