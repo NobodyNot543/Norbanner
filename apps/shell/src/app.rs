@@ -1750,6 +1750,25 @@ impl App {
         self.state.media = self.media.as_ref().and_then(media::Watch::snapshot);
         self.update_ambient();
         self.state.kb_layout = system::input_language();
+        // While the picker is open, follow the layout Windows assigns to
+        // the shell thread (including changes made with Win+Space or
+        // Alt+Shift) so the active row stays in sync with the system.
+        if !self.state.keyboard_layouts.is_empty()
+            && let Some(context) = norbanner_shell::keyboard::Context::current()
+            && self
+                .state
+                .keyboard_layouts
+                .iter()
+                .any(|layout| layout.handle == context.layout)
+            && self.state.kb_layout_handle != Some(context.layout)
+        {
+            self.state.kb_layout_handle = Some(context.layout);
+            for screen in &mut self.screens {
+                if screen.language.wanted {
+                    screen.dirty = true;
+                }
+            }
+        }
         self.refresh_lock_keys();
         self.refresh_desktops();
         self.refresh_active();
