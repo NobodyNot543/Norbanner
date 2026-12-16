@@ -10,6 +10,7 @@ pub mod dashboard;
 pub mod drip;
 pub mod folder;
 pub mod launcher;
+pub mod language;
 pub mod lyric_fx;
 pub mod lyrics;
 pub mod mascot;
