@@ -2859,6 +2859,9 @@ impl App {
     // ---- drawers -------------------------------------------------------
 
     fn open_keyboard_drawer(&mut self, index: usize, launcher: bool) {
+        self.language_context = None;
+        self.state.keyboard_layouts.clear();
+        self.state.kb_layout_handle = None;
         let now = Instant::now();
         let scale = self.config.appearance.anim();
         for (i, screen) in self.screens.iter_mut().enumerate() {
