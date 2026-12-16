@@ -2074,9 +2074,12 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
     const VISIBLE: usize = 5;
     let count = launcher.items.len();
     let fit = VISIBLE.min(count).max(1);
-    let gap = 16.0 * m.d;
-    let card_w = ((area.w - gap * (fit.saturating_sub(1) as f32)) / fit as f32).min(136.0 * m.d);
-    let image_h = 78.0 * m.d;
+    // Use most of the gallery width for the previews; keep only a narrow
+    // separation so the row reads as one continuous wallpaper strip.
+    let gap = 6.0 * m.d;
+    let card_w = ((area.w - gap * (fit.saturating_sub(1) as f32)) / fit as f32)
+        .min(160.0 * m.d);
+    let image_h = 90.0 * m.d;
     let card_h = image_h + 24.0 * m.d;
     let total = fit as f32 * card_w + fit.saturating_sub(1) as f32 * gap;
     let start_x = area.x + (area.w - total) / 2.0;
