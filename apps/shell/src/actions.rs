@@ -99,6 +99,10 @@ pub enum Action {
     ToggleBluetooth,
     /// Opens or closes the battery panel beside the bar's battery icon.
     ToggleBattery,
+    /// Opens or closes the input-language picker.
+    ToggleLanguagePicker,
+    /// Requests a keyboard layout change in the application that was active before the picker.
+    SelectKeyboardLayout(isize),
     /// Looks for Bluetooth devices nearby.
     BluetoothSearch,
     /// Turns the Bluetooth radio on or off.

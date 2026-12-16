@@ -151,6 +151,10 @@ pub struct SystemState {
     pub caps_lock: bool,
     pub num_lock: bool,
     pub kb_layout: Option<String>,
+    /// Keyboard layouts shown by the language picker.
+    pub keyboard_layouts: Vec<norbanner_shell::keyboard::Layout>,
+    /// Active input layout handle, when it can be queried.
+    pub kb_layout_handle: Option<isize>,
     pub desktops: Desktops,
     /// App ids of the windows on each desktop, in `desktops.list` order.
     pub desktop_apps: Vec<Vec<DesktopApp>>,

@@ -9,6 +9,7 @@ pub mod clocks;
 pub mod dashboard;
 pub mod drip;
 pub mod folder;
+pub mod language;
 pub mod launcher;
 pub mod lyric_fx;
 pub mod lyrics;

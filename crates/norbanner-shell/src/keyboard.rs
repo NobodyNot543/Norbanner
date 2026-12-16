@@ -25,6 +25,7 @@ pub struct Context {
     pub layout: isize,
 }
 
+#[derive(Clone, Debug)]
 pub struct Layout {
     pub handle: isize,
     pub name: String,
