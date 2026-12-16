@@ -86,13 +86,13 @@ impl Node {
 
 // Sizes in logical pixels.
 const SHADOW: f32 = 16.0;
-const PAD: f32 = 5.0;
-const ROW: f32 = 28.0;
-const GAP: f32 = 6.0;
-const RADIUS: f32 = 12.0;
-const FONT: f32 = 12.5;
+const PAD: f32 = 4.0;
+const ROW: f32 = 25.0;
+const GAP: f32 = 4.0;
+const RADIUS: f32 = 10.0;
+const FONT: f32 = 12.0;
 const MIN_W: f32 = 200.0;
-const MAX_W: f32 = 360.0;
+const MAX_W: f32 = 340.0;
 const FADE: Duration = Duration::from_millis(130);
 const SUBMENU_DELAY: Duration = Duration::from_millis(180);
 
