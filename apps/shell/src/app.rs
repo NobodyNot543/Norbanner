@@ -2945,6 +2945,8 @@ impl App {
         }
         self.keyboard = None;
         self.language_context = None;
+        self.state.keyboard_layouts.clear();
+        self.state.kb_layout_handle = None;
     }
 
     fn close_battery(&mut self) {
@@ -3976,12 +3978,16 @@ impl App {
             Action::ToggleBattery => self.toggle_battery(),
             Action::ToggleLanguagePicker => self.toggle_language_picker(),
             Action::SelectKeyboardLayout(layout) => {
-                if let Some(context) = self.language_context.take() {
-                    if let Err(error) = context.request(layout) {
-                        norbanner_shell::log::line(&format!("keyboard layout change failed: {error}"));
+                if let Some(context) = self.language_context {
+                    match context.request(layout) {
+                        Ok(()) => self.close_keyboard_drawers(),
+                        Err(error) => {
+                            norbanner_shell::log::line(&format!(
+                                "keyboard layout change failed: {error}"
+                            ));
+                        }
                     }
                 }
-                self.close_keyboard_drawers();
             }
             Action::BluetoothSearch => {
                 if !self.state.bt_panel.searching {
