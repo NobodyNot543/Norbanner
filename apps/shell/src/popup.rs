@@ -678,11 +678,17 @@ impl Menu<'_> {
                 }
                 animating |= fading;
             }
-            if !animating && self.pending.is_none() {
-                // SAFETY: Waits for the next message.
-                unsafe {
-                    MsgWaitForMultipleObjects(None, false, 50, QS_ALLINPUT);
-                }
+            // Do not spin at full CPU/GPU speed while the fade or submenu
+            // delay is active. A short wait keeps animations responsive while
+            // allowing the OS to schedule the rest of the desktop.
+            let timeout = if animating || self.pending.is_some() {
+                8
+            } else {
+                50
+            };
+            // SAFETY: Waits briefly for input or the next animation/timer step.
+            unsafe {
+                MsgWaitForMultipleObjects(None, false, timeout, QS_ALLINPUT);
             }
         }
     }
