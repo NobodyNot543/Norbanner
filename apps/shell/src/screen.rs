@@ -967,6 +967,7 @@ impl Screen {
             self.placements.update,
             self.placements.wifi,
             self.placements.bluetooth,
+            self.placements.language,
             self.placements.windows,
             self.placements.folder,
         ]
