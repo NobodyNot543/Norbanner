@@ -5207,7 +5207,7 @@ impl App {
                 Work::DeskItems(items, layout) => {
                     self.desk_items_loading = false;
                     self.desk_items_arrived(items, &layout);
-                },
+                }
                 Work::WallThumb(path, image) => {
                     self.launcher.thumbs.insert(path, image.map(Arc::new));
                     self.mark_all_dirty();

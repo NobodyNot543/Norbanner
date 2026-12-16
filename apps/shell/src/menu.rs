@@ -366,15 +366,24 @@ fn compact_file_menu(items: Vec<Node>) -> Vec<Node> {
     fn is_primary(label: &str) -> bool {
         let label = label.trim().to_lowercase();
         [
-            "open", "открыть",
-            "open with", "открыть с помощью",
-            "cut", "вырезать",
-            "copy", "копировать",
-            "rename", "переименовать",
-            "delete", "удалить",
-            "share", "поделиться",
-            "properties", "свойства",
-            "copy as path", "копировать как путь",
+            "open",
+            "открыть",
+            "open with",
+            "открыть с помощью",
+            "cut",
+            "вырезать",
+            "copy",
+            "копировать",
+            "rename",
+            "переименовать",
+            "delete",
+            "удалить",
+            "share",
+            "поделиться",
+            "properties",
+            "свойства",
+            "copy as path",
+            "копировать как путь",
         ]
         .iter()
         .any(|prefix| label == *prefix || label.starts_with(&format!("{prefix} ")))
