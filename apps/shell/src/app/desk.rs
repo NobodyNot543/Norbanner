@@ -191,14 +191,15 @@ impl App {
     /// Lists the Desktop folder off the UI thread (and, the first time,
     /// where Windows' desktop shows each item).
     pub(super) fn request_desk_items(&mut self) {
-        if self.desks.is_empty() || !self.config.desktop.icons {
+        if self.desks.is_empty() || !self.config.desktop.icons || self.desk_items_loading {
             return;
         }
+        self.desk_items_loading = true;
         self.desk_items_stamp = desktop_items::stamp();
         let tx = self.work_tx.clone();
         let control = self.control.0 as isize;
         let first = self.config.desktop.icon_cells.is_empty();
-        let _ = thread::Builder::new()
+        let spawned = thread::Builder::new()
             .name("desktop-items".into())
             .spawn(move || {
                 // SAFETY: COM for this worker thread only.
@@ -219,6 +220,9 @@ impl App {
                 let _ = tx.send(Work::DeskItems(items, layout));
                 wake(control);
             });
+        if spawned.is_err() {
+            self.desk_items_loading = false;
+        }
     }
 
     /// The Desktop folder's items arrived: places new ones, the first time
