@@ -1065,7 +1065,7 @@ fn metrics(ui: &Ctx) -> Metrics {
 pub fn size(ui: &Ctx, launcher: &LauncherState) -> (f32, f32) {
     let m = metrics(ui);
     if launcher.is_wallpaper_gallery() {
-        return (640.0 * m.d, 300.0 * m.d);
+        return (760.0 * m.d, 320.0 * m.d);
     }
     (m.width, m.height)
 }
