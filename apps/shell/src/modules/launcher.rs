@@ -2036,8 +2036,7 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
     let count = launcher.items.len();
     let fit = VISIBLE.min(count).max(1);
     let gap = 14.0 * m.d;
-    let card_w = ((area.w - gap * (fit.saturating_sub(1) as f32)) / fit as f32)
-        .min(132.0 * m.d);
+    let card_w = ((area.w - gap * (fit.saturating_sub(1) as f32)) / fit as f32).min(132.0 * m.d);
     let card_h = 112.0 * m.d;
     let total = fit as f32 * card_w + fit.saturating_sub(1) as f32 * gap;
     let start_x = area.x + (area.w - total) / 2.0;
@@ -2069,11 +2068,7 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
             1.0
         };
         let lift = if selected {
-            launcher.gallery_selected_lift(
-                ui.now,
-                style,
-                ui.config.launcher.gallery_animation,
-            )
+            launcher.gallery_selected_lift(ui.now, style, ui.config.launcher.gallery_animation)
         } else if hovered {
             2.0
         } else {
