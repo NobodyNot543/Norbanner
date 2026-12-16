@@ -1315,6 +1315,8 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
                     TextStyle::new(t.font.smaller).weight(700.0).center().mono(),
                     a,
                 );
+                // Opens the dedicated input-language picker.
+                ui.click(cell, Action::ToggleLanguagePicker);
             }
             Status::Network => {
                 let online = !matches!(ui.state.network, Some(Network::Offline) | None);
