@@ -218,7 +218,9 @@ fn command(name: &str, desc: &str, glyph: char, kind: Kind) -> Item {
 /// where possible and clamping the window at either end.
 fn gallery_first(count: usize, selected: usize, visible: usize) -> usize {
     let fit = visible.min(count).max(1);
-    selected.saturating_sub(fit / 2).min(count.saturating_sub(fit))
+    selected
+        .saturating_sub(fit / 2)
+        .min(count.saturating_sub(fit))
 }
 
 impl LauncherState {
