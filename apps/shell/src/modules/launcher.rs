@@ -1065,7 +1065,7 @@ fn metrics(ui: &Ctx) -> Metrics {
 pub fn size(ui: &Ctx, launcher: &LauncherState) -> (f32, f32) {
     let m = metrics(ui);
     if launcher.is_wallpaper_gallery() {
-        return (760.0 * m.d, 320.0 * m.d);
+        return (760.0 * m.d, 270.0 * m.d);
     }
     (m.width, m.height)
 }
@@ -1096,7 +1096,13 @@ pub fn draw(ui: &mut Ui, rect: Rect, launcher: &LauncherState) {
     );
     let wallpaper_gallery = launcher.is_wallpaper_gallery();
     let search = if wallpaper_gallery {
-        Rect::new(inner.x, inner.bottom() - m.search, inner.w, m.search)
+        // Keep a clear breathing gap above the bottom action strip.
+        Rect::new(
+            inner.x,
+            inner.bottom() - m.search - 12.0 * m.d,
+            inner.w,
+            m.search,
+        )
     } else {
         Rect::new(inner.x, inner.y, inner.w, m.search)
     };
@@ -2083,7 +2089,9 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
     let card_h = image_h + 24.0 * m.d;
     let total = fit as f32 * card_w + fit.saturating_sub(1) as f32 * gap;
     let start_x = area.x + (area.w - total) / 2.0;
-    let start_y = area.y + (area.h - card_h) / 2.0;
+    // Anchor the cards near the top instead of vertically centring them:
+    // the compact gallery should not waste space above the previews.
+    let start_y = area.y + 6.0 * m.d;
     let first = gallery_first(count, launcher.selected, fit);
     let mut visible: Vec<usize> = (first..(first + fit).min(count)).collect();
     // Draw the focused image last so its enlarged preview stays above its neighbours.
