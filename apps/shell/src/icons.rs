@@ -46,7 +46,9 @@ pub const SKIP_PREVIOUS: char = '\u{e045}'; // skip_previous
 pub const SKIP_NEXT: char = '\u{e044}'; // skip_next
 pub const MUSIC_NOTE: char = '\u{e405}'; // music_note
 pub const MEMORY: char = '\u{e322}'; // memory
+#[allow(dead_code)] // Kept in the bundled icon catalogue for optional performance views.
 pub const MEMORY_ALT: char = '\u{f7a3}'; // memory_alt
+#[allow(dead_code)] // Kept in the bundled icon catalogue for optional storage views.
 pub const HARD_DRIVE: char = '\u{f80e}'; // hard_drive
 pub const SCHEDULE: char = '\u{efd6}'; // schedule
 pub const EXPAND_LESS: char = '\u{e5ce}'; // expand_less
