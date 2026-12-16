@@ -6,6 +6,16 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.1.94]
+
+### English
+
+- **Fork updater configuration**: updates for this build are checked against the RustamovAkrom/Norbanner releases and verified with the fork's Tauri updater public key.
+
+### Español
+
+- **Configuración del actualizador del fork**: esta versión busca las actualizaciones en las publicaciones de RustamovAkrom/Norbanner y las verifica con la clave pública del actualizador Tauri del fork.
+
 ## [0.1.93]
 
 ### English
