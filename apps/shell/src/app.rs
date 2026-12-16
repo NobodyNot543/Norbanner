@@ -440,7 +440,10 @@ fn battery_click_outside(
     action: Option<&Action>,
 ) -> bool {
     !content.contains(point.0, point.1)
-        && !matches!(action, Some(Action::ToggleBattery | Action::ToggleLanguagePicker))
+        && !matches!(
+            action,
+            Some(Action::ToggleBattery | Action::ToggleLanguagePicker)
+        )
 }
 
 /// Whether a desktop item can be pinned to the bar: a program, a shortcut
@@ -2869,7 +2872,7 @@ impl App {
                 screen.launcher.set(false, scale, now);
                 screen.session.set(false, scale, now);
                 screen.battery.set(false, scale, now);
-            screen.language.set(false, scale, now);
+                screen.language.set(false, scale, now);
                 screen
                     .dash_state
                     .select(crate::modules::dashboard::Page::Dashboard, now);
