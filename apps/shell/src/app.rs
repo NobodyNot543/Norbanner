@@ -1750,28 +1750,38 @@ impl App {
         self.state.media = self.media.as_ref().and_then(media::Watch::snapshot);
         self.update_ambient();
         self.state.kb_layout = system::input_language();
-        // While the picker is open, follow the layout Windows assigns to
-        // the shell thread (including changes made with Win+Space or
-        // Alt+Shift) so the active row stays in sync with the system.
-        if !self.state.keyboard_layouts.is_empty()
-            && let Some(context) = norbanner_shell::keyboard::Context::current()
-            && self
-                .state
-                .keyboard_layouts
-                .iter()
-                .any(|layout| layout.handle == context.layout)
-            && self.state.kb_layout_handle != Some(context.layout)
-        {
-            self.state.kb_layout_handle = Some(context.layout);
-            for screen in &mut self.screens {
-                if screen.language.wanted {
-                    screen.dirty = true;
-                }
-            }
-        }
+        self.refresh_keyboard_picker_layout();
         self.refresh_lock_keys();
         self.refresh_desktops();
         self.refresh_active();
+    }
+
+    /// Follows the input layout assigned to the shell's focused thread.
+    /// The picker keeps this lightweight poll alive while it is visible,
+    /// because Windows does not deliver WM_INPUTLANGCHANGE to the hidden
+    /// control window when the focused screen window owns the input queue.
+    fn refresh_keyboard_picker_layout(&mut self) {
+        if !self.screens.iter().any(|screen| screen.language.wanted) {
+            return;
+        }
+        let Some(context) = norbanner_shell::keyboard::Context::current() else {
+            return;
+        };
+        if !self
+            .state
+            .keyboard_layouts
+            .iter()
+            .any(|layout| layout.handle == context.layout)
+            || self.state.kb_layout_handle == Some(context.layout)
+        {
+            return;
+        }
+        self.state.kb_layout_handle = Some(context.layout);
+        for screen in &mut self.screens {
+            if screen.language.wanted {
+                screen.dirty = true;
+            }
+        }
     }
 
     fn refresh_lock_keys(&mut self) {
@@ -4850,6 +4860,7 @@ impl App {
                 self.desk_poll();
             }
             Event::Timer(TIMER_POLL) => {
+                self.refresh_keyboard_picker_layout();
                 let now = Instant::now();
                 let dashboard_visible = self.screens.iter().any(|screen| {
                     screen.dashboard.wanted
@@ -6223,6 +6234,7 @@ impl App {
             || self.state.wifi.joining.is_some()
             || self.state.bt_panel.searching
             || self.state.bt_panel.busy.is_some()
+            || self.screens.iter().any(|screen| screen.language.wanted)
             || launcher
             || self
                 .screens
