@@ -908,6 +908,8 @@ pub struct App {
     /// What the Desktop folder holds, and when its folders last changed.
     desk_items: Vec<norbanner_shell::desktop_items::DesktopItem>,
     desk_items_stamp: Vec<Option<SystemTime>>,
+    /// Prevents overlapping Desktop folder scans (for example repeated Refresh clicks).
+    desk_items_loading: bool,
     /// The selected desktop item, the last click on one (for double
     /// clicks) and an item being dragged.
     desk_selected: Vec<String>,
@@ -1117,6 +1119,7 @@ impl App {
             theme_other: Theme::default(),
             desk_items: Vec::new(),
             desk_items_stamp: Vec::new(),
+            desk_items_loading: false,
             desk_selected: Vec::new(),
             desk_band: None,
             desk_click: None,
@@ -5201,7 +5204,10 @@ impl App {
                     }
                     self.mark_all_dirty();
                 }
-                Work::DeskItems(items, layout) => self.desk_items_arrived(items, &layout),
+                Work::DeskItems(items, layout) => {
+                    self.desk_items_loading = false;
+                    self.desk_items_arrived(items, &layout);
+                },
                 Work::WallThumb(path, image) => {
                     self.launcher.thumbs.insert(path, image.map(Arc::new));
                     self.mark_all_dirty();
