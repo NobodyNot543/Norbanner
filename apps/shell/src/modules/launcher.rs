@@ -2064,8 +2064,7 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
     let count = launcher.items.len();
     let fit = VISIBLE.min(count).max(1);
     let gap = 16.0 * m.d;
-    let card_w = ((area.w - gap * (fit.saturating_sub(1) as f32)) / fit as f32)
-        .min(136.0 * m.d);
+    let card_w = ((area.w - gap * (fit.saturating_sub(1) as f32)) / fit as f32).min(136.0 * m.d);
     let image_h = 78.0 * m.d;
     let card_h = image_h + 24.0 * m.d;
     let total = fit as f32 * card_w + fit.saturating_sub(1) as f32 * gap;
@@ -2171,16 +2170,15 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
 
         ui.p.text(
             &item.title,
-            Rect::new(
-                visual.x,
-                preview.bottom() + 4.0 * m.d,
-                visual.w,
-                17.0 * m.d,
-            ),
+            Rect::new(visual.x, preview.bottom() + 4.0 * m.d, visual.w, 17.0 * m.d),
             TextStyle::new(t.font.small)
                 .center()
                 .weight(if selected { 600.0 } else { 450.0 }),
-            if selected { pal.on_surface } else { pal.on_surface_variant },
+            if selected {
+                pal.on_surface
+            } else {
+                pal.on_surface_variant
+            },
         );
     }
 }
