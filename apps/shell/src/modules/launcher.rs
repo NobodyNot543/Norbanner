@@ -307,7 +307,7 @@ impl LauncherState {
     /// Moves through the wallpaper cards and keeps the selected card in
     /// the four-card window.
     pub fn move_gallery(&mut self, delta: i32) {
-        self.move_selection(delta, 4);
+        self.move_selection(delta, 5);
         self.gallery_selected_changed = Some(std::time::Instant::now());
     }
 
@@ -318,9 +318,9 @@ impl LauncherState {
         animation: bool,
     ) -> f32 {
         let target = match style {
-            GalleryStyle::Minimal => 1.035,
-            GalleryStyle::Cinematic => 1.10,
-            GalleryStyle::Neon => 1.12,
+            GalleryStyle::Minimal => 1.12,
+            GalleryStyle::Cinematic => 1.17,
+            GalleryStyle::Neon => 1.20,
         };
         if !animation {
             return target;
@@ -2029,15 +2029,28 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
     let t = *ui.t;
     let pal = *ui.pal;
     ui.scroll(area, Action::LauncherSelect(usize::MAX));
-    let gap = 12.0 * m.d;
-    let card_w = 132.0 * m.d;
+
+    // Keep five previews on screen and move the window with the selection,
+    // so the active wallpaper stays in the visual centre whenever possible.
+    const VISIBLE: usize = 5;
+    let count = launcher.items.len();
+    let fit = VISIBLE.min(count).max(1);
+    let gap = 14.0 * m.d;
+    let card_w = ((area.w - gap * (fit.saturating_sub(1) as f32)) / fit as f32)
+        .min(132.0 * m.d);
     let card_h = 112.0 * m.d;
-    let fit = ((area.w + gap) / (card_w + gap)).floor() as usize;
-    let fit = fit.max(1).min(launcher.items.len());
     let total = fit as f32 * card_w + fit.saturating_sub(1) as f32 * gap;
     let start_x = area.x + (area.w - total) / 2.0;
     let start_y = area.y + (area.h - card_h) / 2.0;
-    for (column, index) in (launcher.first..launcher.items.len()).take(fit).enumerate() {
+    let max_start = count.saturating_sub(fit);
+    let first = launcher.selected.saturating_sub(fit / 2).min(max_start);
+    let mut visible: Vec<usize> = (first..(first + fit).min(count)).collect();
+    // Paint the selected card last so its enlarged surface sits above its
+    // neighbours, like a focused item in a cinematic carousel.
+    visible.sort_by_key(|&index| index == launcher.selected);
+
+    for index in visible {
+        let column = index - first;
         let item = &launcher.items[index];
         let card = Rect::new(
             start_x + column as f32 * (card_w + gap),
@@ -2050,18 +2063,25 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
         let style = ui.config.launcher.gallery_style;
         let scale = if selected {
             launcher.gallery_selected_scale(ui.now, style, ui.config.launcher.gallery_animation)
+        } else if hovered {
+            1.045
         } else {
             1.0
         };
+        let lift = if selected {
+            launcher.gallery_selected_lift(
+                ui.now,
+                style,
+                ui.config.launcher.gallery_animation,
+            )
+        } else if hovered {
+            2.0
+        } else {
+            0.0
+        };
         let visual_card = Rect::new(
             card.center().0 - card.w * scale / 2.0,
-            card.center().1
-                - card.h * scale / 2.0
-                - launcher.gallery_selected_lift(
-                    ui.now,
-                    style,
-                    ui.config.launcher.gallery_animation,
-                ) * m.d,
+            card.center().1 - card.h * scale / 2.0 - lift * m.d,
             card.w * scale,
             card.h * scale,
         );
@@ -2070,24 +2090,31 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
                 visual_card,
                 t.rounding.small,
                 pal.primary.with_alpha(match style {
-                    GalleryStyle::Cinematic => 0.24,
-                    GalleryStyle::Neon => 0.38,
+                    GalleryStyle::Cinematic => 0.28,
+                    GalleryStyle::Neon => 0.42,
                     GalleryStyle::Minimal => 0.0,
                 }),
                 match style {
-                    GalleryStyle::Cinematic => 7.0 * m.d,
-                    GalleryStyle::Neon => 10.0 * m.d,
+                    GalleryStyle::Cinematic => 9.0 * m.d,
+                    GalleryStyle::Neon => 12.0 * m.d,
                     GalleryStyle::Minimal => 0.0,
                 },
+            );
+        } else if hovered {
+            ui.p.glow(
+                visual_card,
+                t.rounding.small,
+                pal.primary.with_alpha(0.12),
+                5.0 * m.d,
             );
         }
         ui.p.rect(
             visual_card,
             t.rounding.small,
             if selected {
-                pal.primary_container.with_alpha(0.62)
+                pal.primary_container.with_alpha(0.68)
             } else if hovered {
-                pal.surface_container_highest.with_alpha(0.72)
+                pal.surface_container_highest.with_alpha(0.82)
             } else {
                 pal.surface_container_high.with_alpha(0.48)
             },
@@ -2144,7 +2171,7 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
             ),
             TextStyle::new(t.font.small)
                 .center()
-                .weight(if selected { 600.0 } else { 500.0 }),
+                .weight(if selected { 650.0 } else { 500.0 }),
             pal.on_surface,
         );
     }
