@@ -439,7 +439,8 @@ fn battery_click_outside(
     point: (f32, f32),
     action: Option<&Action>,
 ) -> bool {
-    !content.contains(point.0, point.1) && action != Some(&Action::ToggleBattery)
+    !content.contains(point.0, point.1)
+        && !matches!(action, Some(Action::ToggleBattery | Action::ToggleLanguagePicker))
 }
 
 /// Whether a desktop item can be pinned to the bar: a program, a shortcut
@@ -4659,8 +4660,14 @@ impl App {
                         (lx, ly),
                         released.as_ref(),
                     );
-                if battery_outside {
-                    self.close_battery();
+                let language_outside = screen.language.wanted
+                    && battery_click_outside(
+                        screen.placements.language.content,
+                        (lx, ly),
+                        released.as_ref(),
+                    );
+                if battery_outside || language_outside {
+                    self.close_keyboard_drawers();
                 }
                 if let (Some(pressed), Some(released)) = (pressed, released)
                     && pressed == released
