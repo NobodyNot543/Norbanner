@@ -1010,6 +1010,8 @@ pub struct App {
     tray_host: Option<crate::tray_host::TrayHost>,
     /// The screen whose window has the keyboard (launcher/session open).
     keyboard: Option<isize>,
+    /// The input target captured before the language drawer takes focus.
+    language_context: Option<norbanner_shell::keyboard::Context>,
     /// Whether media timeline updates are subscribed (only while a
     /// dashboard shows the progress arc).
     media_progress: bool,
@@ -1189,6 +1191,7 @@ impl App {
             reservation_paused: None,
             tray_host: None,
             keyboard: None,
+            language_context: None,
             media_progress: false,
             pending_activation: None,
             pins: Vec::new(),
@@ -2862,6 +2865,7 @@ impl App {
                 screen.launcher.set(false, scale, now);
                 screen.session.set(false, scale, now);
                 screen.battery.set(false, scale, now);
+            screen.language.set(false, scale, now);
                 screen
                     .dash_state
                     .select(crate::modules::dashboard::Page::Dashboard, now);
@@ -2872,6 +2876,7 @@ impl App {
         if launcher {
             screen.session.set(false, scale, now);
             screen.battery.set(false, scale, now);
+            screen.language.set(false, scale, now);
             screen
                 .dash_state
                 .select(crate::modules::dashboard::Page::Dashboard, now);
@@ -2930,6 +2935,7 @@ impl App {
             screen.wifi.set(false, scale, now);
             screen.bluetooth.set(false, scale, now);
             screen.battery.set(false, scale, now);
+            screen.language.set(false, scale, now);
             screen
                 .dash_state
                 .select(crate::modules::dashboard::Page::Dashboard, now);
@@ -2937,6 +2943,7 @@ impl App {
             screen.dirty = true;
         }
         self.keyboard = None;
+        self.language_context = None;
     }
 
     fn close_battery(&mut self) {
@@ -2978,6 +2985,42 @@ impl App {
         self.keyboard = Some(id);
         take_focus(hwnd);
         self.wifi_work(|| None);
+    }
+
+    /// Opens the language picker while retaining the original input target.
+    fn toggle_language_picker(&mut self) {
+        if self.screens.iter().any(|screen| screen.language.wanted) {
+            self.close_keyboard_drawers();
+            return;
+        }
+        let Some(context) = norbanner_shell::keyboard::Context::current() else {
+            norbanner_shell::log::line("language picker: no foreground input target");
+            return;
+        };
+        let Some(index) = self.pointer_screen() else {
+            return;
+        };
+        let layouts = norbanner_shell::keyboard::layouts("Keyboard");
+        if layouts.is_empty() {
+            norbanner_shell::log::line("language picker: Windows returned no installed layouts");
+            return;
+        }
+        self.close_keyboard_drawers();
+        self.language_context = Some(context);
+        self.state.keyboard_layouts = layouts;
+        self.state.kb_layout_handle = Some(context.layout);
+        let (scale, now) = (self.config.appearance.anim(), Instant::now());
+        let screen = &mut self.screens[index];
+        screen.language.set(true, scale, now);
+        screen.set_activatable(true);
+        screen.dirty = true;
+        let (hwnd, id) = (screen.hwnd, screen.id());
+        let front = tracker::foreground_window();
+        if !self.screens.iter().any(|screen| screen.id() == front) {
+            self.previous_front = front;
+        }
+        self.keyboard = Some(id);
+        take_focus(hwnd);
     }
 
     /// Opens the battery panel on the pointer's screen, or closes it.
@@ -3930,6 +3973,15 @@ impl App {
             }
             Action::ToggleBluetooth => self.toggle_bluetooth(),
             Action::ToggleBattery => self.toggle_battery(),
+            Action::ToggleLanguagePicker => self.toggle_language_picker(),
+            Action::SelectKeyboardLayout(layout) => {
+                if let Some(context) = self.language_context.take() {
+                    if let Err(error) = context.request(layout) {
+                        norbanner_shell::log::line(&format!("keyboard layout change failed: {error}"));
+                    }
+                }
+                self.close_keyboard_drawers();
+            }
             Action::BluetoothSearch => {
                 if !self.state.bt_panel.searching {
                     self.bluetooth_work(|| None, true);
