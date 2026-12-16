@@ -821,11 +821,22 @@ impl Screen {
             language: {
                 let (lw, lh) = crate::modules::language::size(ctx);
                 let along = hug_along(
-                    self.bar_state.keyboard_layout.map_or(center_along, along_of),
+                    self.bar_state
+                        .keyboard_layout
+                        .map_or(center_along, along_of),
                     across(lh, lw),
                 );
                 melt_into_frame(
-                    place(inner, bar_edge, along, lw, lh, self.language.progress(now), radius, k),
+                    place(
+                        inner,
+                        bar_edge,
+                        along,
+                        lw,
+                        lh,
+                        self.language.progress(now),
+                        radius,
+                        k,
+                    ),
                     inner,
                 )
             },
@@ -1192,7 +1203,11 @@ impl Screen {
             drawer(&mut ui, &placements.wifi, wifi::draw);
             drawer(&mut ui, &placements.bluetooth, bluetooth::draw);
             drawer(&mut ui, &placements.battery, battery::draw);
-            drawer(&mut ui, &placements.language, crate::modules::language::draw);
+            drawer(
+                &mut ui,
+                &placements.language,
+                crate::modules::language::draw,
+            );
             let window_app = window_app.as_ref().map(|(_, app)| app);
             drawer(&mut ui, &placements.windows, |ui, r| {
                 window_list::draw(ui, r, window_app);
