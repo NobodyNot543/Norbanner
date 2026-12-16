@@ -3,6 +3,7 @@
 //! everything the user can do.
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -35,7 +36,7 @@ use windows::{
         Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
         System::{
-            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+            Com::{COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx},
             DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
             LibraryLoader::GetModuleHandleW,
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
@@ -94,6 +95,8 @@ pub const WM_WORKER: u32 = WM_APP + 15;
 pub const WM_LOCK_KEYS: u32 = WM_APP + 17;
 /// Enter or Space while Star Play waits: PLAY.
 pub const WM_STAR_PLAY: u32 = WM_APP + 41;
+/// An arrow key on Star Play: YES ↔ NO.
+pub const WM_STAR_TOGGLE: u32 = WM_APP + 42;
 pub const WM_CONFIG: u32 = WM_APP + 18;
 /// The wallpaper's registry key changed.
 pub const WM_WALLPAPER: u32 = WM_APP + 19;
@@ -195,6 +198,16 @@ enum Work {
         Vec<norbanner_shell::desktop_items::DesktopItem>,
         Vec<(String, i32, i32)>,
     ),
+}
+
+/// What the volume mixer's worker does, off the UI thread.
+enum MixerJob {
+    /// Look again at the apps playing and the sound devices.
+    Refresh,
+    /// Set an app's level (above zero also unmutes it).
+    SetLevel(String, f32),
+    /// Mute or unmute an app.
+    SetMute(String, bool),
 }
 
 unsafe extern "system" fn control_proc(
@@ -427,6 +440,18 @@ fn battery_click_outside(
     action: Option<&Action>,
 ) -> bool {
     !content.contains(point.0, point.1) && action != Some(&Action::ToggleBattery)
+}
+
+/// Whether a desktop item can be pinned to the bar: a program, a shortcut
+/// or a script.
+/// Menu ids from here on put an app in an app folder (or take it out).
+const FOLDER_ITEMS: u32 = 100;
+
+pub(super) fn pinnable_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [".exe", ".lnk", ".url", ".bat", ".cmd"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
 }
 
 /// Whether a full-screen app (a game, a presentation) is in front: the
@@ -883,6 +908,8 @@ pub struct App {
     /// What the Desktop folder holds, and when its folders last changed.
     desk_items: Vec<norbanner_shell::desktop_items::DesktopItem>,
     desk_items_stamp: Vec<Option<SystemTime>>,
+    /// Prevents overlapping Desktop folder scans (for example repeated Refresh clicks).
+    desk_items_loading: bool,
     /// The selected desktop item, the last click on one (for double
     /// clicks) and an item being dragged.
     desk_selected: Vec<String>,
@@ -1002,6 +1029,8 @@ pub struct App {
     /// is still on its way.
     mixer_asked: Option<Instant>,
     mixer_pending: bool,
+    /// Asks the mixer's worker to look again, or to change an app's level.
+    mixer_tx: Option<Sender<MixerJob>>,
     /// The mixer's microphone test, while it runs.
     mic_test: Option<norbanner_shell::audio_devices::MicTest>,
     /// The session action waiting for the Game Over to end.
@@ -1016,6 +1045,16 @@ pub struct App {
     /// Quitting to go back to Windows: the taskbar is given back and File
     /// Explorer restarted on the way out.
     return_to_windows: bool,
+    /// The app folder the launcher's `>folder` renames, when asked from
+    /// its menu; a new folder otherwise.
+    renaming_folder: Option<usize>,
+    /// The animated wallpaper playing behind the desktop, if any.
+    live: Option<crate::live_wallpaper::Live>,
+    /// Wallpaper Engine runs (it comes first), and when that was looked at.
+    live_blocked: bool,
+    live_checked: Option<Instant>,
+    /// When the music last redrew the frame and the bar.
+    music_tick: Instant,
 }
 
 impl App {
@@ -1080,6 +1119,7 @@ impl App {
             theme_other: Theme::default(),
             desk_items: Vec::new(),
             desk_items_stamp: Vec::new(),
+            desk_items_loading: false,
             desk_selected: Vec::new(),
             desk_band: None,
             desk_click: None,
@@ -1158,6 +1198,7 @@ impl App {
             seen_counter: 0,
             mixer_asked: None,
             mixer_pending: false,
+            mixer_tx: None,
             mic_test: None,
             after_overlay: None,
             wifi_scanned: None,
@@ -1165,6 +1206,11 @@ impl App {
             bluetooth_looked: None,
             quit: false,
             return_to_windows: false,
+            renaming_folder: None,
+            live: None,
+            live_blocked: false,
+            live_checked: None,
+            music_tick: Instant::now(),
             config_stamp: std::fs::metadata(&config_path)
                 .and_then(|m| m.modified())
                 .ok(),
@@ -1326,6 +1372,63 @@ impl App {
             });
         if spawned.is_ok() {
             self.brightness_tx = Some(btx);
+        }
+        // The volume mixer: one worker owns its audio sessions, so a drag
+        // never waits on COM in the UI thread nor starts a thread per look.
+        let (mtx, mrx) = mpsc::channel::<MixerJob>();
+        let tx = self.work_tx.clone();
+        let control = self.control.0 as isize;
+        let spawned = thread::Builder::new().name("mixer".into()).spawn(move || {
+            // SAFETY: COM for this worker thread only.
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            let mut mixer = norbanner_shell::mixer::MixerControl::new();
+            while let Ok(first) = mrx.recv() {
+                // Everything already waiting goes in the same batch. A drag
+                // can send many levels; only the last one matters.
+                let mut batch = vec![first];
+                while let Ok(next) = mrx.try_recv() {
+                    batch.push(next);
+                }
+                let mut levels: HashMap<String, f32> = HashMap::new();
+                let mut mutes: HashMap<String, bool> = HashMap::new();
+                let mut refresh = false;
+                for job in batch {
+                    match job {
+                        MixerJob::Refresh => refresh = true,
+                        MixerJob::SetLevel(path, level) => {
+                            levels.insert(path, level);
+                        }
+                        MixerJob::SetMute(path, muted) => {
+                            mutes.insert(path, muted);
+                        }
+                    }
+                }
+                // Levels first: setting one above zero unmutes it, then the
+                // newest explicit mute (if any) has the last word.
+                for (path, level) in &levels {
+                    mixer.set_level(path, *level);
+                }
+                for (path, muted) in &mutes {
+                    mixer.set_mute(path, *muted);
+                }
+                if refresh {
+                    use norbanner_shell::audio_devices::{Flow, list};
+                    let _ = tx.send(Work::Mixer(mixer.apps()));
+                    let _ = tx.send(Work::AudioDevices(list(Flow::Output), list(Flow::Input)));
+                    // SAFETY: Posting to a possibly destroyed window is harmless.
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                            Some(HWND(control as *mut _)),
+                            WM_WORKER,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
+                    }
+                }
+            }
+        });
+        if spawned.is_ok() {
+            self.mixer_tx = Some(mtx);
         }
     }
 
@@ -1807,44 +1910,62 @@ impl App {
         });
     }
 
-    /// Asks for the mixer's apps off the UI thread: every second and a half
-    /// while the volume slider shows, every six seconds otherwise (so they
-    /// are ready when it opens).
+    /// Asks for the mixer's apps off the UI thread: every second while the
+    /// mixer is open, every two and a half while its slider shows, and every
+    /// six seconds otherwise (so the list is ready when it opens).
     fn mixer_tick(&mut self) {
         if !self.config.osd.enabled || !self.config.osd.enable_mixer || self.mixer_pending {
             return;
         }
         let now = Instant::now();
+        let open = self.screens.iter().any(|s| s.mixer.wanted);
         let shown = self.screens.iter().any(|s| s.osd.wanted);
-        let every = Duration::from_millis(if shown { 1500 } else { 6000 });
+        let every = Duration::from_millis(if open {
+            1000
+        } else if shown {
+            2500
+        } else {
+            6000
+        });
         if self
             .mixer_asked
             .is_some_and(|asked| now.duration_since(asked) < every)
         {
             return;
         }
+        self.request_mixer_refresh(now);
+    }
+
+    /// Sends one refresh of the mixer's apps and sound devices. The worker
+    /// coalesces it with whatever else is already waiting.
+    fn request_mixer_refresh(&mut self, now: Instant) {
+        if !self.config.osd.enabled || !self.config.osd.enable_mixer {
+            return;
+        }
+        let Some(tx) = &self.mixer_tx else {
+            return;
+        };
         self.mixer_asked = Some(now);
         self.mixer_pending = true;
-        let tx = self.work_tx.clone();
-        let control = self.control.0 as isize;
-        let _ = thread::Builder::new().name("mixer".into()).spawn(move || {
-            // SAFETY: COM for this worker thread only.
-            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-            let _ = tx.send(Work::Mixer(norbanner_shell::mixer::apps()));
-            {
-                use norbanner_shell::audio_devices::{Flow, list};
-                let _ = tx.send(Work::AudioDevices(list(Flow::Output), list(Flow::Input)));
+        let _ = tx.send(MixerJob::Refresh);
+    }
+
+    /// Sends an app's level or mute change to the mixer's worker, without
+    /// waiting for COM in the UI thread.
+    fn mixer_job(&self, job: MixerJob) {
+        if let Some(tx) = &self.mixer_tx {
+            let _ = tx.send(job);
+        }
+    }
+
+    /// Marks the screens that show the mixer (or its volume slider) for
+    /// redrawing. A change in the apps' list does not touch the other screens.
+    fn mark_mixer_dirty(&mut self) {
+        for screen in &mut self.screens {
+            if screen.mixer.wanted || screen.osd.wanted {
+                screen.dirty = true;
             }
-            // SAFETY: As in `start_workers`.
-            unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-                    Some(HWND(control as *mut _)),
-                    WM_WORKER,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
-            }
-        });
+        }
     }
 
     /// Takes pictures of `windows` for the windows panel, off the UI thread.
@@ -1977,6 +2098,7 @@ impl App {
             saved.theme = config.theme.clone();
             saved.dashboard.lyrics = config.dashboard.lyrics;
             saved.bar.pins.clone_from(&config.bar.pins);
+            saved.bar.folders.clone_from(&config.bar.folders);
             // The bar's menu swaps the app icons and the app's name.
             saved.bar.entries.clone_from(&config.bar.entries);
             saved.launcher.settings_seen = config.launcher.settings_seen;
@@ -1987,6 +2109,10 @@ impl App {
             saved.desktop.icons = config.desktop.icons;
             saved.desktop.arrange.clone_from(&config.desktop.arrange);
             saved.desktop.fences.clone_from(&config.desktop.fences);
+            saved
+                .desktop
+                .live_wallpaper
+                .clone_from(&config.desktop.live_wallpaper);
             // Each arrangement of screens keeps its widgets; this one's are
             // always the current ones.
             saved.desktop.layouts.clone_from(&config.desktop.layouts);
@@ -2015,6 +2141,7 @@ impl App {
                 self.config.desktop.icons = saved.desktop.icons;
                 self.config.desktop.arrange = saved.desktop.arrange;
                 self.config.desktop.fences = saved.desktop.fences;
+                self.config.desktop.live_wallpaper = saved.desktop.live_wallpaper;
                 self.config.desktop.layouts = saved.desktop.layouts;
                 self.config.desktop.layout_key = saved.desktop.layout_key;
                 self.config.desktop.icon_categories = saved.desktop.icon_categories;
@@ -2022,6 +2149,7 @@ impl App {
                 self.config.theme = saved.theme;
                 self.config.dashboard.lyrics = saved.dashboard.lyrics;
                 self.config.bar.pins = saved.bar.pins;
+                self.config.bar.folders = saved.bar.folders;
                 self.config.bar.entries = saved.bar.entries;
                 self.config.launcher.settings_seen = saved.launcher.settings_seen;
                 self.config.appearance.neon_frame = saved.appearance.neon_frame;
@@ -2031,11 +2159,13 @@ impl App {
                 self.config.theme = config.theme;
                 self.config.dashboard.lyrics = config.dashboard.lyrics;
                 self.config.bar.pins = config.bar.pins;
+                self.config.bar.folders = config.bar.folders;
                 self.config.bar.entries = config.bar.entries;
                 self.config.launcher.settings_seen = config.launcher.settings_seen;
                 self.config.appearance.neon_frame = config.appearance.neon_frame;
                 self.config.desktop.widgets = config.desktop.widgets;
                 self.config.desktop.icons = config.desktop.icons;
+                self.config.desktop.live_wallpaper = config.desktop.live_wallpaper;
                 self.config.desktop.icon_cells = config.desktop.icon_cells;
                 self.config.desktop.layouts = config.desktop.layouts;
                 self.config.desktop.layout_key = config.desktop.layout_key;
@@ -2155,9 +2285,160 @@ impl App {
         });
     }
 
+    /// Pins an app by its id (a launcher entry), unless it already is.
+    fn pin_app(&mut self, app_id: &str) {
+        let pinned = self
+            .pins
+            .iter()
+            .any(|p| p.id.eq_ignore_ascii_case(app_id) || p.owns(app_id));
+        if !pinned {
+            self.toggle_pin(app_id);
+        }
+    }
+
+    /// Opens the launcher on `>folder ` to name a new app folder, or the
+    /// folder at `rename` (its name already typed).
+    fn ask_folder_name(&mut self, rename: Option<usize>) {
+        if !self.screens.iter().any(|s| s.launcher.wanted) {
+            self.perform(Action::ToggleLauncher);
+        }
+        let name = rename
+            .and_then(|k| self.config.bar.folders.get(k))
+            .map(|f| f.name.clone())
+            .unwrap_or_default();
+        self.renaming_folder = rename;
+        self.launcher.query = format!("{}folder {name}", self.config.launcher.action_prefix);
+        self.launcher.refresh(&self.state.apps, &self.config);
+        self.mark_all_dirty();
+    }
+
+    /// Puts the app `app_id` in the folder at `k`, or takes it out.
+    fn toggle_in_folder(&mut self, k: usize, app_id: &str) {
+        let _ = self.state.icons.get(app_id);
+        let app_id = app_id.to_string();
+        self.save_config(|c| {
+            if let Some(folder) = c.bar.folders.get_mut(k) {
+                match folder
+                    .apps
+                    .iter()
+                    .position(|a| a.eq_ignore_ascii_case(&app_id))
+                {
+                    Some(n) => {
+                        folder.apps.remove(n);
+                    }
+                    None => folder.apps.push(app_id),
+                }
+            }
+        });
+        self.mark_all_dirty();
+    }
+
+    /// Puts the app `app_id` in the folder at `k`, unless it is there.
+    pub(super) fn add_to_folder(&mut self, k: usize, app_id: &str) {
+        let there = self
+            .config
+            .bar
+            .folders
+            .get(k)
+            .is_none_or(|f| f.apps.iter().any(|a| a.eq_ignore_ascii_case(app_id)));
+        if !there {
+            self.toggle_in_folder(k, app_id);
+        }
+    }
+
+    /// The menu entries putting `app_id` in each app folder or taking it out,
+    /// with ids from `FOLDER_ITEMS`.
+    fn folder_entries(&self, app_id: &str) -> Vec<(u32, String)> {
+        self.config
+            .bar
+            .folders
+            .iter()
+            .enumerate()
+            .map(|(k, f)| {
+                let inside = f.apps.iter().any(|a| a.eq_ignore_ascii_case(app_id));
+                let label = strings::word(if inside {
+                    "folder_remove"
+                } else {
+                    "folder_add"
+                })
+                .replace("{}", &format!("«{}»", f.name));
+                (FOLDER_ITEMS + k as u32, label)
+            })
+            .collect()
+    }
+
+    /// The right-click menu of an app folder in the bar: rename or delete it.
+    fn folder_menu(&mut self, i: usize, k: usize, x: i32, y: i32) {
+        use crate::menu::Entry;
+        const RENAME: u32 = 1;
+        const DELETE: u32 = 2;
+        let entries = vec![
+            Entry::Icon(
+                RENAME,
+                strings::word("folder_rename").into(),
+                crate::icons::EDIT,
+            ),
+            Entry::Separator,
+            Entry::Icon(
+                DELETE,
+                strings::word("folder_delete").into(),
+                crate::icons::DELETE,
+            ),
+        ];
+        let screen = &self.screens[i];
+        let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
+        match crate::menu::show_entries(self.menu_ctx(), owner, left + x, top + y, &entries) {
+            Some(RENAME) => self.ask_folder_name(Some(k)),
+            Some(DELETE) => {
+                for screen in &mut self.screens {
+                    screen.folder.set(false, 1.0, Instant::now());
+                    screen.bar_state.folder_open = None;
+                }
+                self.save_config(|c| {
+                    if k < c.bar.folders.len() {
+                        c.bar.folders.remove(k);
+                    }
+                });
+            }
+            _ => {}
+        }
+        self.mark_all_dirty();
+    }
+
+    /// Follows an app dragged out of the launcher, or desktop items dragged
+    /// over the bar: past a small threshold it is a drag, and the bar lights
+    /// up while the pointer is over it.
+    fn drag_to_bar(&mut self, i: usize, lx: f32, ly: f32) {
+        let side = self.config.bar.side;
+        let desk_drag = self
+            .desk_icon_drag
+            .as_ref()
+            .is_some_and(|d| d.moved && d.ids.iter().any(|id| pinnable_path(id)));
+        let screen = &mut self.screens[i];
+        let mut held = desk_drag;
+        if let Some(drag) = screen.launch_drag.as_mut() {
+            drag.at = (lx, ly);
+            let (dx, dy) = (lx - drag.from.0, ly - drag.from.1);
+            if !drag.moving && dx * dx + dy * dy > 36.0 {
+                drag.moving = true;
+                // A drag is not a click: the launcher item is not run.
+                screen.pressed = None;
+            }
+            held |= drag.moving;
+            if drag.moving {
+                screen.dirty = true;
+            }
+        }
+        let lit = held && screen.over_bar(lx, ly, side);
+        if lit != screen.bar_drop {
+            screen.bar_drop = lit;
+            screen.dirty = true;
+        }
+    }
+
     /// Pins a program or shortcut chosen by its path (a game's launcher),
     /// unless it already is.
-    fn pin_path(&mut self, path: &str) {
+    pub(super) fn pin_path(&mut self, path: &str) {
         if self
             .pins
             .iter()
@@ -2205,6 +2486,9 @@ impl App {
                 match action {
                     Some(Action::OpenTrayApp(path)) => {
                         return self.tray_menu(i, &path, x, y);
+                    }
+                    Some(Action::OpenFolder(k)) => {
+                        return self.folder_menu(i, k, x, y);
                     }
                     Some(Action::Launch(id)) => (id, Vec::new()),
                     Some(Action::LauncherApp(id)) => {
@@ -2298,6 +2582,9 @@ impl App {
             if can_run_as_admin(&app_id) {
                 ours.push(Entry::Item(RUN_AS_ADMIN, s.run_as_admin.to_string()));
             }
+            for (id, label) in self.folder_entries(&app_id) {
+                ours.push(Entry::Item(id, label));
+            }
             let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
             let chosen = crate::menu::show_shell(
                 self.menu_ctx(),
@@ -2311,6 +2598,9 @@ impl App {
             match chosen {
                 ShellChoice::Ours(RUN_AS_ADMIN) => self.perform(Action::LaunchAsAdmin(app_id)),
                 ShellChoice::Ours(PIN) => self.perform(Action::TogglePin(app_id)),
+                ShellChoice::Ours(n) if n >= FOLDER_ITEMS => {
+                    self.toggle_in_folder((n - FOLDER_ITEMS) as usize, &app_id);
+                }
                 _ => {}
             }
             self.mark_all_dirty();
@@ -2336,10 +2626,22 @@ impl App {
                 },
             )));
         }
+        let folder_entries = self.folder_entries(&app_id);
+        if !folder_entries.is_empty() {
+            items.push(None);
+            items.extend(
+                folder_entries
+                    .iter()
+                    .map(|(id, label)| Some((*id, label.as_str()))),
+            );
+        }
         let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
         let chosen = crate::menu::show(self.menu_ctx(), owner, left + x, top + y, &items);
         match chosen {
             Some(PIN) => self.perform(Action::TogglePin(app_id)),
+            Some(n) if n >= FOLDER_ITEMS => {
+                self.toggle_in_folder((n - FOLDER_ITEMS) as usize, &app_id);
+            }
             Some(NEW) => self.perform(Action::Launch(app_id)),
             Some(CLOSE) => shell_launcher::close(&windows),
             _ => {}
@@ -2401,12 +2703,7 @@ impl App {
     /// Whether lyrics are looked up for the island, the visible Media page,
     /// or a desktop widget that needs them.
     fn lyrics_wanted(&self) -> bool {
-        self.config.dashboard.lyrics
-            || self.desk_wants_lyrics()
-            || self.screens.iter().any(|screen| {
-                screen.dashboard.wanted
-                    && screen.dash_state.page == crate::modules::dashboard::Page::Media
-            })
+        self.config.dashboard.lyrics || self.desk_wants_lyrics()
     }
 
     /// Brings the lyrics island up to date with the playing song: looks the
@@ -3193,13 +3490,7 @@ impl App {
                 let now = Instant::now();
                 let visible = self.screens[i].dashboard.wanted;
                 self.screens[i].dash_state.select(page, now);
-                if visible
-                    && matches!(
-                        page,
-                        crate::modules::dashboard::Page::Dashboard
-                            | crate::modules::dashboard::Page::Performance
-                    )
-                {
+                if visible && matches!(page, crate::modules::dashboard::Page::Dashboard) {
                     self.state.usage = self.sampler.sample();
                 }
                 self.screens[i].dirty = true;
@@ -3497,15 +3788,18 @@ impl App {
             }
             Action::AppVolumeStep(id, delta) => {
                 let step = self.config.services.audio_increment;
-                if let Some(app) = self.state.mixer.iter_mut().find(|a| a.id == id) {
+                let job = self.state.mixer.iter_mut().find(|a| a.id == id).map(|app| {
                     app.level = (app.level + delta as f32 * step).clamp(0.0, 1.0);
                     if app.level > 0.0 {
                         app.muted = false;
                     }
-                    norbanner_shell::mixer::set_level(&app.path, app.level);
+                    MixerJob::SetLevel(app.path.clone(), app.level)
+                });
+                if let Some(job) = job {
+                    self.mixer_job(job);
                 }
                 self.show_osd();
-                self.mark_all_dirty();
+                self.mark_mixer_dirty();
             }
             Action::SetAudioDevice(id) => {
                 if norbanner_shell::audio_devices::set_default(&id) {
@@ -3531,8 +3825,9 @@ impl App {
                 }
                 // Fresh lists and levels for the new device.
                 self.mixer_asked = None;
+                self.request_mixer_refresh(Instant::now());
                 self.show_osd();
-                self.mark_all_dirty();
+                self.mark_mixer_dirty();
             }
             Action::ToggleMicTest => {
                 self.mic_test = match self.mic_test.take() {
@@ -3541,19 +3836,23 @@ impl App {
                 };
                 self.state.mic_level = self.mic_test.as_ref().map(|_| 0.0);
                 self.show_osd();
-                self.mark_all_dirty();
+                self.mark_mixer_dirty();
             }
             Action::OpenSpatialSound => {
                 open_uri("ms-settings:sound-defaultoutputproperties");
             }
             Action::MixerMute(id) => {
-                if let Some(app) = self.state.mixer.iter_mut().find(|a| a.id == id)
-                    && let Some(muted) = norbanner_shell::mixer::toggle_mute(&app.path)
-                {
-                    app.muted = muted;
+                let job = self.state.mixer.iter_mut().find(|a| a.id == id).map(|app| {
+                    // The UI follows the click at once; the worker applies
+                    // it and the next look corrects it if Windows refused.
+                    app.muted = !app.muted;
+                    MixerJob::SetMute(app.path.clone(), app.muted)
+                });
+                if let Some(job) = job {
+                    self.mixer_job(job);
                 }
                 self.show_osd();
-                self.mark_all_dirty();
+                self.mark_mixer_dirty();
             }
             Action::ToggleWifi => self.toggle_wifi(),
             Action::WifiRefresh => {
@@ -3712,14 +4011,20 @@ impl App {
             }
             Action::ToggleMixer => {
                 let (scale, now) = (self.config.appearance.anim(), Instant::now());
+                let mut opened = false;
                 if let Some(i) = self.pointer_screen() {
                     let screen = &mut self.screens[i];
                     let open = !screen.mixer.wanted;
                     screen.mixer.set(open, scale, now);
                     screen.dirty = true;
+                    opened = open;
                 }
-                // Fresh levels as it opens.
+                // Fresh levels as it opens; its worker rebuilds the session
+                // cache when the default sound device has changed.
                 self.mixer_asked = None;
+                if opened {
+                    self.request_mixer_refresh(Instant::now());
+                }
             }
             Action::OpenSettings => {
                 self.close_keyboard_drawers();
@@ -3746,11 +4051,34 @@ impl App {
                     }
                 }
             }
+            Action::StarChoose(yes) => {
+                if let Some(overlay) = self.state.overlay
+                    && overlay.waiting(Instant::now())
+                    && overlay.says_no() == yes
+                {
+                    self.state.overlay = Some(overlay.toggled(Instant::now()));
+                }
+                self.perform(Action::StarPlay);
+            }
+            // NO at the start: plain Windows, its taskbar back, and the
+            // shell leaves.
+            Action::StarPlay
+                if self
+                    .state
+                    .overlay
+                    .is_some_and(|o| o.says_no() && o.waiting(Instant::now())) =>
+            {
+                crate::hotkeys::set_star_play(false);
+                self.state.overlay = None;
+                self.return_to_windows = true;
+                self.quit = true;
+            }
             Action::StarPlay => {
-                // PLAY: going in starts now (once).
+                // YES: going in starts now (once).
                 if let Some(crate::modules::overlay::Overlay::StarPlay {
                     start,
                     pressed: None,
+                    ..
                 }) = self.state.overlay
                     && self
                         .state
@@ -3760,6 +4088,7 @@ impl App {
                     self.state.overlay = Some(crate::modules::overlay::Overlay::StarPlay {
                         start,
                         pressed: Some(Instant::now()),
+                        no: false,
                     });
                     crate::hotkeys::set_star_play(false);
                     self.mark_all_dirty();
@@ -3799,6 +4128,28 @@ impl App {
             Action::FocusWindow(hwnd) => shell_launcher::activate(&[hwnd]),
             Action::CloseWindow(hwnd) => shell_launcher::close(&[hwnd]),
             Action::TogglePin(app_id) => self.toggle_pin(&app_id),
+            Action::NewFolder => self.ask_folder_name(None),
+            Action::OpenFolder(k) => {
+                if let Some(i) = self.pointer_screen() {
+                    let scale = self.config.appearance.anim();
+                    let screen = &mut self.screens[i];
+                    screen.bar_state.folder_open = Some(k);
+                    screen.folder.set(true, scale, Instant::now());
+                    screen.dirty = true;
+                }
+            }
+            Action::CreateFolder(name) => {
+                let renaming = self.renaming_folder.take();
+                self.save_config(|c| match renaming.and_then(|k| c.bar.folders.get_mut(k)) {
+                    Some(folder) => folder.name = name,
+                    None => c.bar.folders.push(norbanner_config::BarFolder {
+                        name,
+                        apps: Vec::new(),
+                    }),
+                });
+                self.close_keyboard_drawers();
+                self.mark_all_dirty();
+            }
             Action::Desk(action) => self.desk_perform(action),
             Action::CalendarMonth(delta) => {
                 for screen in &mut self.screens {
@@ -3978,14 +4329,19 @@ impl App {
                 }
             }
             Slider::App(id) => {
-                if let Some(app) = self.state.mixer.iter_mut().find(|a| a.id == id) {
+                let job = self.state.mixer.iter_mut().find(|a| a.id == id).map(|app| {
                     app.level = value;
                     if value > 0.0 {
                         app.muted = false;
                     }
-                    norbanner_shell::mixer::set_level(&app.path, value);
+                    MixerJob::SetLevel(app.path.clone(), value)
+                });
+                if let Some(job) = job {
+                    // The worker coalesces this drag's values, so the UI
+                    // never waits for audio COM on every pointer move.
+                    self.mixer_job(job);
                 }
-                self.mark_all_dirty();
+                self.mark_mixer_dirty();
             }
         }
         if let Some(i) = self.pointer_screen() {
@@ -4110,6 +4466,7 @@ impl App {
                         self.slide(drag, lx, ly);
                     }
                     self.drag_pin(i, lx, ly);
+                    self.drag_to_bar(i, lx, ly);
                     self.pointer_moved(i, Some((lx, ly)));
                 }
             }
@@ -4143,6 +4500,24 @@ impl App {
                         from: (lx, ly),
                         moving: false,
                     });
+                // An app in the launcher may be dragged onto the bar.
+                screen.launch_drag = match hit.as_ref().map(|h| &h.kind) {
+                    Some(HitKind::Click(Action::LauncherRun(index))) => self
+                        .launcher
+                        .items
+                        .get(*index)
+                        .and_then(|item| match &item.kind {
+                            crate::modules::launcher::Kind::App(id) => Some(id.clone()),
+                            _ => None,
+                        })
+                        .map(|app_id| crate::screen::LaunchDrag {
+                            app_id,
+                            from: (lx, ly),
+                            at: (lx, ly),
+                            moving: false,
+                        }),
+                    _ => None,
+                };
                 match hit.map(|h| (h.rect, h.kind)) {
                     Some((_, HitKind::Click(action))) => screen.pressed = Some(action),
                     Some((rect, HitKind::VSlider(slider))) => {
@@ -4176,6 +4551,40 @@ impl App {
                 screen.drag = None;
                 let pressed = screen.pressed.take();
                 screen.dirty = true;
+                screen.bar_drop = false;
+                // An app from the launcher, or desktop items, let go: pinned
+                // when over the bar; a drag elsewhere does nothing.
+                let side = self.config.bar.side;
+                let on_bar = screen.over_bar(lx, ly, side);
+                // Over an app folder's tile: into the folder, not the pins.
+                let on_folder = screen
+                    .bar_state
+                    .folder_tiles
+                    .iter()
+                    .find(|(r, _)| r.inset(-4.0).contains(lx, ly))
+                    .map(|(_, k)| *k);
+                if let Some(drag) = screen.launch_drag.take().filter(|d| d.moving) {
+                    if let Some(k) = on_folder {
+                        self.add_to_folder(k, &drag.app_id);
+                    } else if on_bar {
+                        self.pin_app(&drag.app_id);
+                    }
+                    return;
+                }
+                if self.desk_icon_drag.as_ref().is_some_and(|d| d.moved) {
+                    let drag = self.desk_icon_drag.take();
+                    if on_bar && let Some(drag) = drag {
+                        for id in drag.ids.iter().filter(|id| pinnable_path(id)) {
+                            match on_folder {
+                                Some(k) => self.add_to_folder(k, id),
+                                None => self.pin_path(id),
+                            }
+                        }
+                    }
+                    self.mark_desks_dirty();
+                    return;
+                }
+                let screen = &mut self.screens[i];
                 // A pinned app dropped in its new place: the order is kept.
                 if screen.pin_drag.take().is_some_and(|d| d.moving) {
                     let pins = self.pins.clone();
@@ -4380,18 +4789,26 @@ impl App {
                             && matches!(
                                 screen.dash_state.page,
                                 crate::modules::dashboard::Page::Dashboard
-                                    | crate::modules::dashboard::Page::Media
                             )
                     });
                     let neon = self.config.appearance.neon();
                     let bar_music = self.bar_music();
-                    if neon || bar_music || dashboard_music {
+                    // The frame and the bar follow the music at a calmer
+                    // rate than the pointer poll: each redraw covers whole
+                    // screens, and 30 a second kept a core busy.
+                    let every = Duration::from_millis(match self.config.appearance.performance() {
+                        norbanner_config::Performance::Max => 125,
+                        norbanner_config::Performance::Balanced => 66,
+                        norbanner_config::Performance::Visual => 33,
+                    });
+                    let due = dashboard_music || now.duration_since(self.music_tick) >= every;
+                    if due && (neon || bar_music || dashboard_music) {
+                        self.music_tick = now;
                         for screen in &mut self.screens {
                             let music_page = screen.dashboard.wanted
                                 && matches!(
                                     screen.dash_state.page,
                                     crate::modules::dashboard::Page::Dashboard
-                                        | crate::modules::dashboard::Page::Media
                                 );
                             screen.dirty |=
                                 !screen.is_fullscreen && (music_page || neon || bar_music);
@@ -4706,6 +5123,15 @@ impl App {
             }
             WM_LOCK_KEYS => self.refresh_lock_keys(),
             WM_STAR_PLAY => self.perform(Action::StarPlay),
+            // An arrow on Star Play: the other answer.
+            WM_STAR_TOGGLE => {
+                if let Some(overlay) = self.state.overlay
+                    && overlay.waiting(Instant::now())
+                {
+                    self.state.overlay = Some(overlay.toggled(Instant::now()));
+                    self.mark_all_dirty();
+                }
+            }
             WM_SYSTEM_OSD => {
                 // The brightness keys change it behind the shell's back:
                 // read it again (the volume has its own notification).
@@ -4778,7 +5204,10 @@ impl App {
                     }
                     self.mark_all_dirty();
                 }
-                Work::DeskItems(items, layout) => self.desk_items_arrived(items, &layout),
+                Work::DeskItems(items, layout) => {
+                    self.desk_items_loading = false;
+                    self.desk_items_arrived(items, &layout);
+                }
                 Work::WallThumb(path, image) => {
                     self.launcher.thumbs.insert(path, image.map(Arc::new));
                     self.mark_all_dirty();
@@ -4936,23 +5365,29 @@ impl App {
                             name: app.name,
                             level: app.level,
                             muted: app.muted,
+                            active: app.active,
                             icon: app.icon.map(Arc::new),
                         })
                         .collect();
                     let changed = entries.len() != self.state.mixer.len()
                         || entries.iter().zip(&self.state.mixer).any(|(a, b)| {
-                            a.id != b.id || (a.level - b.level).abs() > 0.004 || a.muted != b.muted
+                            a.id != b.id
+                                || a.name != b.name
+                                || (a.level - b.level).abs() > 0.004
+                                || a.muted != b.muted
+                                || a.active != b.active
+                                || a.icon.is_some() != b.icon.is_some()
                         });
                     self.state.mixer = entries;
                     if changed {
-                        self.mark_all_dirty();
+                        self.mark_mixer_dirty();
                     }
                 }
                 Work::AudioDevices(outputs, inputs) => {
                     if outputs != self.state.outputs || inputs != self.state.inputs {
                         self.state.outputs = outputs;
                         self.state.inputs = inputs;
-                        self.mark_all_dirty();
+                        self.mark_mixer_dirty();
                     }
                 }
                 Work::Tray(apps) => {
@@ -5040,7 +5475,6 @@ impl App {
                 && matches!(
                     screen.dash_state.page,
                     crate::modules::dashboard::Page::Dashboard
-                        | crate::modules::dashboard::Page::Media
                 )
         });
         let shown = self.config.appearance.neon()
@@ -5076,7 +5510,6 @@ impl App {
                 && matches!(
                     screen.dash_state.page,
                     crate::modules::dashboard::Page::Dashboard
-                        | crate::modules::dashboard::Page::Media
                 )
         });
         let media_advancing = media_visible
@@ -5089,7 +5522,7 @@ impl App {
         if media_advancing {
             for screen in &mut self.screens {
                 if screen.dashboard.wanted
-                    && screen.dash_state.page == crate::modules::dashboard::Page::Media
+                    && screen.dash_state.page == crate::modules::dashboard::Page::Dashboard
                 {
                     screen.dirty = true;
                 }
@@ -5159,7 +5592,6 @@ impl App {
                 && matches!(
                     screen.dash_state.page,
                     crate::modules::dashboard::Page::Dashboard
-                        | crate::modules::dashboard::Page::Performance
                 )
         });
         if resources_visible {
@@ -5171,7 +5603,6 @@ impl App {
                         && matches!(
                             screen.dash_state.page,
                             crate::modules::dashboard::Page::Dashboard
-                                | crate::modules::dashboard::Page::Performance
                         )
                     {
                         screen.dirty = true;
@@ -5453,6 +5884,39 @@ impl App {
                     }
                 }
             }
+            // App folder bubble: over a folder's tile (which one follows the
+            // pointer), or over the bubble itself.
+            {
+                let tile = pointer.and_then(|(x, y)| {
+                    screen
+                        .bar_state
+                        .folder_tiles
+                        .iter()
+                        .find(|(r, _)| r.contains(x, y))
+                        .copied()
+                });
+                let anchor = screen.bar_state.folder_open.and_then(|k| {
+                    screen
+                        .bar_state
+                        .folder_tiles
+                        .iter()
+                        .find(|(_, n)| *n == k)
+                        .map(|(r, _)| *r)
+                });
+                let over_bubble = screen.folder.wanted
+                    && bubble_reached(pointer, p.folder.content, anchor, bar_edge);
+                if let Some((_, k)) = tile
+                    && screen.bar_state.folder_open != Some(k)
+                {
+                    screen.bar_state.folder_open = Some(k);
+                    screen.dirty = true;
+                }
+                let want = (tile.is_some() || over_bubble) && !screen.launcher.wanted;
+                if want != screen.folder.wanted {
+                    screen.folder.set(want, scale, now);
+                    screen.dirty = true;
+                }
+            }
             // A non-persistent bar slides out on hover.
             if !config.bar.persistent && config.bar.show_on_hover {
                 let reach = if screen.bar_hovered {
@@ -5494,7 +5958,6 @@ impl App {
                 && matches!(
                     s.dash_state.page,
                     crate::modules::dashboard::Page::Dashboard
-                        | crate::modules::dashboard::Page::Media
                 )
         });
         // The lyrics follow the song's position too.

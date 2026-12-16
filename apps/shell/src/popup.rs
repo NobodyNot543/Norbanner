@@ -85,14 +85,14 @@ impl Node {
 }
 
 // Sizes in logical pixels.
-const SHADOW: f32 = 18.0;
-const PAD: f32 = 6.0;
-const ROW: f32 = 34.0;
-const GAP: f32 = 9.0;
-const RADIUS: f32 = 14.0;
-const FONT: f32 = 13.0;
-const MIN_W: f32 = 210.0;
-const MAX_W: f32 = 380.0;
+const SHADOW: f32 = 16.0;
+const PAD: f32 = 4.0;
+const ROW: f32 = 25.0;
+const GAP: f32 = 4.0;
+const RADIUS: f32 = 10.0;
+const FONT: f32 = 12.0;
+const MIN_W: f32 = 200.0;
+const MAX_W: f32 = 340.0;
 const FADE: Duration = Duration::from_millis(130);
 const SUBMENU_DELAY: Duration = Duration::from_millis(180);
 
@@ -388,7 +388,7 @@ fn draw(gpu: &Gpu, look: Look, level: &mut Level) {
                 let row = Rect::new(card.x + PAD, y, card.w - PAD * 2.0, ROW);
                 let hovered = hover == Some(i) && !item.disabled;
                 if hovered {
-                    p.rect(row, 9.0, pal.primary.with_alpha(0.16));
+                    p.rect(row, 7.0, pal.primary.with_alpha(0.16));
                 }
                 let ink = if item.disabled {
                     pal.on_surface.with_alpha(0.38)
@@ -402,7 +402,7 @@ fn draw(gpu: &Gpu, look: Look, level: &mut Level) {
                 if let Some(image) = &item.image {
                     let key =
                         crate::state::image_key(&format!("menu:{}:{}", item.label, image.width));
-                    p.image_fit(key, image, Rect::new(icon_x, cy - 9.0, 18.0, 18.0));
+                    p.image_fit(key, image, Rect::new(icon_x, cy - 8.0, 16.0, 16.0));
                 } else if let Some(glyph) = item.glyph {
                     let tint = if hovered {
                         pal.primary
@@ -413,7 +413,7 @@ fn draw(gpu: &Gpu, look: Look, level: &mut Level) {
                         glyph,
                         icon_x + 9.0,
                         cy,
-                        19.0,
+                        17.0,
                         if hovered { 1.0 } else { 0.0 },
                         tint,
                     );
@@ -678,11 +678,17 @@ impl Menu<'_> {
                 }
                 animating |= fading;
             }
-            if !animating && self.pending.is_none() {
-                // SAFETY: Waits for the next message.
-                unsafe {
-                    MsgWaitForMultipleObjects(None, false, 50, QS_ALLINPUT);
-                }
+            // Do not spin at full CPU/GPU speed while the fade or submenu
+            // delay is active. A short wait keeps animations responsive while
+            // allowing the OS to schedule the rest of the desktop.
+            let timeout = if animating || self.pending.is_some() {
+                8
+            } else {
+                50
+            };
+            // SAFETY: Waits briefly for input or the next animation/timer step.
+            unsafe {
+                MsgWaitForMultipleObjects(None, false, timeout, QS_ALLINPUT);
             }
         }
     }

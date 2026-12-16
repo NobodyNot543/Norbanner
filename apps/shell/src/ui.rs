@@ -15,7 +15,8 @@ use crate::{actions::Action, render::Painter, state::SystemState, tokens::Tokens
 pub enum Slider {
     Volume,
     Brightness(isize),
-    /// Playback position, as a fraction of the active track.
+    /// Playback position, as a fraction of the active track, used by the
+    /// Dashboard media controls.
     MediaSeek,
     /// An app's volume in the mixer (its `MixerEntry::id`).
     App(u64),

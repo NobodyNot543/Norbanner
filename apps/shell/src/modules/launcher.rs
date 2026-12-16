@@ -214,6 +214,15 @@ fn command(name: &str, desc: &str, glyph: char, kind: Kind) -> Item {
     }
 }
 
+/// First item in the gallery's visible window, keeping the selection centred
+/// where possible and clamping the window at either end.
+fn gallery_first(count: usize, selected: usize, visible: usize) -> usize {
+    let fit = visible.min(count).max(1);
+    selected
+        .saturating_sub(fit / 2)
+        .min(count.saturating_sub(fit))
+}
+
 impl LauncherState {
     pub fn set_status(&mut self, status: Status) {
         self.status = Some((status, Instant::now()));
@@ -304,10 +313,12 @@ impl LauncherState {
             .is_some_and(|item| matches!(&item.kind, Kind::Run(Action::SetWallpaper(_))))
     }
 
-    /// Moves through the wallpaper cards and keeps the selected card in
-    /// the four-card window.
+    /// Moves through the wallpaper cards and keeps the selected card centred
+    /// in the five-card window.
     pub fn move_gallery(&mut self, delta: i32) {
-        self.move_selection(delta, 4);
+        const VISIBLE: usize = 5;
+        self.move_selection(delta, VISIBLE);
+        self.first = gallery_first(self.items.len(), self.selected, VISIBLE);
         self.gallery_selected_changed = Some(std::time::Instant::now());
     }
 
@@ -318,9 +329,9 @@ impl LauncherState {
         animation: bool,
     ) -> f32 {
         let target = match style {
-            GalleryStyle::Minimal => 1.035,
-            GalleryStyle::Cinematic => 1.10,
-            GalleryStyle::Neon => 1.12,
+            GalleryStyle::Minimal => 1.12,
+            GalleryStyle::Cinematic => 1.17,
+            GalleryStyle::Neon => 1.20,
         };
         if !animation {
             return target;
@@ -702,6 +713,25 @@ fn commands(
         "wallpaper" if rest.contains(' ') => {
             return wallpapers(argument, config, wallpaper_previews);
         }
+        // `>folder Games`: a new app folder in the bar.
+        "folder" if rest.contains(' ') => {
+            let name = argument.trim();
+            return vec![if name.is_empty() {
+                command(
+                    crate::strings::word("folder_type_name"),
+                    crate::strings::word("new_folder_desc"),
+                    icons::FOLDER,
+                    Kind::Complete("folder ".into()),
+                )
+            } else {
+                command(
+                    name,
+                    crate::strings::word("folder_create"),
+                    icons::FOLDER,
+                    Kind::Run(Action::CreateFolder(name.to_string())),
+                )
+            }];
+        }
         "variant" if rest.contains(' ') => {
             return norbanner_theme::Variant::ALL
                 .iter()
@@ -781,6 +811,16 @@ fn commands(
                 }),
                 icons::BRIGHTNESS_HIGH,
                 Kind::Run(Action::ToggleNeon),
+            ),
+        ),
+        (
+            "folder",
+            2,
+            command(
+                crate::strings::word("new_folder"),
+                crate::strings::word("new_folder_desc"),
+                icons::FOLDER,
+                Kind::Complete("folder ".into()),
             ),
         ),
         (
@@ -1025,7 +1065,7 @@ fn metrics(ui: &Ctx) -> Metrics {
 pub fn size(ui: &Ctx, launcher: &LauncherState) -> (f32, f32) {
     let m = metrics(ui);
     if launcher.is_wallpaper_gallery() {
-        return (640.0 * m.d, 300.0 * m.d);
+        return (760.0 * m.d, 270.0 * m.d);
     }
     (m.width, m.height)
 }
@@ -1056,7 +1096,13 @@ pub fn draw(ui: &mut Ui, rect: Rect, launcher: &LauncherState) {
     );
     let wallpaper_gallery = launcher.is_wallpaper_gallery();
     let search = if wallpaper_gallery {
-        Rect::new(inner.x, inner.bottom() - m.search, inner.w, m.search)
+        // Keep a clear breathing gap above the bottom action strip.
+        Rect::new(
+            inner.x,
+            inner.bottom() - m.search - 12.0 * m.d,
+            inner.w,
+            m.search,
+        )
     } else {
         Rect::new(inner.x, inner.y, inner.w, m.search)
     };
@@ -2029,15 +2075,29 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
     let t = *ui.t;
     let pal = *ui.pal;
     ui.scroll(area, Action::LauncherSelect(usize::MAX));
-    let gap = 12.0 * m.d;
-    let card_w = 132.0 * m.d;
-    let card_h = 112.0 * m.d;
-    let fit = ((area.w + gap) / (card_w + gap)).floor() as usize;
-    let fit = fit.max(1).min(launcher.items.len());
+
+    // Five image-first previews, with the selected wallpaper centred.
+    const VISIBLE: usize = 5;
+    let count = launcher.items.len();
+    let fit = VISIBLE.min(count).max(1);
+    // Use most of the gallery width for the previews; keep only a narrow
+    // separation so the row reads as one continuous wallpaper strip.
+    let gap = 6.0 * m.d;
+    let card_w = ((area.w - gap * (fit.saturating_sub(1) as f32)) / fit as f32).min(160.0 * m.d);
+    let image_h = 90.0 * m.d;
+    let card_h = image_h + 24.0 * m.d;
     let total = fit as f32 * card_w + fit.saturating_sub(1) as f32 * gap;
     let start_x = area.x + (area.w - total) / 2.0;
-    let start_y = area.y + (area.h - card_h) / 2.0;
-    for (column, index) in (launcher.first..launcher.items.len()).take(fit).enumerate() {
+    // Anchor the cards near the top instead of vertically centring them:
+    // the compact gallery should not waste space above the previews.
+    let start_y = area.y + 6.0 * m.d;
+    let first = gallery_first(count, launcher.selected, fit);
+    let mut visible: Vec<usize> = (first..(first + fit).min(count)).collect();
+    // Draw the focused image last so its enlarged preview stays above its neighbours.
+    visible.sort_by_key(|&index| index == launcher.selected);
+
+    for index in visible {
+        let column = index - first;
         let item = &launcher.items[index];
         let card = Rect::new(
             start_x + column as f32 * (card_w + gap),
@@ -2050,63 +2110,56 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
         let style = ui.config.launcher.gallery_style;
         let scale = if selected {
             launcher.gallery_selected_scale(ui.now, style, ui.config.launcher.gallery_animation)
+        } else if hovered {
+            1.055
         } else {
             1.0
         };
-        let visual_card = Rect::new(
+        let lift = if selected {
+            launcher.gallery_selected_lift(ui.now, style, ui.config.launcher.gallery_animation)
+        } else if hovered {
+            2.0
+        } else {
+            0.0
+        };
+        let visual = Rect::new(
             card.center().0 - card.w * scale / 2.0,
-            card.center().1
-                - card.h * scale / 2.0
-                - launcher.gallery_selected_lift(
-                    ui.now,
-                    style,
-                    ui.config.launcher.gallery_animation,
-                ) * m.d,
+            card.center().1 - card.h * scale / 2.0 - lift * m.d,
             card.w * scale,
             card.h * scale,
         );
+        ui.click(card, Action::LauncherRun(index));
+
+        let preview = Rect::new(
+            visual.x + 2.0 * m.d,
+            visual.y + 1.0 * m.d,
+            visual.w - 4.0 * m.d,
+            image_h * scale,
+        );
         if selected && style != GalleryStyle::Minimal {
             ui.p.glow(
-                visual_card,
+                preview,
                 t.rounding.small,
                 pal.primary.with_alpha(match style {
                     GalleryStyle::Cinematic => 0.24,
-                    GalleryStyle::Neon => 0.38,
+                    GalleryStyle::Neon => 0.34,
                     GalleryStyle::Minimal => 0.0,
                 }),
                 match style {
-                    GalleryStyle::Cinematic => 7.0 * m.d,
+                    GalleryStyle::Cinematic => 8.0 * m.d,
                     GalleryStyle::Neon => 10.0 * m.d,
                     GalleryStyle::Minimal => 0.0,
                 },
             );
-        }
-        ui.p.rect(
-            visual_card,
-            t.rounding.small,
-            if selected {
-                pal.primary_container.with_alpha(0.62)
-            } else if hovered {
-                pal.surface_container_highest.with_alpha(0.72)
-            } else {
-                pal.surface_container_high.with_alpha(0.48)
-            },
-        );
-        if selected && style == GalleryStyle::Neon {
-            ui.p.rect(
-                visual_card.inset(1.5 * m.d),
+        } else if hovered {
+            ui.p.glow(
+                preview,
                 t.rounding.small,
-                pal.primary.with_alpha(0.16),
+                pal.primary.with_alpha(0.10),
+                4.0 * m.d,
             );
         }
-        ui.click(card, Action::LauncherRun(index));
-        let preview_w = visual_card.w - 16.0 * m.d;
-        let preview = Rect::new(
-            visual_card.x + 8.0 * m.d,
-            visual_card.y + 8.0 * m.d,
-            preview_w,
-            preview_w * 9.0 / 16.0,
-        );
+
         if let Some(image) = &item.preview {
             ui.p.image(
                 state::image_key(&format!("wallpaper-preview:{0}", item.subtitle)),
@@ -2115,11 +2168,11 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
                 t.rounding.small,
             );
             if selected && style == GalleryStyle::Cinematic {
-                let shine = preview.inset_xy(0.0, preview.h * 0.18);
+                let shine = preview.inset_xy(0.0, preview.h * 0.2);
                 ui.p.rect_vgradient(
                     shine,
                     t.rounding.small,
-                    pal.primary.with_alpha(0.12),
+                    pal.primary.with_alpha(0.10),
                     pal.primary.with_alpha(0.0),
                 );
             }
@@ -2129,23 +2182,23 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
                 icons::IMAGE,
                 cx,
                 cy,
-                preview.w * 0.35,
+                preview.w * 0.32,
                 1.0,
                 pal.on_surface_variant,
             );
         }
+
         ui.p.text(
             &item.title,
-            Rect::new(
-                visual_card.x + 6.0 * m.d,
-                preview.bottom() + 5.0 * m.d,
-                visual_card.w - 12.0 * m.d,
-                24.0 * m.d,
-            ),
+            Rect::new(visual.x, preview.bottom() + 4.0 * m.d, visual.w, 17.0 * m.d),
             TextStyle::new(t.font.small)
                 .center()
-                .weight(if selected { 600.0 } else { 500.0 }),
-            pal.on_surface,
+                .weight(if selected { 600.0 } else { 450.0 }),
+            if selected {
+                pal.on_surface
+            } else {
+                pal.on_surface_variant
+            },
         );
     }
 }
