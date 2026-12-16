@@ -41,6 +41,8 @@ pub struct BarState {
     pub bluetooth: Option<Rect>,
     /// The battery icon last frame, for the battery panel.
     pub battery: Option<Rect>,
+    /// The keyboard-layout indicator last frame.
+    pub keyboard_layout: Option<Rect>,
     /// The power button (the user's picture) last frame, for the session
     /// bubble.
     pub power: Option<Rect>,
@@ -62,6 +64,7 @@ impl Default for BarState {
             network: None,
             bluetooth: None,
             battery: None,
+            keyboard_layout: None,
             power: None,
             folder_tiles: Vec::new(),
             add_folder: None,
@@ -312,6 +315,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     state.network = None;
     state.bluetooth = None;
     state.battery = None;
+    state.keyboard_layout = None;
     state.power = None;
     if let Some(first) = centered.then(|| slots.iter().flatten().next()).flatten() {
         // The items in the middle, on a soft glass island.
@@ -1316,6 +1320,7 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
                     a,
                 );
                 // Opens the dedicated input-language picker.
+                state.keyboard_layout = Some(cell);
                 ui.click(cell, Action::ToggleLanguagePicker);
             }
             Status::Network => {
