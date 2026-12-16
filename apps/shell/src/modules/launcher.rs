@@ -214,6 +214,13 @@ fn command(name: &str, desc: &str, glyph: char, kind: Kind) -> Item {
     }
 }
 
+/// First item in the gallery's visible window, keeping the selection centred
+/// where possible and clamping the window at either end.
+fn gallery_first(count: usize, selected: usize, visible: usize) -> usize {
+    let fit = visible.min(count).max(1);
+    selected.saturating_sub(fit / 2).min(count.saturating_sub(fit))
+}
+
 impl LauncherState {
     pub fn set_status(&mut self, status: Status) {
         self.status = Some((status, Instant::now()));
@@ -304,10 +311,12 @@ impl LauncherState {
             .is_some_and(|item| matches!(&item.kind, Kind::Run(Action::SetWallpaper(_))))
     }
 
-    /// Moves through the wallpaper cards and keeps the selected card in
-    /// the four-card window.
+    /// Moves through the wallpaper cards and keeps the selected card centred
+    /// in the five-card window.
     pub fn move_gallery(&mut self, delta: i32) {
-        self.move_selection(delta, 5);
+        const VISIBLE: usize = 5;
+        self.move_selection(delta, VISIBLE);
+        self.first = gallery_first(self.items.len(), self.selected, VISIBLE);
         self.gallery_selected_changed = Some(std::time::Instant::now());
     }
 
@@ -2070,8 +2079,7 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
     let total = fit as f32 * card_w + fit.saturating_sub(1) as f32 * gap;
     let start_x = area.x + (area.w - total) / 2.0;
     let start_y = area.y + (area.h - card_h) / 2.0;
-    let max_start = count.saturating_sub(fit);
-    let first = launcher.selected.saturating_sub(fit / 2).min(max_start);
+    let first = gallery_first(count, launcher.selected, fit);
     let mut visible: Vec<usize> = (first..(first + fit).min(count)).collect();
     // Draw the focused image last so its enlarged preview stays above its neighbours.
     visible.sort_by_key(|&index| index == launcher.selected);
