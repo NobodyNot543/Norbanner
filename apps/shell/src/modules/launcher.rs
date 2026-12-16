@@ -2030,22 +2030,22 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
     let pal = *ui.pal;
     ui.scroll(area, Action::LauncherSelect(usize::MAX));
 
-    // Keep five previews on screen and move the window with the selection,
-    // so the active wallpaper stays in the visual centre whenever possible.
+    // Five image-first previews, with the selected wallpaper centred.
     const VISIBLE: usize = 5;
     let count = launcher.items.len();
     let fit = VISIBLE.min(count).max(1);
-    let gap = 14.0 * m.d;
-    let card_w = ((area.w - gap * (fit.saturating_sub(1) as f32)) / fit as f32).min(132.0 * m.d);
-    let card_h = 112.0 * m.d;
+    let gap = 16.0 * m.d;
+    let card_w = ((area.w - gap * (fit.saturating_sub(1) as f32)) / fit as f32)
+        .min(136.0 * m.d);
+    let image_h = 78.0 * m.d;
+    let card_h = image_h + 24.0 * m.d;
     let total = fit as f32 * card_w + fit.saturating_sub(1) as f32 * gap;
     let start_x = area.x + (area.w - total) / 2.0;
     let start_y = area.y + (area.h - card_h) / 2.0;
     let max_start = count.saturating_sub(fit);
     let first = launcher.selected.saturating_sub(fit / 2).min(max_start);
     let mut visible: Vec<usize> = (first..(first + fit).min(count)).collect();
-    // Paint the selected card last so its enlarged surface sits above its
-    // neighbours, like a focused item in a cinematic carousel.
+    // Draw the focused image last so its enlarged preview stays above its neighbours.
     visible.sort_by_key(|&index| index == launcher.selected);
 
     for index in visible {
@@ -2063,7 +2063,7 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
         let scale = if selected {
             launcher.gallery_selected_scale(ui.now, style, ui.config.launcher.gallery_animation)
         } else if hovered {
-            1.045
+            1.055
         } else {
             1.0
         };
@@ -2074,61 +2074,44 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
         } else {
             0.0
         };
-        let visual_card = Rect::new(
+        let visual = Rect::new(
             card.center().0 - card.w * scale / 2.0,
             card.center().1 - card.h * scale / 2.0 - lift * m.d,
             card.w * scale,
             card.h * scale,
         );
+        ui.click(card, Action::LauncherRun(index));
+
+        let preview = Rect::new(
+            visual.x + 2.0 * m.d,
+            visual.y + 1.0 * m.d,
+            visual.w - 4.0 * m.d,
+            image_h * scale,
+        );
         if selected && style != GalleryStyle::Minimal {
             ui.p.glow(
-                visual_card,
+                preview,
                 t.rounding.small,
                 pal.primary.with_alpha(match style {
-                    GalleryStyle::Cinematic => 0.28,
-                    GalleryStyle::Neon => 0.42,
+                    GalleryStyle::Cinematic => 0.24,
+                    GalleryStyle::Neon => 0.34,
                     GalleryStyle::Minimal => 0.0,
                 }),
                 match style {
-                    GalleryStyle::Cinematic => 9.0 * m.d,
-                    GalleryStyle::Neon => 12.0 * m.d,
+                    GalleryStyle::Cinematic => 8.0 * m.d,
+                    GalleryStyle::Neon => 10.0 * m.d,
                     GalleryStyle::Minimal => 0.0,
                 },
             );
         } else if hovered {
             ui.p.glow(
-                visual_card,
+                preview,
                 t.rounding.small,
-                pal.primary.with_alpha(0.12),
-                5.0 * m.d,
+                pal.primary.with_alpha(0.10),
+                4.0 * m.d,
             );
         }
-        ui.p.rect(
-            visual_card,
-            t.rounding.small,
-            if selected {
-                pal.primary_container.with_alpha(0.68)
-            } else if hovered {
-                pal.surface_container_highest.with_alpha(0.82)
-            } else {
-                pal.surface_container_high.with_alpha(0.48)
-            },
-        );
-        if selected && style == GalleryStyle::Neon {
-            ui.p.rect(
-                visual_card.inset(1.5 * m.d),
-                t.rounding.small,
-                pal.primary.with_alpha(0.16),
-            );
-        }
-        ui.click(card, Action::LauncherRun(index));
-        let preview_w = visual_card.w - 16.0 * m.d;
-        let preview = Rect::new(
-            visual_card.x + 8.0 * m.d,
-            visual_card.y + 8.0 * m.d,
-            preview_w,
-            preview_w * 9.0 / 16.0,
-        );
+
         if let Some(image) = &item.preview {
             ui.p.image(
                 state::image_key(&format!("wallpaper-preview:{0}", item.subtitle)),
@@ -2137,11 +2120,11 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
                 t.rounding.small,
             );
             if selected && style == GalleryStyle::Cinematic {
-                let shine = preview.inset_xy(0.0, preview.h * 0.18);
+                let shine = preview.inset_xy(0.0, preview.h * 0.2);
                 ui.p.rect_vgradient(
                     shine,
                     t.rounding.small,
-                    pal.primary.with_alpha(0.12),
+                    pal.primary.with_alpha(0.10),
                     pal.primary.with_alpha(0.0),
                 );
             }
@@ -2151,23 +2134,24 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
                 icons::IMAGE,
                 cx,
                 cy,
-                preview.w * 0.35,
+                preview.w * 0.32,
                 1.0,
                 pal.on_surface_variant,
             );
         }
+
         ui.p.text(
             &item.title,
             Rect::new(
-                visual_card.x + 6.0 * m.d,
-                preview.bottom() + 5.0 * m.d,
-                visual_card.w - 12.0 * m.d,
-                24.0 * m.d,
+                visual.x,
+                preview.bottom() + 4.0 * m.d,
+                visual.w,
+                17.0 * m.d,
             ),
             TextStyle::new(t.font.small)
                 .center()
-                .weight(if selected { 650.0 } else { 500.0 }),
-            pal.on_surface,
+                .weight(if selected { 600.0 } else { 450.0 }),
+            if selected { pal.on_surface } else { pal.on_surface_variant },
         );
     }
 }
