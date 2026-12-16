@@ -1,7 +1,12 @@
 //! The input-language picker drawer.
 
+use crate::{
+    actions::Action,
+    render::paint::TextStyle,
+    tokens::Tokens,
+    ui::{Ctx, Ui},
+};
 use norbanner_core::geom::Rect;
-use crate::{actions::Action, render::paint::TextStyle, tokens::Tokens, ui::{Ctx, Ui}};
 
 const MAX_LAYOUTS: usize = 6;
 
@@ -45,13 +50,27 @@ pub fn draw(ui: &mut Ui, rect: Rect) {
         if selected {
             ui.p.rect(row, row_h / 2.0, pal.primary.with_alpha(0.14));
         }
-        ui.button(row, row_h / 2.0, pal.primary, Action::SelectKeyboardLayout(layout.handle));
+        ui.button(
+            row,
+            row_h / 2.0,
+            pal.primary,
+            Action::SelectKeyboardLayout(layout.handle),
+        );
         let label = layout.name.as_str();
         ui.p.text(
             label,
-            Rect::new(row.x + t.padding.small, row.y, row.w - t.padding.large * 2.0, row.h),
+            Rect::new(
+                row.x + t.padding.small,
+                row.y,
+                row.w - t.padding.large * 2.0,
+                row.h,
+            ),
             TextStyle::new(t.font.smaller).weight(if selected { 700.0 } else { 500.0 }),
-            if selected { pal.primary } else { pal.on_surface },
+            if selected {
+                pal.primary
+            } else {
+                pal.on_surface
+            },
         );
         if selected {
             ui.p.icon(
