@@ -318,8 +318,20 @@ section!(
         /// first pin or unpin in the bar starts this list from them.
         #[serde(skip_serializing_if = "Option::is_none")]
         pins: Option<Vec<String>> = None,
+        /// The user's app folders beside the pins (Games, Office…), each
+        /// opening as a bubble of its apps.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        folders: Vec<BarFolder> = Vec::new(),
     }
 );
+
+/// An app folder in the bar: a name the user gave it and its apps' ids.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BarFolder {
+    pub name: String,
+    pub apps: Vec<String>,
+}
 
 section!(
     /// The drawer at the top: date, calendar, media, resources.
@@ -767,6 +779,10 @@ section!(
         sample_screen: bool = true,
         /// Show the Desktop folder's files and shortcuts.
         icons: bool = true,
+        /// Desktop icon size preset: `small`, `medium`, `large` or `custom`.
+        icon_size: String = "medium".into(),
+        /// Custom desktop icon size, in logical pixels (16–64).
+        custom_icon_size: u32 = 46,
         /// What an icon does under the pointer: `lift`, `glow`, `tile` or
         /// `none`.
         hover_effect: String = "lift".into(),
@@ -784,6 +800,11 @@ section!(
         icon_categories: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new(),
         /// Each category box's place, columns and state, by category key.
         fences: std::collections::BTreeMap<String, FenceSetting> = std::collections::BTreeMap::new(),
+        /// An animated wallpaper behind the icons and widgets: a GIF or a
+        /// video file. Empty: Windows' wallpaper shows. Wallpaper Engine,
+        /// while it runs, always comes first.
+        #[serde(skip_serializing_if = "String::is_empty")]
+        live_wallpaper: String = String::new(),
         /// Arrangements the user saved as themes.
         themes: Vec<DesktopTheme> = Vec::new(),
         /// The widgets of each arrangement of screens (keyed by their sizes,
@@ -798,6 +819,19 @@ section!(
         ],
     }
 );
+
+impl Desktop {
+    /// The desktop icon image size selected by the user, in logical pixels.
+    #[must_use]
+    pub fn icon_size_px(&self) -> u32 {
+        match self.icon_size.as_str() {
+            "small" => 32,
+            "large" => 64,
+            "custom" => self.custom_icon_size,
+            _ => 46,
+        }
+    }
+}
 
 section!(
     /// The whole configuration.
@@ -894,6 +928,13 @@ impl Config {
         ) {
             self.desktop.hover_effect = "lift".into();
         }
+        if !matches!(
+            self.desktop.icon_size.as_str(),
+            "small" | "medium" | "large" | "custom"
+        ) {
+            self.desktop.icon_size = "medium".into();
+        }
+        self.desktop.custom_icon_size = self.desktop.custom_icon_size.clamp(16, 64);
         if !matches!(self.desktop.arrange.as_str(), "free" | "categories") {
             self.desktop.arrange = "free".into();
         }
@@ -1111,10 +1152,50 @@ mod tests {
         assert_eq!(config.border.rounding, 25.0);
         assert!(config.bar.clock.show_date);
         assert!(config.bar.clock.show_icon);
+        assert_eq!(config.desktop.icon_size, "medium");
+        assert_eq!(config.desktop.icon_size_px(), 46);
         assert_eq!(config.bar.entries.len(), 11);
         assert_eq!(config.dashboard.sections.len(), 5);
         assert!(!config.dashboard.sections.iter().any(|id| id == "terminal"));
         Ok(())
+    }
+
+    #[test]
+    fn custom_desktop_icon_size_is_clamped_to_supported_range() {
+        let mut config = Config::default();
+        config.desktop.icon_size = "custom".into();
+        config.desktop.custom_icon_size = 100;
+
+        let config = config.sanitized();
+
+        assert_eq!(config.desktop.icon_size_px(), 64);
+    }
+
+    #[test]
+    fn desktop_icon_presets_resolve_to_their_sizes() {
+        let small = Desktop {
+            icon_size: "small".into(),
+            ..Desktop::default()
+        };
+        assert_eq!(small.icon_size_px(), 32);
+        let large = Desktop {
+            icon_size: "large".into(),
+            ..Desktop::default()
+        };
+        assert_eq!(large.icon_size_px(), 64);
+    }
+
+    #[test]
+    fn unknown_desktop_icon_size_uses_the_legacy_medium_size() {
+        let mut config = Config::default();
+        config.desktop.icon_size = "unknown".into();
+        config.desktop.custom_icon_size = 4;
+
+        let config = config.sanitized();
+
+        assert_eq!(config.desktop.icon_size, "medium");
+        assert_eq!(config.desktop.icon_size_px(), 46);
+        assert_eq!(config.desktop.custom_icon_size, 16);
     }
 
     #[test]
@@ -1140,6 +1221,20 @@ mod tests {
         let config = Config::default();
         let back: Config = serde_json::from_str(&serde_json::to_string(&config)?)?;
         assert_eq!(back, config);
+        Ok(())
+    }
+
+    #[test]
+    fn custom_desktop_icon_size_round_trips_through_shell_json() -> Result<(), serde_json::Error> {
+        let mut config = Config::default();
+        config.desktop.icon_size = "custom".into();
+        config.desktop.custom_icon_size = 37;
+
+        let saved = serde_json::to_value(&config)?;
+        assert_eq!(saved["desktop"]["iconSize"], "custom");
+        assert_eq!(saved["desktop"]["customIconSize"], 37);
+        let loaded: Config = serde_json::from_value(saved)?;
+        assert_eq!(loaded.desktop, config.desktop);
         Ok(())
     }
 
