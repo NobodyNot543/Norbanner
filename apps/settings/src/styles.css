@@ -705,6 +705,9 @@ page::before {
   .update { margin: 0 18px 10px; }
   .error { margin: 0 18px; }
 }
+@media (max-width: 520px) {
+  .dashboard-sections { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
