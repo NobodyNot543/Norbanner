@@ -65,7 +65,12 @@ use crate::{
 /// Builds dashboard-specific tokens and caps their effective density to
 /// the available monitor area. Layout and painting call the same helper so
 /// measured geometry always matches the typography and spacing being drawn.
-fn dashboard_tokens(config: &Config, screen_scale: f32, available: Rect, state: &SystemState) -> Tokens {
+fn dashboard_tokens(
+    config: &Config,
+    screen_scale: f32,
+    available: Rect,
+    state: &SystemState,
+) -> Tokens {
     let requested = Tokens::for_dashboard(config, screen_scale);
     let requested_ctx = Ctx {
         t: &requested,
