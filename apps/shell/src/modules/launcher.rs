@@ -2161,11 +2161,13 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
                     GalleryStyle::Minimal => 0.0,
                 },
             );
-<<<<<<< HEAD
         } else if hovered {
             ui.p.glow(
                 preview,
-=======
+                t.rounding.small,
+                pal.primary.with_alpha(0.10),
+                4.0 * m.d,
+            );
         }
         ui.p.rect(
             visual_card,
@@ -2181,7 +2183,6 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
         if selected && style == GalleryStyle::Neon {
             ui.p.rect(
                 visual_card.inset(1.5 * m.d),
->>>>>>> upstream/main
                 t.rounding.small,
                 pal.primary.with_alpha(0.10),
                 4.0 * m.d,
