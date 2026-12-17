@@ -11,17 +11,20 @@ import { Card, ColourInput, ListEditor, Row, Segmented, Select, Slider, Stepper,
 import { LANGUAGE_OPTIONS, resolveLanguage, textsFor, type Texts } from "./i18n";
 import { UpdateBanner } from "./UpdateBanner";
 import { WallpaperGallery } from "./WallpaperGallery";
+import { AnimatedWallpaper, WallpaperFolderCard } from "./WallpaperSettings";
+import { CommandShortcuts } from "./CommandShortcuts";
+import { showShortcut } from "./shortcuts";
 import { DesktopThemes } from "./DesktopThemes";
 import { FONTS_CHANGED, GoogleFonts } from "./GoogleFonts";
 import { Plugins } from "./Plugins";
 import { startLens, type Lens, type Look } from "./lens";
 import norbannerLogo from "./assets/norbanner-logo.png";
 
-export type Section = "style" | "look" | "desktop" | "bar" | "panels" | "sound" | "performance" | "plugins" | "general" | "about";
+export type Section = "wallpaper" | "style" | "look" | "desktop" | "bar" | "panels" | "sound" | "shortcuts" | "performance" | "plugins" | "general" | "about";
 /** Quick choices for the system's main colour (`theme.sourceColor`). */
 const MAIN_COLOURS = ["#d32f2f", "#f57c00", "#fbc02d", "#388e3c", "#00897b", "#1e88e5", "#5e35b1", "#d81b60"];
 
-const SECTIONS: readonly Section[] = ["style", "look", "desktop", "bar", "panels", "sound", "performance", "plugins", "general", "about"];
+const SECTIONS: readonly Section[] = ["wallpaper", "style", "look", "desktop", "bar", "panels", "sound", "shortcuts", "performance", "plugins", "general", "about"];
 
 type GlyphName = "search" | "moon" | "sun" | "bolt" | "sparkles" | "speed" | "balance" | "eye";
 
@@ -121,7 +124,9 @@ const normalizeText = (value: string) =>
 function NavIcon({ section }: { section: Section }) {
   const paths: Record<Section, ReactNode> = {
     style: <><circle cx="12" cy="12" r="8.5" /><circle cx="8.5" cy="10" r="1.3" /><circle cx="12" cy="7.5" r="1.3" /><circle cx="15.5" cy="10" r="1.3" /><path d="M12 20.5c-1.5 0-2-1.2-1.4-2.3.7-1.3-.1-2.7-1.6-2.7H7" /></>,
-    desktop: <><rect x="3" y="4.5" width="18" height="12" rx="2.5" /><path d="M9 20h6M12 16.5V20" /><path d="m5.5 14 3.5-3.5 3 3 2-2 4 4" /></>,
+    desktop: <><rect x="3.5" y="4.5" width="17" height="12" rx="3" /><path d="M9 20h6M12 16.5V20M7 8.5h3M7 11.5h3" /></>,
+    wallpaper: <><rect x="3.5" y="4.5" width="17" height="15" rx="3.5" /><circle cx="9" cy="10" r="1.6" /><path d="m4 17 5-4.5 4 3.5 2.5-2 4.5 3.5" /></>,
+    shortcuts: <><rect x="3" y="6" width="18" height="12" rx="3" /><path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M8.5 14h7" /></>,
     sound: <><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" /></>,
     bar: <><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><path d="M8.5 3.5v17" /><circle cx="6" cy="7.5" r=".6" /><circle cx="6" cy="10.5" r=".6" /></>,
     panels: <><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><path d="M8 3.5v4.5a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V3.5M9 20.5V17a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v3.5" /></>,
@@ -136,7 +141,7 @@ function NavIcon({ section }: { section: Section }) {
 
 function sectionLabel(t: Texts, section: Section): string {
   return {
-    style: t.navStyle, look: t.navLook, desktop: t.navDesktop, bar: t.navBar, panels: t.navPanels,
+    style: t.navStyle, look: t.navLook, desktop: t.desktop, wallpaper: t.navWallpaper, shortcuts: t.navShortcuts, bar: t.navBar, panels: t.navPanels,
     sound: t.navSound, performance: t.performance,
     plugins: t.navPlugins, general: t.navGeneral, about: t.navAbout,
   }[section];
@@ -169,13 +174,17 @@ function lyricsAnimationLabel(t: Texts, value: LyricsAnimation): string {
   return { beautiful: t.lyricsBeautiful, sweep: t.lyricsSweep, word: t.lyricsWord, line: t.lyricsLine, fade: t.lyricsFade }[value];
 }
 
+/** The choices, with one written by hand in `shell.json` too. */
+const withCurrent = (options: readonly string[], current: string) =>
+  options.includes(current) ? options : [current, ...options];
+
 const HOTKEYS = ["super", "alt+space", "ctrl+space", "none"] as const;
 
 export function App() {
   const [config, setConfigState] = useState<Config | null>(null);
   const [palette, setPalette] = useState<Palette | null>(null);
   const [autostart, setAutostartState] = useState<boolean | undefined>(undefined);
-  const [section, setSection] = useState<Section>("style");
+  const [section, setSection] = useState<Section>("wallpaper");
   const [error, setError] = useState<string | null>(null);
   const [wallpaper, setWallpaper] = useState<string | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -238,12 +247,13 @@ export function App() {
 
   // The window wears the colours the shell will use.
   const theme = config?.theme;
+  const liveWallpaper = config?.desktop.liveWallpaper ?? "";
   useEffect(() => {
     if (!theme) return;
     let alive = true;
-    schemePreview(theme).then((p) => { if (alive) setPalette(p); }).catch(() => {});
+    schemePreview(theme, liveWallpaper).then((p) => { if (alive) setPalette(p); }).catch(() => {});
     return () => { alive = false; };
-  }, [theme?.source, theme?.sourceColor, theme?.mode, theme?.variant, wallpaper]);
+  }, [theme?.source, theme?.sourceColor, theme?.mode, theme?.variant, wallpaper, liveWallpaper]);
 
   // Liquid glass: the wallpaper bent through every pane.
   const app = useRef<HTMLDivElement>(null);
@@ -251,7 +261,7 @@ export function App() {
   const lens = useRef<Lens | null>(null);
   const [lensed, setLensed] = useState(false);
   const liquid = Boolean(config?.theme.liquidGlass);
-  const still = !config?.desktop.liveWallpaper;
+  const still = liveWallpaper === "";
   const look: Look = { surface: palette?.surface ?? "#101418", dark: !lightScheme, tint: config?.theme.glassTint ?? 0.22 };
   const latestLook = useRef(look);
   latestLook.current = look;
@@ -372,7 +382,10 @@ export function App() {
     saveQueue.current = saveQueue.current.then(async () => {
       try {
         const defaults = await defaultConfig();
-        const saved = await saveConfig(defaults as Patch<Config>);
+        // A patch merges: shortcuts go only if each is emptied.
+        const { launcher } = await loadConfig();
+        const shortcuts = Object.fromEntries(Object.keys(launcher.shortcuts ?? {}).map((id) => [id, ""]));
+        const saved = await saveConfig({ ...defaults, launcher: { ...defaults.launcher, shortcuts } } as Patch<Config>);
         setConfigState(saved);
         setError(null);
       } catch (e) {
@@ -388,7 +401,7 @@ export function App() {
   const entryNames = t.entryNames as Record<string, string>;
   const statusNames = t.statusNames as Record<string, string>;
   const hotkeyLabel = (value: string) =>
-    value === "super" ? t.hotkeySuper : value === "none" ? t.hotkeyNone : value.replace(/\b\w/g, (c) => c.toUpperCase());
+    value === "super" ? t.hotkeySuper : value === "none" ? t.hotkeyNone : showShortcut(value);
 
   // Everything the search can jump to. Keywords carry both English and
   // Spanish names so a query still finds the setting in either language.
@@ -400,7 +413,7 @@ export function App() {
     { section: "style", label: t.glassFrame, target: "liquid-glass", keywords: "glass frame edge border clear borde marco fondo barra transparente borroso" },
     { section: "style", label: t.frameTransparency, target: "liquid-glass", keywords: "bar frame background transparency opacity fondo barra marco transparencia opacidad" },
     { section: "style", label: t.variant, target: "theme-colour", keywords: "variant variante esquema scheme" },
-    { section: "desktop", label: t.wallpaperGalleryTitle, target: "wallpaper", keywords: "wallpaper background fondo pantalla imagen" },
+    { section: "wallpaper", label: t.wallpaperGalleryTitle, target: "wallpaper", keywords: "wallpaper background fondo pantalla imagen" },
     { section: "style", label: t.transparency, hint: t.transparencyHint, target: "transparency", keywords: "transparency blur glass transparencia cristal" },
     { section: "style", label: t.transparencyBase, target: "transparency", keywords: "transparency base opacidad opacity" },
     { section: "style", label: t.transparencyLayers, target: "transparency", keywords: "transparency layers capas opacity" },
@@ -432,10 +445,9 @@ export function App() {
     { section: "panels", label: t.mediaStyle, target: "music", keywords: "media style estilo multimedia" },
     { section: "panels", label: t.lyricsIsland, hint: t.lyricsIslandHint, target: "music", keywords: "lyrics letras island isla" },
     { section: "panels", label: t.launcher, hint: t.launcherHint, target: "launcher", keywords: "launcher lanzador apps aplicaciones" },
-    { section: "panels", label: t.maxShown, target: "launcher", keywords: "max shown maximo apps lanzador" },
-    { section: "desktop", label: t.galleryStyle, target: "wallpaper-options", keywords: "gallery style estilo galeria" },
+    { section: "wallpaper", label: t.galleryStyle, target: "wallpaper-gallery", keywords: "gallery style estilo galeria" },
     { section: "panels", label: t.calculator, target: "launcher", keywords: "calculator calculadora" },
-    { section: "desktop", label: t.galleryAnimation, target: "wallpaper-options", keywords: "gallery wallpaper animation galeria animacion" },
+    { section: "wallpaper", label: t.galleryAnimation, target: "wallpaper-gallery", keywords: "gallery wallpaper animation galeria animacion" },
     { section: "sound", label: t.osd, hint: t.osdHint, target: "osd", keywords: "osd volume brightness volumen brillo" },
     { section: "sound", label: t.hideDelay, target: "osd", keywords: "hide delay ocultar retraso" },
     { section: "sound", label: t.brightness, target: "osd", keywords: "brightness brillo" },
@@ -443,7 +455,8 @@ export function App() {
     { section: "panels", label: t.session, hint: t.sessionHint, target: "session", keywords: "session sesion power apagar control centre centro wifi bluetooth temporizador timer bloquear" },
     { section: "desktop", label: t.editDesktop, target: "desktop", keywords: "edit desktop editar escritorio" },
     { section: "desktop", label: t.iconSize, target: "desktop", keywords: "desktop icon size tamaño iconos escritorio" },
-    { section: "desktop", label: t.themedFolders, target: "desktop", keywords: "themed folders carpetas tema" },
+    { section: "desktop", label: t.folderStyle, target: "desktop", keywords: "themed glass folders carpetas tema cristal vidrio transparentes" },
+    { section: "desktop", label: t.desktopIcons, target: "desktop", keywords: "desktop icons iconos escritorio ocultar hide show" },
     { section: "desktop", label: t.desktopSampleScreen, target: "desktop", keywords: "sample screen colours colores pantalla" },
     { section: "desktop", label: t.hoverEffect, target: "desktop", keywords: "hover effect efecto pasar raton" },
     { section: "look", label: t.border, target: "border", keywords: "border frame marco borde ventana" },
@@ -482,7 +495,13 @@ export function App() {
     { section: "sound", label: t.maxVolume, target: "audio", keywords: "volume volumen max" },
     { section: "sound", label: t.audioStep, target: "audio", keywords: "audio step paso volumen" },
     { section: "sound", label: t.brightnessStep, target: "audio", keywords: "brightness step paso brillo" },
-    { section: "desktop", label: t.wallpaperDir, target: "wallpaper-options", keywords: "wallpaper folder carpeta fondos" },
+    { section: "wallpaper", label: t.wallpaperDir, hint: t.wallpaperDirHint, target: "wallpaper-dir", keywords: "wallpaper folder carpeta fondos" },
+    { section: "wallpaper", label: t.wallpaperAnimated, hint: t.wallpaperAnimatedHint, target: "wallpaper-animated", keywords: "live animated video gif mp4 animado vivo fondo" },
+    { section: "shortcuts", label: t.launcher, target: "shortcut-main", keywords: "hotkey shortcut atajo tecla windows super launcher lanzador" },
+    { section: "shortcuts", label: t.session, target: "shortcut-main", keywords: "hotkey shortcut atajo sesion session" },
+    ...Object.entries(t.commandNames as Record<string, string>).map(([id, label]) => ({
+      section: "shortcuts" as Section, label, target: "shortcut-commands", keywords: `shortcut hotkey command atajo tecla comando ${id}`,
+    })),
     { section: "general", label: t.updates, target: "updates", keywords: "updates update actualizaciones actualizar" },
     { section: "general", label: t.checkUpdates, target: "updates", keywords: "check updates buscar actualizaciones" },
     { section: "general", label: t.autoUpdate, target: "updates", keywords: "auto update actualizar automatico" },
@@ -514,7 +533,7 @@ export function App() {
     .slice(0, 14);
 
   const pages: Record<Section, ReactNode> = {
-    style: <>
+    wallpaper: <>
       <div className="hero">
         <div className="hero-wallpaper" style={wallpaper ? { backgroundImage: `url(${wallpaper})` } : undefined}>
           <div className="hero-frame" />
@@ -524,6 +543,34 @@ export function App() {
             .map((role) => <span key={role} className="swatch" title={role} style={{ background: palette[role] }} />)}
         </div> : null}
       </div>
+      <div id="wallpaper">
+        <WallpaperGallery texts={t} animated={liveWallpaper !== ""}
+          onApplied={(preview) => {
+            setWallpaper(preview);
+            // One wallpaper at a time: a picture takes the animated one off.
+            if (liveWallpaper) change({ desktop: { liveWallpaper: "" } });
+          }}
+          onAnimated={(path) => change({ desktop: { liveWallpaper: path } })} />
+      </div>
+      <AnimatedWallpaper t={t} config={config} change={change} />
+      <WallpaperFolderCard t={t} config={config} change={change} />
+      <Card id="wallpaper-gallery" title={t.galleryStyle}>
+        <Row label={t.galleryStyle}>
+          <Segmented label={t.galleryStyle} value={config.launcher.galleryStyle}
+            options={[
+              { value: "cinematic", label: t.galleryCinematic },
+              { value: "minimal", label: t.galleryMinimal },
+              { value: "neon", label: t.galleryNeon },
+            ]}
+            onChange={(galleryStyle) => change({ launcher: { galleryStyle: galleryStyle as "cinematic" | "minimal" | "neon" } })} />
+        </Row>
+        <Row label={t.galleryAnimation}>
+          <Toggle label={t.galleryAnimation} checked={config.launcher.galleryAnimation}
+            onChange={(galleryAnimation) => change({ launcher: { galleryAnimation } })} />
+        </Row>
+      </Card>
+    </>,
+    style: <>
       <Card id="quick-actions" title={t.quickActions}>
         <QuickActions t={t} config={config} change={change} />
       </Card>
@@ -705,32 +752,15 @@ export function App() {
       </Card>
     </>,
     desktop: <>
-      <div id="wallpaper"><WallpaperGallery texts={t} onApplied={setWallpaper} /></div>
-      <Card id="wallpaper-options">
-        <Row label={t.wallpaperDir} hint={t.wallpaperDirHint} stacked>
-          <input className="text-input wide" value={config.paths.wallpaperDir} aria-label={t.wallpaperDir}
-            placeholder="C:\Users\…\Pictures\Wallpapers"
-            onChange={(e) => change({ paths: { wallpaperDir: e.target.value } })} />
-        </Row>
-        <Row label={t.galleryStyle}>
-          <Segmented label={t.galleryStyle} value={config.launcher.galleryStyle}
-            options={[
-              { value: "cinematic", label: t.galleryCinematic },
-              { value: "minimal", label: t.galleryMinimal },
-              { value: "neon", label: t.galleryNeon },
-            ]}
-            onChange={(galleryStyle) => change({ launcher: { galleryStyle: galleryStyle as "cinematic" | "minimal" | "neon" } })} />
-        </Row>
-        <Row label={t.galleryAnimation}>
-          <Toggle label={t.galleryAnimation} checked={config.launcher.galleryAnimation}
-            onChange={(galleryAnimation) => change({ launcher: { galleryAnimation } })} />
-        </Row>
-      </Card>
       <Card id="desktop" title={t.desktop}>
         <Row label={t.enabled} hint={t.desktopHint}>
           <Toggle label={t.desktop} checked={config.desktop?.enabled ?? true}
             onChange={(enabled) => change({ desktop: { enabled } })} />
         </Row>
+        <SubRow open={config.desktop?.enabled ?? true} label={t.desktopIcons}>
+          <Toggle label={t.desktopIcons} checked={config.desktop?.icons ?? true}
+            onChange={(icons) => change({ desktop: { icons } })} />
+        </SubRow>
         <SubRow open={config.desktop?.enabled ?? true} label={t.iconSize} hint={t.iconSizeHint}>
           <Select<DesktopIconSize> label={t.iconSize}
             value={config.desktop?.iconSize ?? "medium"}
@@ -751,9 +781,15 @@ export function App() {
         <SubRow open={config.desktop?.enabled ?? true} label={t.editDesktop}>
           <button type="button" className="tonal-button" onClick={() => void editDesktop()}>{t.editDesktop}</button>
         </SubRow>
-        <SubRow open={config.desktop?.enabled ?? true} label={t.themedFolders}>
-          <Toggle label={t.themedFolders} checked={config.desktop?.themedFolders ?? true}
-            onChange={(themedFolders) => change({ desktop: { themedFolders } })} />
+        <SubRow open={config.desktop?.enabled ?? true} label={t.folderStyle}>
+          <Segmented<"glass" | "theme" | "windows"> label={t.folderStyle}
+            value={!(config.desktop?.themedFolders ?? true) ? "windows" : config.desktop?.glassFolders ?? true ? "glass" : "theme"}
+            options={[
+              { value: "glass", label: t.folderGlass },
+              { value: "theme", label: t.folderTheme },
+              { value: "windows", label: t.folderWindows },
+            ]}
+            onChange={(style) => change({ desktop: { themedFolders: style !== "windows", glassFolders: style === "glass" } })} />
         </SubRow>
         <SubRow open={config.desktop?.enabled ?? true} label={t.desktopWallpaper}>
           <Toggle label={t.desktopWallpaper} checked={config.desktop?.wallpaper ?? true}
@@ -904,11 +940,6 @@ export function App() {
           <Toggle label={t.session} checked={config.session.enabled}
             onChange={(enabled) => change({ session: { enabled } })} />
         </Row>
-        <Row label={t.hotkey}>
-          <Select label={t.hotkey} value={config.session.hotkey}
-            options={["ctrl+alt+end", "ctrl+alt+home", "none"].map((value) => ({ value, label: hotkeyLabel(value) }))}
-            onChange={(hotkey) => change({ session: { hotkey } })} />
-        </Row>
       </Card>
       <Card id="dashboard" title={t.dashboard}>
         <Row label={t.enabled} hint={t.dashboardHint}>
@@ -986,11 +1017,6 @@ export function App() {
           <Toggle label={t.launcher} checked={config.launcher.enabled}
             onChange={(enabled) => change({ launcher: { enabled } })} />
         </Row>
-        <Row label={t.hotkey}>
-          <Select label={t.hotkey} value={config.launcher.hotkey}
-            options={HOTKEYS.map((value) => ({ value, label: hotkeyLabel(value) }))}
-            onChange={(hotkey) => change({ launcher: { hotkey } })} />
-        </Row>
         <Row label={t.side}>
           <Segmented label={t.side} value={config.launcher.side}
             options={[
@@ -1000,10 +1026,6 @@ export function App() {
               { value: "right", label: t.barSideRight },
             ]}
             onChange={(side) => change({ launcher: { side } })} />
-        </Row>
-        <Row label={t.maxShown}>
-          <Stepper label={t.maxShown} min={3} max={12} value={config.launcher.maxShown}
-            onChange={(maxShown) => change({ launcher: { maxShown } })} />
         </Row>
         <Row label={t.calculator}>
           <Toggle label={t.calculator} checked={config.launcher.enableCalculator}
@@ -1044,6 +1066,21 @@ export function App() {
             format={(v) => `${v} %`} onChange={(v) => change({ services: { brightnessIncrement: v / 100 } })} />
         </Row>
       </Card>
+    </>,
+    shortcuts: <>
+      <Card id="shortcut-main" title={t.navShortcuts}>
+        <Row label={t.launcher}>
+          <Select label={t.launcher} value={config.launcher.hotkey}
+            options={withCurrent(HOTKEYS, config.launcher.hotkey).map((value) => ({ value, label: hotkeyLabel(value) }))}
+            onChange={(hotkey) => change({ launcher: { hotkey } })} />
+        </Row>
+        <Row label={t.session}>
+          <Select label={t.session} value={config.session.hotkey}
+            options={withCurrent(["ctrl+alt+end", "ctrl+alt+home", "none"], config.session.hotkey).map((value) => ({ value, label: hotkeyLabel(value) }))}
+            onChange={(hotkey) => change({ session: { hotkey } })} />
+        </Row>
+      </Card>
+      <CommandShortcuts t={t} config={config} change={change} />
     </>,
     performance: <>
       <Card id="performance-profile" title={t.performance} hint={t.performanceIntro}>

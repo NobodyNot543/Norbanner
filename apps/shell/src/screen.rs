@@ -284,7 +284,6 @@ pub struct Screen {
     pub keyboard: Drawer,
     /// Until when that bubble stays with the pointer elsewhere.
     pub keyboard_until: Option<Instant>,
-
     /// The panel listing an app's windows, beside its tile.
     pub windows: Drawer,
     /// Which app that panel lists, and the height it opens at.
@@ -356,7 +355,6 @@ pub struct Placements {
     pub bluetooth: Placement,
     pub battery: Placement,
     pub keyboard: Placement,
-
     pub windows: Placement,
     pub folder: Placement,
     /// Where each drawer would be fully open (for hover triggers).
@@ -463,7 +461,6 @@ impl Screen {
             battery: Drawer::default(),
             keyboard: Drawer::default(),
             keyboard_until: None,
-
             lyrics: Drawer::default(),
             tray: Drawer::default(),
             update: Drawer::default(),
@@ -1380,6 +1377,18 @@ impl Screen {
             if primary {
                 battery::plug_notice(&mut ui, scene_inner, now);
                 session::timer_notice(&mut ui, scene_inner);
+                // A notice goes over them while they show.
+                let plugged = state
+                    .plug
+                    .is_some_and(|(_, at)| at.elapsed() < battery::PLUG_SHOWN);
+                let lift = if state.timer_done.is_some() {
+                    tokens.font.normal * 3.2 * 2.1 + 12.0
+                } else if plugged {
+                    tokens.font.normal * 2.9 + 12.0
+                } else {
+                    0.0
+                };
+                crate::modules::notice::draw(&mut ui, scene_inner, lift, now);
             }
             // The app dragged out of the launcher follows the pointer.
             if let Some((app_id, (x, y))) = &ghost
@@ -1419,6 +1428,7 @@ impl Screen {
             || self.desk_ghost.is_some()
             || self.launch_drag.is_some()
             || state.overlay.is_some()
+            || state.notice.is_some()
             || state.timer_done.is_some()
             || state
                 .plug

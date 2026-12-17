@@ -6,6 +6,32 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.2.0]
+
+### English
+
+- **Wallpapers: one at a time, and they work.** Videos and GIFs now play (the still picture was painted over them), and a picture, a video and Wallpaper Engine never overlap. A picture takes the animated wallpaper off, a video or GIF takes the picture's place, and a notice tells you what changed or why a file can't be played.
+- **The wallpaper gallery shows all of them**: `>wallpaper` is a grid that scrolls through the whole folder, with previews, GIFs and videos included. It says which folder it uses, and you can choose another right there.
+- **Faster wallpaper changes**: the file is read once instead of three times, and the new one fades in. Spotlight, a picture per screen and a Pictures folder moved by OneDrive work too.
+- **More commands, and shortcuts for them**: next wallpaper, video or GIF, wallpapers folder, desktop icons, keyboard layout, screenshot, panel and Task Manager. Give any of them your own keys in Settings → Shortcuts. The list scrolls, and Page Up, Page Down, Home and End work.
+- **End task from the bar**: right-click an app and choose it. It names the app and asks first. Right-click menus no longer close by themselves when Windows refuses them the keyboard.
+- **Glass folders** on the desktop, with the wallpaper blurred behind them. The theme's colour and Windows' own look are still there.
+- **Settings in order**: wallpapers, desktop and shortcuts have their own pages, and no option shows up twice.
+- **Cleaner glass**: no pale line or change of tone where a panel meets the frame, and the frame's own edge no longer shows inside the panels.
+- **Lighter GIFs and gallery**: GIFs are read as they play, and the gallery only keeps the previews near the ones you see.
+
+### Español
+
+- **Fondos: uno cada vez, y funcionan.** Los vídeos y los GIF ya se ven (la imagen fija se pintaba encima), y una imagen, un vídeo y Wallpaper Engine nunca se montan. Una imagen quita el fondo animado, un vídeo o GIF ocupa el lugar de la imagen, y un aviso te dice qué cambió o por qué no se puede reproducir un archivo.
+- **La galería de fondos los muestra todos**: `>wallpaper` es una cuadrícula que recorre la carpeta entera, con vistas previas y con los GIF y vídeos. Dice qué carpeta usa y puedes elegir otra ahí mismo.
+- **Cambio de fondo más rápido**: el archivo se lee una vez en lugar de tres, y el nuevo entra con un fundido. También funcionan Spotlight, una imagen por pantalla y la carpeta Imágenes movida por OneDrive.
+- **Más comandos, y atajos para ellos**: siguiente fondo, vídeo o GIF, carpeta de fondos, iconos del escritorio, idioma del teclado, captura, panel y Administrador de tareas. Ponles tus propias teclas en Ajustes → Atajos. La lista se desplaza, y funcionan Re Pág, Av Pág, Inicio y Fin.
+- **Finalizar tarea desde la barra**: clic derecho en una app y elígelo. Antes pregunta y dice qué app es. Los menús del clic derecho ya no se cierran solos cuando Windows no les da el teclado.
+- **Carpetas de cristal** en el escritorio, con el fondo desenfocado detrás. Siguen estando las del color del tema y las de Windows.
+- **Ajustes en orden**: los fondos, el escritorio y los atajos tienen su propia página, y ninguna opción sale dos veces.
+- **Cristal más limpio**: sin la línea clara ni el cambio de tono donde un panel toca el marco, y el borde del marco ya no se ve dentro de los paneles.
+- **GIF y galería más ligeros**: los GIF se leen mientras se reproducen, y la galería solo guarda las vistas previas cercanas a las que ves.
+
 ## [0.1.99]
 
 ### English
@@ -15,6 +41,7 @@ copia la sección de la versión que se publica a la release de GitHub.
 - **Timer**: 1 to 60 minutes with one click; it can be given more time, and warns you with a sound and a notice.
 - **Settings in order**: new sections for "Desktop & wallpaper" and "Sound & brightness", the effects together, each option in the section it belongs to, and repeated switches gone.
 
+- **Fork updater configuration**: updates for this build are checked against the RustamovAkrom/Norbanner releases and verified with the fork's Tauri updater public key.
 ### Español
 
 - **Centro de control**: pasa el puntero por tu foto en la barra, o haz clic, y lo tienes todo en un panel: Wi-Fi, la música que suena, deslizadores de brillo y volumen, captura, silenciar, Bluetooth, ajustes, un temporizador, y bloquear, suspender, reiniciar, apagar y cerrar sesión. Se adapta a la barra en cualquiera de los cuatro lados, se encoge en pantallas bajas y sigue tu tema, también con cristal líquido.
@@ -86,11 +113,6 @@ copia la sección de la versión que se publica a la release de GitHub.
 
 ### English
 
-- **Fork updater configuration**: updates for this build are checked against the RustamovAkrom/Norbanner releases and verified with the fork's Tauri updater public key.
-
-### Español
-
-- **Configuración del actualizador del fork**: esta versión busca las actualizaciones en las publicaciones de RustamovAkrom/Norbanner y las verifica con la clave pública del actualizador Tauri del fork.
 - **Keyboard language in the bar**: with two or more layouts installed, the bar shows the one in use (ES, EN; LAA or ESP with both Spanish keyboards). Click it to open a bubble and change to another, or to add languages. Turn it off in Settings → Bar → Status icons.
 - **Win+Space is Norbanner's**: it goes to the next keyboard language (with Shift, the previous one) and shows the bubble instead of Windows' switcher.
 - **The Windows key opens the launcher over administrator apps too**: with Task Manager or similar in front, Windows kept the key and opened its own Start menu; Norbanner's launcher now takes its place.
@@ -117,7 +139,6 @@ copia la sección de la versión que se publica a la release de GitHub.
 
 ### English
 
-- **Restored the original multi-section Dashboard**: brought back the full Dashboard layout and section navigation that were missing from the previous released build.
 - **Much lighter while music plays**: the neon frame and the bar used to follow the music by redrawing whole screens 30 times a second, which kept a CPU core busy (7–15% of the machine). They now follow it at 15 frames a second on the Balanced profile (8 on Max performance; Visual keeps 30), and the profile picture's heartbeat beats every 3.5 s instead of every 1.4 s.
 - **Drag from the desktop to pin works**: programs and shortcuts dragged from the desktop onto the bar are pinned (or put in the app folder under the pointer); the bar lights up while you hold them over it.
 - **Readable dashboard meters**: the CPU, memory and disk percentages are bigger, in the text colour and never cut off; the card is a little wider and the GB amounts clearer.
@@ -125,7 +146,6 @@ copia la sección de la versión que se publica a la release de GitHub.
 
 ### Español
 
-- **Se restauró el panel original con varias secciones**: vuelve el diseño completo del panel y la navegación por secciones que faltaban en la versión publicada anteriormente.
 - **Mucho más ligero con música**: el marco neón y la barra seguían la música redibujando las pantallas enteras 30 veces por segundo, lo que mantenía ocupado un núcleo de la CPU (7–15 % del equipo). Ahora la siguen a 15 fotogramas por segundo en el perfil Equilibrado (8 en Máximo rendimiento; Visual mantiene 30), y el latido de la foto de perfil late cada 3,5 s en vez de cada 1,4 s.
 - **Arrastrar desde el escritorio para anclar ya funciona**: los programas y accesos directos arrastrados desde el escritorio a la barra se anclan (o van a la carpeta de apps bajo el puntero); la barra se ilumina mientras los mantienes encima.
 - **Medidores del panel legibles**: los porcentajes de CPU, memoria y disco son más grandes, en color de texto y nunca se cortan; la tarjeta es un poco más ancha y los GB se leen mejor.
