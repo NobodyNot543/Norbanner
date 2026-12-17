@@ -22,7 +22,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const CURRENT_VERSION: u32 = 5;
+pub const CURRENT_VERSION: u32 = 6;
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -1029,6 +1029,24 @@ impl Config {
         {
             self.dashboard.sections = vec!["dashboard".into(), "weather".into()];
         }
+        // Version 6: show the four primary dashboard sections by default.
+        // Upgrade the untouched version-5 compact default, but preserve custom selections.
+        const VERSION_FIVE_DEFAULT_SECTIONS: [&str; 2] = ["dashboard", "weather"];
+        if self.version < 6
+            && self
+                .dashboard
+                .sections
+                .iter()
+                .map(String::as_str)
+                .eq(VERSION_FIVE_DEFAULT_SECTIONS)
+        {
+            self.dashboard.sections = vec![
+                "dashboard".into(),
+                "media".into(),
+                "performance".into(),
+                "weather".into(),
+            ];
+        }
         // 0.1.96 had depth as a style of its own, always without a card and
         // white unless given a colour.
         let desktop = &mut self.desktop;
@@ -1385,7 +1403,7 @@ mod tests {
     }
 
     #[test]
-    fn version_five_compacts_only_the_previous_default_dashboard_sections() {
+    fn version_six_expands_only_the_previous_default_dashboard_sections() {
         let mut config = Config {
             version: 4,
             ..Config::default()
@@ -1421,10 +1439,10 @@ mod tests {
     }
 
     #[test]
-    fn default_dashboard_shows_only_dashboard_and_weather() {
+    fn default_dashboard_shows_the_four_primary_sections() {
         assert_eq!(
             Config::default().dashboard.sections,
-            ["dashboard", "weather"]
+            ["dashboard", "media", "performance", "weather"]
         );
     }
 
