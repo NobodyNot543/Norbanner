@@ -6,6 +6,18 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.2.1]
+
+### English
+
+- **Much less processor while nothing happens**: about a third of what 0.2.0 used, measured with the same settings. Your picture's heartbeat on the bar redrew the whole screen, and now redraws only itself; looking whether Wallpaper Engine is open no longer goes through every program each time.
+- **Less memory**: the depth clock no longer keeps a second full-size copy of the wallpaper, gradients are reused instead of made again for every frame, and what the panels, the gallery and the welcome took goes back to Windows shortly after they close.
+
+### Español
+
+- **Mucho menos procesador cuando no pasa nada**: cerca de un tercio de lo que gastaba la 0.2.0, medido con los mismos ajustes. El latido de tu foto en la barra redibujaba la pantalla entera, y ahora solo se redibuja ella; mirar si Wallpaper Engine está abierto ya no recorre todos los programas cada vez.
+- **Menos memoria**: el reloj con profundidad ya no guarda una segunda copia del fondo a tamaño completo, los degradados se reutilizan en lugar de crearse en cada fotograma, y lo que ocuparon los paneles, la galería y la bienvenida vuelve a Windows poco después de cerrarse.
+
 ## [0.2.0]
 
 ### English
@@ -42,6 +54,7 @@ copia la sección de la versión que se publica a la release de GitHub.
 - **Settings in order**: new sections for "Desktop & wallpaper" and "Sound & brightness", the effects together, each option in the section it belongs to, and repeated switches gone.
 
 - **Fork updater configuration**: updates for this build are checked against the RustamovAkrom/Norbanner releases and verified with the fork's Tauri updater public key.
+
 ### Español
 
 - **Centro de control**: pasa el puntero por tu foto en la barra, o haz clic, y lo tienes todo en un panel: Wi-Fi, la música que suena, deslizadores de brillo y volumen, captura, silenciar, Bluetooth, ajustes, un temporizador, y bloquear, suspender, reiniciar, apagar y cerrar sesión. Se adapta a la barra en cualquiera de los cuatro lados, se encoge en pantallas bajas y sigue tu tema, también con cristal líquido.

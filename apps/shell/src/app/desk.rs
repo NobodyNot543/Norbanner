@@ -489,13 +489,15 @@ impl App {
                 .widgets
                 .iter()
                 .any(|w| w.kind == "lyrics" && w.style == "beautiful");
-        // A video wallpaper plays as smoothly as the screen allows.
+        // Redrawing every desktop layer includes all widgets and glass.
+        // 30 FPS keeps video smooth while avoiding a full-screen redraw at
+        // 60 FPS, which can make interaction and desktop updates stutter.
         let video = self
             .live
             .as_ref()
             .is_some_and(|l| matches!(l, crate::live_wallpaper::Live::Video(_)) && l.moving());
         let every = if video {
-            16
+            33
         } else {
             self.config.appearance.frame_ms(smooth)
         };
@@ -659,7 +661,7 @@ impl App {
                     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                     let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
                 }
-                let subject = norbanner_shell::subject::cut_out(&image);
+                let subject = norbanner_shell::subject::Subject::find(&image);
                 let _ = tx.send(super::Work::Subject(number, subject));
                 super::wake(control);
             });

@@ -48,6 +48,8 @@ pub struct BarState {
     /// The power button (the user's picture) last frame, for the session
     /// bubble.
     pub power: Option<Rect>,
+    /// How much room there is around it, to the items beside it.
+    pub power_room: f32,
     /// The app folders' tiles last frame (with each folder's place), and
     /// the + that makes one.
     pub folder_tiles: Vec<(Rect, usize)>,
@@ -69,6 +71,7 @@ impl Default for BarState {
             battery: None,
             keyboard_layout: None,
             power: None,
+            power_room: 0.0,
             folder_tiles: Vec::new(),
             add_folder: None,
             folder_open: None,
@@ -393,6 +396,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
             Entry::StatusIcons => status_icons(ui, rect, state, along),
             Entry::Power => {
                 state.power = Some(rect);
+                state.power_room = spacing;
                 power_button(ui, rect);
             }
             Entry::Music => music(ui, rect, along),

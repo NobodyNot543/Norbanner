@@ -411,11 +411,21 @@ pub(crate) fn get_with_timeout(
     path: &str,
     timeout_ms: i32,
 ) -> Result<Option<Vec<u8>>, ()> {
-    match request(host, path, timeout_ms) {
-        Some((200, body)) => Ok(Some(body)),
-        Some(_) => Ok(None),
-        None => Err(()),
+    match get_with_status(host, path, timeout_ms) {
+        Ok((200, body)) => Ok(Some(body)),
+        Ok(_) => Ok(None),
+        Err(()) => Err(()),
     }
+}
+
+/// The HTTP status and response body, preserving non-200 responses for
+/// callers that need to distinguish rate limits, redirects and service errors.
+pub(crate) fn get_with_status(
+    host: &str,
+    path: &str,
+    timeout_ms: i32,
+) -> Result<(u32, Vec<u8>), ()> {
+    request(host, path, timeout_ms).ok_or(())
 }
 
 /// The status and, for a 200, the body; `None` on a transport failure.
