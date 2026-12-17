@@ -97,20 +97,23 @@ pub fn fetch(configured: &str) -> Result<Report, String> {
 }
 
 fn auto_location() -> Result<Location, String> {
-    // Ask both IP geolocation services together. Waiting on a failed provider
-    // before starting its fallback made the first weather view needlessly slow.
+    // Ask independent IP geolocation providers together so a blocked or
+    // rate-limited service does not prevent the fallback from succeeding.
     let (tx, rx) = std::sync::mpsc::channel();
-    for (host, lookup) in [
+    for (host, path, lookup) in [
         (
             "ipapi.co",
+            "/json/",
             ipapi_location as fn(Value) -> Result<Location, String>,
         ),
         (
             "ipinfo.io",
+            "/json/",
             ipinfo_location as fn(Value) -> Result<Location, String>,
         ),
         (
             "ipwho.is",
+            "/",
             ipwho_location as fn(Value) -> Result<Location, String>,
         ),
     ] {
@@ -118,7 +121,7 @@ fn auto_location() -> Result<Location, String> {
         let _ = std::thread::Builder::new()
             .name(format!("weather-location-{host}"))
             .spawn(move || {
-                let result = get_json(host, "/json/").and_then(lookup);
+                let result = get_json(host, path).and_then(lookup);
                 let _ = tx.send((host, result));
             });
     }
