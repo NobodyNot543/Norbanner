@@ -190,7 +190,7 @@ jobs:
             -ProductionThumbprint $env:PRODUCTION_THUMBPRINT -ReportDirectory sign/verification-installer -Path $setup
 
       - name: Sign the final production installer for the updater
-        if: steps.signing-lane.outputs.mode == 'Production'
+        if: steps.signing-lane.outputs.mode == 'Production' && steps.signing-lane.outputs.is_fork_release != 'true'
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -215,7 +215,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Explain the test result
-        if: always() && (steps.signing-lane.outputs.mode == 'Test'
+        if: always() && steps.signing-lane.outputs.mode == 'Test'
         shell: pwsh
         run: |
           @'
@@ -225,7 +225,7 @@ jobs:
           '@ >> $env:GITHUB_STEP_SUMMARY
 
       - name: Explain the unsigned test build
-        if: always() && (steps.signing-lane.outputs.mode == 'UnsignedTest'
+        if: always() && steps.signing-lane.outputs.mode == 'UnsignedTest'
         shell: pwsh
         run: |
           @'
