@@ -9,12 +9,9 @@ pub mod clocks;
 pub mod dashboard;
 pub mod drip;
 pub mod folder;
-<<<<<<< HEAD
 pub mod language;
-=======
 pub mod inspector;
 pub mod keyboard;
->>>>>>> upstream/main
 pub mod launcher;
 pub mod lyric_fx;
 pub mod lyrics;
