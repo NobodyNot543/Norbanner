@@ -3,8 +3,8 @@
 //! Unison (Better Lyrics' community lyrics, unison.betterlyrics.org) and on
 //! the Better Lyrics API (api.betterlyrics.org, by boidushya). Only the
 //! title, the artist, the album and the length are sent, and only while the
-//! user has the lyrics island on. Results (found or not) are kept for the
-//! session, so a song is looked up once.
+//! lyrics island, Media page or a desktop widget needs them. Results (found
+//! or not) are kept for the session, so a song is looked up once.
 
 use std::{
     collections::HashMap,

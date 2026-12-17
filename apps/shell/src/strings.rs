@@ -2302,6 +2302,15 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
+        "lyrics_searching",
+        [
+            "Searching for synced lyrics…",
+            "Buscando letra sincronizada…",
+            "Recherche de paroles synchronisées…",
+            "Procurando letras sincronizadas…",
+        ],
+    ),
+    (
         "nothing_lyrics",
         [
             "No lyrics for this song",
