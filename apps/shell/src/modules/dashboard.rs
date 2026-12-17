@@ -78,7 +78,7 @@ impl Page {
                 id: "performance",
                 title: "tab_performance",
                 icon: icons::MEMORY,
-                draw: |ui, area, dash| resources_card(ui, area, dash),
+                draw: |ui, area, dash| performance_page(ui, area, dash),
             },
             Self::Weather => Section {
                 id: "weather",
@@ -116,10 +116,10 @@ struct Section {
 /// the dashboard density scale is applied.
 mod theme {
     pub const TAB_INSET: f32 = 3.0;
-    pub const TAB_WIDTH_EM: f32 = 8.4;
-    pub const TAB_HEIGHT_EM: f32 = 2.45;
-    pub const TAB_TRACK_ALPHA: f32 = 0.48;
-    pub const TAB_ACTIVE_ALPHA: f32 = 0.58;
+    pub const TAB_WIDTH_EM: f32 = 6.4;
+    pub const TAB_HEIGHT_EM: f32 = 2.05;
+    pub const TAB_TRACK_ALPHA: f32 = 0.18;
+    pub const TAB_ACTIVE_ALPHA: f32 = 0.34;
     pub const WORKSPACE_ACTIVE_ALPHA: f32 = 0.34;
     pub const TILE_ALPHA: f32 = 0.42;
     pub const PERFORMANCE_RING_TRACK_ALPHA: f32 = 0.24;
@@ -646,12 +646,18 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let resources_x = calendar.right() + gap;
     let resources = Rect::new(resources_x, row_y, media_x - gap - resources_x, row_h);
     let media = Rect::new(media_x, area.y, l.media_w, area.h);
+    // The compact tile is a navigation affordance; the full report lives on Weather.
     super::weather::summary(ui, weather);
+    ui.click(weather, Action::DashboardPage(Page::Weather));
     user_card(ui, user);
     date_card(ui, date);
     calendar_card(ui, calendar, dash);
+    // Keep dashboard telemetry compact; Performance owns expanded metrics and history.
     short_resources(ui, resources, dash);
+    ui.click(resources, Action::DashboardPage(Page::Performance));
+    // The music card opens the dedicated player when its controls are not hit.
     dashboard_media(ui, media);
+    ui.click(media, Action::DashboardPage(Page::Media));
 }
 
 /// The dashboard's compact media controls. Kept local because the shared
@@ -1939,6 +1945,121 @@ fn resources_card(ui: &mut Ui, rect: Rect, dash: &DashState) {
         "tiles" => resources_tiles(ui, rect, dash),
         "caelestia" => resources_caelestia(ui, rect, dash),
         _ => resources_rings(ui, rect, dash),
+    }
+}
+
+/// Expanded system telemetry; the dashboard keeps only the three quick gauges.
+fn performance_page(ui: &mut Ui, area: Rect, dash: &DashState) {
+    let t = *ui.t;
+    let pal = *ui.pal;
+    let gap = t.spacing.medium;
+    let heading_h = t.font.normal * 2.4;
+    ui.p.text(
+        word("tab_performance"),
+        Rect::new(area.x, area.y, area.w, heading_h),
+        TextStyle::new(t.font.large).weight(650.0),
+        pal.on_surface,
+    );
+
+    let body_y = area.y + heading_h + gap;
+    let body_h = (area.h - heading_h - gap).max(1.0);
+    let network_h = (body_h * 0.27).max(t.font.normal * 3.5).min(body_h * 0.42);
+    let metrics_h = (body_h - network_h - gap).max(1.0);
+    resources_card(ui, Rect::new(area.x, body_y, area.w, metrics_h), dash);
+    network_telemetry(
+        ui,
+        Rect::new(area.x, body_y + metrics_h + gap, area.w, network_h),
+    );
+}
+
+fn network_telemetry(ui: &mut Ui, rect: Rect) {
+    let t = *ui.t;
+    let pal = *ui.pal;
+    let usage = ui.state.usage;
+
+    // Match the other dashboard cards: one Liquid Glass surface with
+    // a softly elevated inner tile for the actual telemetry content.
+    ui.card(rect, t.rounding.extra_large);
+    let inner = rect.inset(t.padding.medium);
+    ui.p.rect(
+        inner,
+        t.rounding.large,
+        pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
+    );
+
+    let content = inner.inset(t.padding.medium);
+    let title_h = t.font.normal * 1.5;
+    let title = Rect::new(content.x, content.y, content.w, title_h);
+    ui.p.text(
+        "Network activity",
+        title,
+        TextStyle::new(t.font.normal).weight(600.0),
+        pal.on_surface,
+    );
+
+    let body_y = title.bottom() + t.spacing.small;
+    let body_h = (content.bottom() - body_y).max(1.0);
+    let chart_w = content.w * 0.48;
+    let chart = Rect::new(content.x, body_y, chart_w, body_h);
+    let samples = usage.network_history;
+    let count = samples.len().max(1) as f32;
+    let bar_gap = t.spacing.extra_small.min(chart.w / (count * 2.0)).max(1.0);
+    let bar_w = ((chart.w - bar_gap * (count - 1.0)) / count).max(1.0);
+
+    for (index, sample) in samples.iter().copied().enumerate() {
+        let height = chart.h * sample.clamp(0.0, 1.0);
+        if height > 0.0 {
+            let x = chart.x + index as f32 * (bar_w + bar_gap);
+            ui.p.rect(
+                Rect::new(x, chart.bottom() - height, bar_w, height),
+                bar_w / 2.0,
+                pal.primary.with_alpha(0.78),
+            );
+        }
+    }
+
+    let divider_x = chart.right() + t.padding.medium;
+    let info_x = divider_x + t.padding.small;
+    let info_w = (content.right() - info_x).max(1.0);
+    ui.p.line(
+        (divider_x, body_y + t.spacing.extra_small),
+        (divider_x, chart.bottom() - t.spacing.extra_small),
+        1.0,
+        pal.outline_variant.with_alpha(0.45),
+    );
+
+    let rate = |value: Option<u64>| {
+        value.map_or_else(
+            || "—".to_string(),
+            |bytes| format!("{}/s", norbanner_shell::sysinfo::format_bytes(bytes)),
+        )
+    };
+    let threads = usage
+        .cpu_threads
+        .map_or_else(|| "—".to_string(), |n| n.to_string());
+    let uptime = format_uptime(Duration::from_secs(usage.uptime_seconds));
+    let rows = [
+        ("RX", rate(usage.network_rx_per_second)),
+        ("TX", rate(usage.network_tx_per_second)),
+        ("Threads", threads),
+        ("Uptime", uptime),
+    ];
+    let row_h = body_h / rows.len() as f32;
+    for (index, (label, value)) in rows.iter().enumerate() {
+        let y = body_y + index as f32 * row_h;
+        let row = Rect::new(info_x, y, info_w, row_h);
+        ui.p.text(
+            label,
+            Rect::new(row.x, row.y, row.w * 0.38, row.h),
+            TextStyle::new(t.font.smaller).weight(500.0),
+            pal.on_surface_variant,
+        );
+        ui.p.text(
+            value,
+            Rect::new(row.x + row.w * 0.38, row.y, row.w * 0.62, row.h),
+            TextStyle::new(t.font.smaller).weight(600.0),
+            pal.on_surface,
+        );
     }
 }
 
