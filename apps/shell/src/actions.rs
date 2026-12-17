@@ -118,7 +118,6 @@ pub enum Action {
     SetKeyboard(isize),
     /// Windows' settings for languages and keyboards.
     OpenKeyboardSettings,
-
     /// Looks for Bluetooth devices nearby.
     BluetoothSearch,
     /// Turns the Bluetooth radio on or off.
@@ -166,7 +165,18 @@ pub enum Action {
     /// Something done to the desktop's widgets.
     Desk(Desk),
     CalendarMonth(i32),
+    /// Puts this picture, GIF or video on the desktop.
     SetWallpaper(std::path::PathBuf),
+    /// The wallpaper after the one set now, in the wallpapers folder.
+    NextWallpaper,
+    /// Asks for a GIF or a video to play as the wallpaper.
+    PickLiveWallpaper,
+    /// Takes the animated wallpaper off.
+    StopLiveWallpaper,
+    /// Asks for the folder the wallpaper gallery lists.
+    ChooseWallpaperFolder,
+    /// Shows or hides the desktop's icons.
+    ToggleDesktopIcons,
     SetVariant(String),
     SetMode(bool),
     CopyText(String),
