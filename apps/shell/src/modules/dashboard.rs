@@ -2035,13 +2035,21 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
     let half_w = ((content.w - gap) / 2.0).max(1.0);
     let rate = |bytes: Option<u64>| {
         bytes.map_or_else(
-            || "Waiting for sample".to_string(),
+            || "—".to_string(),
             |value| format!("{}/s", norbanner_shell::sysinfo::format_bytes(value)),
         )
     };
     let metrics = [
-        (word("network_rx"), rate(usage.network_rx_per_second), pal.primary),
-        (word("network_tx"), rate(usage.network_tx_per_second), pal.secondary),
+        (
+            word("network_rx"),
+            rate(usage.network_rx_per_second),
+            pal.primary,
+        ),
+        (
+            word("network_tx"),
+            rate(usage.network_tx_per_second),
+            pal.secondary,
+        ),
     ];
 
     for (index, (label, value, accent)) in metrics.iter().enumerate() {
