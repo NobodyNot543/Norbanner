@@ -1015,7 +1015,12 @@ impl Config {
         const PREVIOUS_DEFAULT_SECTIONS: [&str; 5] =
             ["dashboard", "media", "performance", "weather", "workspaces"];
         if self.version < 5
-            && self.dashboard.sections.iter().map(String::as_str).eq(PREVIOUS_DEFAULT_SECTIONS)
+            && self
+                .dashboard
+                .sections
+                .iter()
+                .map(String::as_str)
+                .eq(PREVIOUS_DEFAULT_SECTIONS)
         {
             self.dashboard.sections = vec!["dashboard".into(), "weather".into()];
         }
@@ -1375,16 +1380,10 @@ mod tests {
     fn version_five_compacts_only_the_previous_default_dashboard_sections() {
         let mut config = Config::default();
         config.version = 4;
-        config.dashboard.sections = [
-            "dashboard",
-            "media",
-            "performance",
-            "weather",
-            "workspaces",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect();
+        config.dashboard.sections = ["dashboard", "media", "performance", "weather", "workspaces"]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
 
         let config = config.sanitized();
 
