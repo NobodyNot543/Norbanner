@@ -1188,11 +1188,21 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let stroke = (ring * 0.105).max(2.0);
     for i in 0..3 {
         let row = Rect::new(area.x, area.y + (row_h + gap) * i as f32, area.w, row_h);
-        ui.p.rect(
-            row,
-            t.rounding.medium,
-            pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
-        );
+        if !ui.config.theme.liquid_glass {
+            ui.p.rect(
+                row,
+                t.rounding.medium,
+                pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
+            );
+        } else if i > 0 {
+            let separator_y = row.y - gap * 0.5;
+            ui.p.line(
+                (area.x + t.padding.medium, separator_y),
+                (area.right() - t.padding.medium, separator_y),
+                1.0,
+                pal.outline_variant.with_alpha(0.16),
+            );
+        }
         let (cx, cy) = (row.x + t.padding.medium + ring / 2.0, row.center().1);
         let radius = (ring - stroke) / 2.0;
         ui.p.arc(
@@ -1963,7 +1973,16 @@ fn performance_page(ui: &mut Ui, area: Rect, dash: &DashState) {
 
     let body_y = area.y + heading_h + gap;
     let body_h = (area.h - heading_h - gap).max(1.0);
-    let network_h = (body_h * 0.27).max(t.font.normal * 3.5).min(body_h * 0.42);
+    // Give the network panel enough vertical room for readable rates and a
+    // real traffic history instead of squeezing four labels into one line.
+    let network_ratio = if area.w < t.font.normal * 38.0 {
+        0.48
+    } else {
+        0.38
+    };
+    let network_h = (body_h * network_ratio)
+        .max(t.font.normal * 7.0)
+        .min(body_h * 0.52);
     let metrics_h = (body_h - network_h - gap).max(1.0);
     resources_card(ui, Rect::new(area.x, body_y, area.w, metrics_h), dash);
     network_telemetry(
@@ -1977,106 +1996,158 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
     let pal = *ui.pal;
     let usage = ui.state.usage;
 
-    // Use the same single card surface as the dashboard's other sections.
-    // Avoid a second opaque tile: it made this panel look detached from the
-    // CPU, memory and storage cards.
+    // One glass surface only. The values, chart and secondary metadata are
+    // deliberately unboxed so they read as one coherent telemetry component.
     ui.card(rect, t.rounding.extra_large);
     let content = rect.inset(t.padding.large);
     let title_h = t.font.normal * 1.45;
+    let meta = format!(
+        "{} threads  ·  {}",
+        usage
+            .cpu_threads
+            .map_or_else(|| "—".to_string(), |count| count.to_string()),
+        compact_uptime(usage.uptime_seconds)
+    );
+    let meta_style = TextStyle::new(t.font.smaller * 0.88);
+    let meta_w = ui.p.measure(&meta, meta_style).0.min(content.w * 0.40);
+    let header_gap = t.spacing.small;
+    let title_w = (content.w - meta_w - header_gap).max(1.0);
+    let title = Rect::new(content.x, content.y, title_w, title_h);
     ui.p.text(
         word("network_activity"),
-        Rect::new(content.x, content.y, content.w, title_h),
+        title,
         TextStyle::new(t.font.normal).weight(650.0),
         pal.on_surface,
     );
 
-    let body_y = content.y + title_h + t.spacing.small;
-    let body_h = (content.bottom() - body_y).max(1.0);
-    let chart_w = content.w * 0.34;
-    let chart = Rect::new(content.x, body_y, chart_w, body_h);
+    ui.p.text(
+        &meta,
+        Rect::new(content.right() - meta_w, content.y, meta_w, title_h),
+        meta_style,
+        pal.on_surface_variant,
+    );
+
+    let gap = t.spacing.medium;
+    let rates_y = content.y + title_h + t.spacing.small;
+    let chart_h = (content.h * 0.30).clamp(t.font.smaller * 1.5, t.font.normal * 2.8);
+    let rates_h = (content.bottom() - rates_y - chart_h - t.spacing.small).max(1.0);
+    let stacked = content.w < t.font.normal * 38.0;
+    let half_w = ((content.w - gap) / 2.0).max(1.0);
+    let rate = |bytes: Option<u64>| {
+        bytes.map_or_else(
+            || "—".to_string(),
+            |value| format!("{}/s", norbanner_shell::sysinfo::format_bytes(value)),
+        )
+    };
+    let metrics = [
+        (
+            word("network_rx"),
+            rate(usage.network_rx_per_second),
+            pal.primary,
+        ),
+        (
+            word("network_tx"),
+            rate(usage.network_tx_per_second),
+            pal.secondary,
+        ),
+    ];
+
+    for (index, (label, value, accent)) in metrics.iter().enumerate() {
+        let (x, y, width, height) = if stacked {
+            (
+                content.x,
+                rates_y + index as f32 * (rates_h * 0.5 + t.spacing.extra_small),
+                content.w,
+                (rates_h * 0.5).max(1.0),
+            )
+        } else {
+            (
+                content.x + index as f32 * (half_w + gap),
+                rates_y,
+                half_w,
+                rates_h,
+            )
+        };
+        let cell = Rect::new(x, y, width, height);
+        let label_h = (t.font.smaller * 1.15).min(cell.h * 0.42);
+        let value_rect = Rect::new(
+            cell.x,
+            cell.y + label_h,
+            cell.w,
+            (cell.h - label_h).max(1.0),
+        );
+        ui.p.text(
+            label,
+            Rect::new(cell.x, cell.y, cell.w, label_h),
+            TextStyle::new(t.font.smaller * 0.9).weight(550.0),
+            pal.on_surface_variant,
+        );
+        let mut value_style = TextStyle::new(t.font.normal * 1.08).weight(700.0);
+        let measured = ui.p.measure(value, value_style).0;
+        if measured > value_rect.w {
+            value_style.size *= (value_rect.w / measured).clamp(0.68, 1.0);
+        }
+        ui.p.text(value, value_rect, value_style, *accent);
+    }
+
+    // Combined RX+TX history is intentionally labelled as total traffic:
+    // the sampler currently exposes one normalized combined history series.
+    let chart_y = content.bottom() - chart_h;
+    let history_label_h = t.font.smaller * 0.95;
+    ui.p.text(
+        word("network_traffic_history"),
+        Rect::new(content.x, chart_y, content.w, history_label_h),
+        TextStyle::new(t.font.smaller * 0.78),
+        pal.on_surface_variant,
+    );
+    let chart = Rect::new(
+        content.x,
+        chart_y + history_label_h,
+        content.w,
+        (chart_h - history_label_h).max(1.0),
+    );
+    let baseline = chart.bottom() - t.spacing.extra_small * 0.35;
+    ui.p.line(
+        (chart.x, baseline),
+        (chart.right(), baseline),
+        1.0,
+        pal.outline_variant.with_alpha(0.28),
+    );
     let samples = usage.network_history;
-    let count = samples.len() as f32;
+    let count = samples.len().max(1) as f32;
     let bar_gap = (t.spacing.extra_small * 0.65)
         .min(chart.w / (count * 2.0))
         .max(1.0);
     let bar_w = ((chart.w - bar_gap * (count - 1.0)) / count).max(1.0);
-    let baseline = chart.bottom() - t.spacing.extra_small;
     for (index, sample) in samples.iter().copied().enumerate() {
-        let height = (chart.h * sample.clamp(0.0, 1.0)).max(if sample > 0.0 { 2.0 } else { 0.0 });
-        if height > 0.0 {
-            let x = chart.x + index as f32 * (bar_w + bar_gap);
-            ui.p.rect(
-                Rect::new(x, baseline - height, bar_w, height),
-                bar_w / 2.0,
-                pal.primary.with_alpha(0.82),
-            );
-        }
-    }
-
-    let divider_x = chart.right() + t.padding.medium;
-    ui.p.line(
-        (divider_x, body_y + t.spacing.extra_small),
-        (divider_x, baseline),
-        1.0,
-        pal.outline_variant.with_alpha(0.42),
-    );
-
-    let info_x = divider_x + t.padding.medium;
-    let info_w = (content.right() - info_x).max(1.0);
-    let cell_gap_x = t.spacing.large;
-    let cell_gap_y = t.spacing.small;
-    let cell_w = ((info_w - cell_gap_x) / 2.0).max(1.0);
-    let cell_h = ((body_h - cell_gap_y) / 2.0).max(1.0);
-    let rate = |value: Option<u64>| {
-        value.map_or_else(
-            || "—".to_string(),
-            |bytes| format!("{}/s", norbanner_shell::sysinfo::format_bytes(bytes)),
-        )
-    };
-    let uptime = {
-        let total = usage.uptime_seconds;
-        let days = total / 86_400;
-        let hours = (total % 86_400) / 3_600;
-        let minutes = (total % 3_600) / 60;
-        if days > 0 {
-            format!("{days}d {hours}h")
-        } else if hours > 0 {
-            format!("{hours}h {minutes}m")
+        let normalized = if sample.is_finite() {
+            sample.clamp(0.0, 1.0)
         } else {
-            format!("{minutes}m")
+            0.0
+        };
+        if normalized <= 0.0 {
+            continue;
         }
-    };
-    let metrics = [
-        (word("network_rx"), rate(usage.network_rx_per_second)),
-        (word("network_tx"), rate(usage.network_tx_per_second)),
-        (
-            word("logical_threads"),
-            usage
-                .cpu_threads
-                .map_or_else(|| "—".to_string(), |n| n.to_string()),
-        ),
-        (word("system_uptime"), uptime),
-    ];
-    for (index, (label, value)) in metrics.iter().enumerate() {
-        let column = index % 2;
-        let row = index / 2;
-        let x = info_x + column as f32 * (cell_w + cell_gap_x);
-        let y = body_y + row as f32 * (cell_h + cell_gap_y);
-        let cell = Rect::new(x, y, cell_w, cell_h);
-        let label_h = (t.font.smaller * 1.05).min(cell.h * 0.42);
-        let value_h = (cell.h - label_h).max(1.0);
-        ui.p.text(
-            label,
-            Rect::new(cell.x, cell.y, cell.w, label_h),
-            TextStyle::new(t.font.smaller * 0.88).weight(500.0),
-            pal.on_surface_variant,
+        let height = (chart.h * normalized).max(2.0);
+        let x = chart.x + index as f32 * (bar_w + bar_gap);
+        ui.p.rect(
+            Rect::new(x, baseline - height, bar_w, height),
+            bar_w / 2.0,
+            pal.primary.with_alpha(0.72),
         );
-        ui.p.text(
-            value,
-            Rect::new(cell.x, cell.y + label_h, cell.w, value_h),
-            TextStyle::new(t.font.normal * 0.92).weight(650.0),
-            pal.on_surface,
-        );
+    }
+}
+
+fn compact_uptime(seconds: u64) -> String {
+    let days = seconds / 86_400;
+    let hours = (seconds % 86_400) / 3_600;
+    let minutes = (seconds % 3_600) / 60;
+    if days > 0 {
+        format!("{days}d {hours}h")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else {
+        format!("{minutes}m")
     }
 }
 
