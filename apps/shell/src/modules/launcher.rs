@@ -2170,7 +2170,7 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
             );
         }
         ui.p.rect(
-            visual_card,
+            visual,
             t.rounding.small,
             if selected {
                 pal.primary_container.with_alpha(0.62)
@@ -2182,10 +2182,9 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
         );
         if selected && style == GalleryStyle::Neon {
             ui.p.rect(
-                visual_card.inset(1.5 * m.d),
+                visual.inset(1.5 * m.d),
                 t.rounding.small,
                 pal.primary.with_alpha(0.10),
-                4.0 * m.d,
             );
         }
 
