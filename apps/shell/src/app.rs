@@ -3093,7 +3093,7 @@ impl App {
                 screen.session.set(false, scale, now);
                 screen.battery.set(false, scale, now);
                 screen.keyboard.set(false, scale, now);
-            screen.keyboard_until = None;
+                screen.keyboard_until = None;
                 screen
                     .dash_state
                     .select(crate::modules::dashboard::Page::Dashboard, now);
