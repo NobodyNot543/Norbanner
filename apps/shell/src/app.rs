@@ -1868,12 +1868,8 @@ impl App {
         self.state.volume = self.audio.as_mut().and_then(AudioWatch::volume);
         self.state.media = self.media.as_ref().and_then(media::Watch::snapshot);
         self.update_ambient();
-<<<<<<< HEAD
-        self.state.kb_layout = system::input_language();
-        self.refresh_keyboard_picker_layout();
-=======
         self.refresh_keyboard();
->>>>>>> upstream/main
+
         self.refresh_lock_keys();
         self.refresh_desktops();
         self.refresh_active();
@@ -3118,13 +3114,8 @@ impl App {
     // ---- drawers -------------------------------------------------------
 
     fn open_keyboard_drawer(&mut self, index: usize, launcher: bool) {
-<<<<<<< HEAD
-        self.language_context = None;
-        self.state.keyboard_layouts.clear();
-        self.state.kb_layout_handle = None;
-=======
         self.close_keyboard_languages();
->>>>>>> upstream/main
+
         let now = Instant::now();
         let scale = self.config.appearance.anim();
         for (i, screen) in self.screens.iter_mut().enumerate() {
@@ -3257,42 +3248,6 @@ impl App {
         self.wifi_work(|| None);
     }
 
-<<<<<<< HEAD
-    /// Opens the language picker while retaining the original input target.
-    fn toggle_language_picker(&mut self) {
-        if self.screens.iter().any(|screen| screen.language.wanted) {
-            self.close_keyboard_drawers();
-            return;
-        }
-        let Some(context) = norbanner_shell::keyboard::Context::current() else {
-            norbanner_shell::log::line("language picker: no foreground input target");
-            return;
-        };
-        let Some(index) = self.pointer_screen() else {
-            return;
-        };
-        let layouts = norbanner_shell::keyboard::layouts("Keyboard");
-        if layouts.is_empty() {
-            norbanner_shell::log::line("language picker: Windows returned no installed layouts");
-            return;
-        }
-        self.close_keyboard_drawers();
-        self.language_context = Some(context);
-        self.state.keyboard_layouts = layouts;
-        self.state.kb_layout_handle = Some(context.layout);
-        let (scale, now) = (self.config.appearance.anim(), Instant::now());
-        let screen = &mut self.screens[index];
-        screen.language.set(true, scale, now);
-        screen.set_activatable(true);
-        screen.dirty = true;
-        let (hwnd, id) = (screen.hwnd, screen.id());
-        let front = tracker::foreground_window();
-        if !self.screens.iter().any(|screen| screen.id() == front) {
-            self.previous_front = front;
-        }
-        self.keyboard = Some(id);
-        take_focus(hwnd);
-=======
     /// Gives the keyboard back to the app a panel of the shell took it from.
     fn return_focus(&mut self) {
         let front = tracker::foreground_window();
@@ -3494,7 +3449,7 @@ impl App {
         unsafe {
             SetTimer(Some(self.control), TIMER_START, 40, None);
         }
->>>>>>> upstream/main
+
     }
 
     /// Opens the battery panel on the pointer's screen, or closes it.
@@ -4443,20 +4398,6 @@ impl App {
             }
             Action::ToggleBluetooth => self.toggle_bluetooth(),
             Action::ToggleBattery => self.toggle_battery(),
-<<<<<<< HEAD
-            Action::ToggleLanguagePicker => self.toggle_language_picker(),
-            Action::SelectKeyboardLayout(layout) => {
-                if let Some(context) = self.language_context {
-                    match context.request(layout) {
-                        Ok(()) => self.close_keyboard_drawers(),
-                        Err(error) => {
-                            norbanner_shell::log::line(&format!(
-                                "keyboard layout change failed: {error}"
-                            ));
-                        }
-                    }
-                }
-=======
             Action::ToggleKeyboard => self.toggle_keyboard(),
             Action::SetKeyboard(layout) => {
                 self.set_keyboard(layout);
@@ -4466,7 +4407,7 @@ impl App {
             Action::OpenKeyboardSettings => {
                 self.close_keyboard_languages();
                 open_uri("ms-settings:regionlanguage");
->>>>>>> upstream/main
+
             }
             Action::BluetoothSearch => {
                 if !self.state.bt_panel.searching {
@@ -5821,12 +5762,10 @@ impl App {
                     }
                     self.mark_all_dirty();
                 }
-<<<<<<< HEAD
                 Work::DeskItems(items, layout) => {
                     self.desk_items_loading = false;
                     self.desk_items_arrived(items, &layout);
-=======
-                Work::DeskItems(items, layout) => self.desk_items_arrived(items, &layout),
+                },
                 Work::ShelfThumb(path, image) => {
                     if let Some(image) = image
                         && self.state.shelf.items.contains(&path)
@@ -5834,7 +5773,7 @@ impl App {
                         self.state.shelf.thumbs.insert(path, Arc::new(image));
                         self.mark_all_dirty();
                     }
->>>>>>> upstream/main
+
                 }
                 Work::WallThumb(path, image) => {
                     self.launcher.thumbs.insert(path, image.map(Arc::new));
