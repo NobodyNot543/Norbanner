@@ -24,7 +24,7 @@ use crate::{
 };
 use norbanner_core::{calendar, geom::Rect};
 use std::{
-    sync::Mutex,
+    sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
