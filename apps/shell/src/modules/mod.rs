@@ -9,7 +9,6 @@ pub mod clocks;
 pub mod dashboard;
 pub mod drip;
 pub mod folder;
-pub mod language;
 pub mod inspector;
 pub mod keyboard;
 pub mod launcher;
