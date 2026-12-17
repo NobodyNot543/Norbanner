@@ -6,8 +6,6 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
-<<<<<<< HEAD
-=======
 ## [0.1.98]
 
 ### English
@@ -68,18 +66,15 @@ copia la sección de la versión que se publica a la release de GitHub.
 - **Un apartado para archivos en el panel de arriba**: arrastra archivos para tenerlos a mano y arrástralos desde ahí a una carpeta u otra app cuando quieras. Los originales no se mueven; la × quita uno del apartado.
 - **Batería cargando más limpia**: un rayo pequeño dentro de la batería, acostado con la barra arriba o abajo y de pie con la barra a un lado, en vez de otra batería dibujada encima.
 
->>>>>>> upstream/main
 ## [0.1.94]
 
 ### English
 
-<<<<<<< HEAD
 - **Fork updater configuration**: updates for this build are checked against the RustamovAkrom/Norbanner releases and verified with the fork's Tauri updater public key.
 
 ### Español
 
 - **Configuración del actualizador del fork**: esta versión busca las actualizaciones en las publicaciones de RustamovAkrom/Norbanner y las verifica con la clave pública del actualizador Tauri del fork.
-=======
 - **Keyboard language in the bar**: with two or more layouts installed, the bar shows the one in use (ES, EN; LAA or ESP with both Spanish keyboards). Click it to open a bubble and change to another, or to add languages. Turn it off in Settings → Bar → Status icons.
 - **Win+Space is Norbanner's**: it goes to the next keyboard language (with Shift, the previous one) and shows the bubble instead of Windows' switcher.
 - **The Windows key opens the launcher over administrator apps too**: with Task Manager or similar in front, Windows kept the key and opened its own Start menu; Norbanner's launcher now takes its place.
@@ -101,7 +96,6 @@ copia la sección de la versión que se publica a la release de GitHub.
 - Al cerrar el lanzador, el teclado vuelve a la app que estabas usando.
 - El panel de la batería vuelve a tener fondo.
 - Se han quitado la mascota de la barra y sus ajustes.
->>>>>>> upstream/main
 
 ## [0.1.93]
 
