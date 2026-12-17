@@ -660,6 +660,79 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     ui.click(media, Action::DashboardPage(Page::Media));
 }
 
+/// Draw the shared circular album-art visualizer used by the compact
+/// dashboard player and the full Media page. Spectrum samples drive the
+/// radial bars; the outer progress arc follows the actual media timeline.
+struct CoverVisualizer<'a> {
+    accent: norbanner_theme::Color,
+    muted: norbanner_theme::Color,
+    bands: &'a [f32],
+    playing: bool,
+    progress: Option<f32>,
+}
+
+fn draw_cover_visualizer(
+    ui: &mut Ui,
+    center: (f32, f32),
+    cover_side: f32,
+    visualizer: CoverVisualizer<'_>,
+) {
+    let CoverVisualizer {
+        accent,
+        muted,
+        bands,
+        playing,
+        progress,
+    } = visualizer;
+    let (cx, cy) = center;
+    let orbit_radius = cover_side * 0.59;
+    let orbit_width = (cover_side * 0.012).max(1.5);
+    ui.p.arc(
+        cx,
+        cy,
+        orbit_radius,
+        0.0,
+        std::f32::consts::TAU,
+        orbit_width,
+        muted.with_alpha(0.18),
+    );
+    if let Some(progress) = progress.filter(|value| *value > 0.001) {
+        ui.p.arc(
+            cx,
+            cy,
+            orbit_radius,
+            -std::f32::consts::FRAC_PI_2,
+            -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * progress.clamp(0.0, 1.0),
+            orbit_width * 1.25,
+            accent.with_alpha(0.94),
+        );
+    }
+
+    let count = 64;
+    for index in 0..count {
+        let angle =
+            std::f32::consts::TAU * index as f32 / count as f32 - std::f32::consts::FRAC_PI_2;
+        let sample = if bands.is_empty() {
+            0.0
+        } else {
+            bands[index * bands.len() / count].clamp(0.0, 1.0)
+        };
+        let level = if playing { sample } else { 0.035 };
+        let inner = cover_side * 0.535;
+        let outer = inner + cover_side * (0.018 + level * 0.075);
+        ui.p.line(
+            (cx + angle.cos() * inner, cy + angle.sin() * inner),
+            (cx + angle.cos() * outer, cy + angle.sin() * outer),
+            (cover_side * 0.009).max(1.1),
+            accent.with_alpha(if playing && level > 0.06 {
+                0.52 + level * 0.46
+            } else {
+                0.30
+            }),
+        );
+    }
+}
+
 /// The dashboard's compact media controls. Kept local because the shared
 /// widget transport is private to the widgets module in current Norbanner.
 fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
@@ -730,8 +803,8 @@ fn media_page(ui: &mut Ui, area: Rect) {
 
     let inner = area.inset(t.padding.large);
     let gap = t.spacing.extra_large;
-    let cover_w = inner.w * 0.27;
-    let lyrics_w = inner.w * 0.27;
+    let cover_w = inner.w * 0.34;
+    let lyrics_w = inner.w * 0.23;
     let details_w = (inner.w - cover_w - lyrics_w - gap * 2.0).max(1.0);
     let cover_area = Rect::new(inner.x, inner.y, cover_w, inner.h);
     let details = Rect::new(cover_area.right() + gap, inner.y, details_w, inner.h);
@@ -742,7 +815,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
     // Cover visualiser: artwork stays the visual anchor while the outer
     // sound-reactive ticks frame the cover without duplicating the seek line.
     let (cx, cy) = cover_area.center();
-    let cover_side = (cover_area.w * 0.72).min(cover_area.h * 0.72).max(1.0);
+    let cover_side = (cover_area.w * 0.88).min(cover_area.h * 0.62).max(1.0);
     let cover_rect = Rect::new(
         cx - cover_side * 0.5,
         cy - cover_side * 0.5,
@@ -750,27 +823,26 @@ fn media_page(ui: &mut Ui, area: Rect) {
         cover_side,
     );
     let bands = &ui.state.spectrum.bands;
-    for i in 0..40 {
-        let angle = std::f32::consts::TAU * i as f32 / 40.0 - std::f32::consts::FRAC_PI_2;
-        let band = if bands.is_empty() {
-            0.0
-        } else {
-            bands[i * bands.len() / 40].clamp(0.0, 1.0)
-        };
-        let level = if track.is_some_and(|track| track.playing) {
-            band
+    let media_progress = track.and_then(|track| track.timeline).map(|timeline| {
+        let duration = timeline.duration.as_secs_f32();
+        if duration > 0.0 {
+            (timeline.position_at(ui.now).as_secs_f32() / duration).clamp(0.0, 1.0)
         } else {
             0.0
-        };
-        let from = cover_side * 0.54;
-        let to = from + t.spacing.extra_small + level * t.padding.small;
-        ui.p.line(
-            (cx + angle.cos() * from, cy + angle.sin() * from),
-            (cx + angle.cos() * to, cy + angle.sin() * to),
-            (cover_side * 0.009).max(1.0),
-            accent.with_alpha(if level > 0.03 { 0.9 } else { 0.32 }),
-        );
-    }
+        }
+    });
+    draw_cover_visualizer(
+        ui,
+        (cx, cy),
+        cover_side,
+        CoverVisualizer {
+            accent,
+            muted: pal.on_surface,
+            bands,
+            playing: track.is_some_and(|track| track.playing),
+            progress: media_progress,
+        },
+    );
     if let Some(art) = track.and_then(|track| track.artwork.as_ref()) {
         ui.p.image(
             state::image_key(&format!(
@@ -808,17 +880,22 @@ fn media_page(ui: &mut Ui, area: Rect) {
     });
     let title_size = t.font.large * 1.18;
     let title_y = content.y + content.h * 0.17;
+    let mut media_title_style = TextStyle::new(title_size).weight(700.0).center();
+    let measured_title = ui.p.measure(title, media_title_style).0;
+    if measured_title > content.w {
+        media_title_style.size *= (content.w / measured_title).clamp(0.68, 1.0);
+    }
     ui.p.text(
         title,
         Rect::new(content.x, title_y, content.w, title_size * 1.65),
-        TextStyle::new(title_size).weight(700.0),
+        media_title_style,
         pal.on_surface,
     );
     let metadata_y = title_y + title_size * 1.75;
     ui.p.text(
         artist,
         Rect::new(content.x, metadata_y, content.w, t.font.normal * 1.5),
-        TextStyle::new(t.font.normal).weight(550.0),
+        TextStyle::new(t.font.normal).weight(550.0).center(),
         pal.on_surface,
     );
     if let Some(track) = track {
@@ -835,7 +912,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
                 content.w,
                 t.font.smaller * 1.45,
             ),
-            TextStyle::new(t.font.smaller),
+            TextStyle::new(t.font.smaller).center(),
             pal.on_surface_variant,
         );
     }
@@ -883,48 +960,32 @@ fn media_page(ui: &mut Ui, area: Rect) {
         pal.on_surface_variant,
     );
 
-    let wave = Rect::new(
-        content.x,
-        time_y + t.font.normal * 1.55,
-        content.w,
-        (t.dash_progress * 0.8).max(4.0),
-    );
     let progress = if duration > 0.0 {
         (position / duration).clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let samples = 64;
-    let wave_y = wave.y + wave.h * 0.5;
-    let points: Vec<(f32, f32)> = (0..=samples)
-        .map(|i| {
-            let u = i as f32 / samples as f32;
-            let shape = (u * std::f32::consts::TAU * 3.0).sin() * 0.34
-                + (u * std::f32::consts::TAU * 6.0).sin() * 0.12;
-            (wave.x + wave.w * u, wave_y - shape * wave.h)
-        })
-        .collect();
-    for pair in points.windows(2) {
-        let mid = (pair[0].0 + pair[1].0) * 0.5;
-        let active = duration > 0.0 && (mid - wave.x) / wave.w <= progress;
-        ui.p.line(
-            pair[0],
-            pair[1],
-            wave.h.max(2.0) * 0.32,
-            if active {
-                accent
-            } else {
-                pal.on_surface_variant.with_alpha(0.42)
-            },
+    let seek = Rect::new(
+        content.x,
+        time_y + t.font.normal * 1.55,
+        content.w,
+        (t.dash_progress * 0.62).max(3.0),
+    );
+    ui.p.rect(seek, seek.h / 2.0, pal.on_surface_variant.with_alpha(0.22));
+    if progress > 0.0 {
+        ui.p.rect(
+            Rect::new(seek.x, seek.y, (seek.w * progress).max(seek.h), seek.h),
+            seek.h / 2.0,
+            accent,
         );
     }
     if track.is_some_and(|track| track.can_seek) && duration > 0.0 {
         ui.hslider(
             Rect::new(
-                wave.x,
-                wave.y - t.padding.small,
-                wave.w,
-                wave.h + t.padding.small * 2.0,
+                seek.x,
+                seek.y - t.padding.small,
+                seek.w,
+                seek.h + t.padding.small * 2.0,
             ),
             Slider::MediaSeek,
         );
@@ -1277,47 +1338,33 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
     let area = rect.inset(t.padding.large);
     let track = ui.state.media.as_ref();
     let accent = ui.state.cover_color.unwrap_or(pal.primary);
-    let cover = (area.w - t.padding.large * 2.0)
-        .min(area.h * 0.34)
-        .min(t.dash_cover * 1.15)
+    let cover = (area.w * 0.72)
+        .min(area.h * 0.42)
+        .min(t.dash_cover * 1.35)
         .max(1.0);
     let cx = area.center().0;
-    let cover_y = area.y + t.padding.medium + cover / 2.0;
-    let ring_w = (t.padding.small * 0.35).max(1.5);
-    let ring_r = cover / 2.0 + ring_w + t.spacing.extra_small;
-    ui.p.arc(
-        cx,
-        cover_y,
-        ring_r,
-        0.0,
-        std::f32::consts::TAU,
-        ring_w,
-        pal.on_surface.with_alpha(0.12),
-    );
-    // Caelestia's cover visualiser uses sound-reactive marks around the
-    // artwork. Norbanner's WASAPI spectrum supplies the height of each.
-    for (i, band) in ui.state.spectrum.bands.iter().enumerate() {
-        let angle = std::f32::consts::TAU * i as f32 / ui.state.spectrum.bands.len() as f32
-            - std::f32::consts::FRAC_PI_2;
-        let level = if track.is_some_and(|track| track.playing) {
-            *band
+    let cover_y = area.y + cover * 0.64;
+    let cover_rect = Rect::new(cx - cover / 2.0, cover_y - cover / 2.0, cover, cover);
+    let timeline_progress = track.and_then(|track| track.timeline).map(|timeline| {
+        let duration = timeline.duration.as_secs_f32();
+        if duration > 0.0 {
+            (timeline.position_at(ui.now).as_secs_f32() / duration).clamp(0.0, 1.0)
         } else {
             0.0
-        };
-        let inner = ring_r + ring_w * 0.8;
-        let outer = inner + t.spacing.extra_small + level * t.padding.medium;
-        ui.p.line(
-            (cx + angle.cos() * inner, cover_y + angle.sin() * inner),
-            (cx + angle.cos() * outer, cover_y + angle.sin() * outer),
-            (ring_w * 0.55).max(1.0),
-            accent.with_alpha(if level > 0.03 {
-                0.45 + level * 0.55
-            } else {
-                0.28
-            }),
-        );
-    }
-    let cover_rect = Rect::new(cx - cover / 2.0, cover_y - cover / 2.0, cover, cover);
+        }
+    });
+    draw_cover_visualizer(
+        ui,
+        (cx, cover_y),
+        cover,
+        CoverVisualizer {
+            accent,
+            muted: pal.on_surface,
+            bands: &ui.state.spectrum.bands,
+            playing: track.is_some_and(|track| track.playing),
+            progress: timeline_progress,
+        },
+    );
     if let Some(artwork) = track.and_then(|track| track.artwork.as_ref()) {
         ui.p.image(
             state::image_key(&format!(
@@ -1327,11 +1374,11 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
             )),
             artwork,
             cover_rect,
-            t.rounding.large,
+            cover * 0.5,
         );
         ui.click(cover_rect, Action::OpenPlayer);
     } else {
-        ui.p.rect(cover_rect, t.rounding.large, accent.with_alpha(0.18));
+        ui.p.circle(cx, cover_y, cover * 0.5, accent.with_alpha(0.16));
         ui.p.icon(
             icons::MUSIC_NOTE,
             cx,
@@ -1357,10 +1404,15 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
             track.artist.clone()
         }
     });
+    let mut title_style = TextStyle::new(t.font.normal).weight(650.0).center();
+    let title_width = ui.p.measure(&title, title_style).0;
+    if title_width > text_w {
+        title_style.size *= (text_w / title_width).clamp(0.72, 1.0);
+    }
     ui.p.text(
         &title,
         Rect::new(area.x + t.padding.small, title_y, text_w, title_h),
-        TextStyle::new(t.font.normal).weight(600.0).center(),
+        title_style,
         if track.is_some() {
             pal.on_surface
         } else {
