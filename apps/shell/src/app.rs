@@ -1095,8 +1095,6 @@ pub struct App {
     tray_host: Option<crate::tray_host::TrayHost>,
     /// The screen whose window has the keyboard (launcher/session open).
     keyboard: Option<isize>,
-    /// The input target captured before the language drawer takes focus.
-    language_context: Option<norbanner_shell::keyboard::Context>,
     /// Whether media timeline updates are subscribed (only while a
     /// dashboard shows the progress arc).
     media_progress: bool,
@@ -1293,7 +1291,6 @@ impl App {
             reservation_paused: None,
             tray_host: None,
             keyboard: None,
-            language_context: None,
             media_progress: false,
             pending_activation: None,
             pins: Vec::new(),
@@ -1873,34 +1870,6 @@ impl App {
         self.refresh_lock_keys();
         self.refresh_desktops();
         self.refresh_active();
-    }
-
-    /// Follows the input layout assigned to the shell's focused thread.
-    /// The picker keeps this lightweight poll alive while it is visible,
-    /// because Windows does not deliver WM_INPUTLANGCHANGE to the hidden
-    /// control window when the focused screen window owns the input queue.
-    fn refresh_keyboard_picker_layout(&mut self) {
-        if !self.screens.iter().any(|screen| screen.language.wanted) {
-            return;
-        }
-        let Some(context) = norbanner_shell::keyboard::Context::current() else {
-            return;
-        };
-        if !self
-            .state
-            .keyboard_layouts
-            .iter()
-            .any(|layout| layout.handle == context.layout)
-            || self.state.kb_layout_handle == Some(context.layout)
-        {
-            return;
-        }
-        self.state.kb_layout_handle = Some(context.layout);
-        for screen in &mut self.screens {
-            if screen.language.wanted {
-                screen.dirty = true;
-            }
-        }
     }
 
     fn refresh_lock_keys(&mut self) {
@@ -3123,7 +3092,8 @@ impl App {
                 screen.launcher.set(false, scale, now);
                 screen.session.set(false, scale, now);
                 screen.battery.set(false, scale, now);
-                screen.language.set(false, scale, now);
+                screen.keyboard.set(false, scale, now);
+            screen.keyboard_until = None;
                 screen
                     .dash_state
                     .select(crate::modules::dashboard::Page::Dashboard, now);
@@ -3202,9 +3172,6 @@ impl App {
             screen.dirty = true;
         }
         self.keyboard = None;
-        self.language_context = None;
-        self.state.keyboard_layouts.clear();
-        self.state.kb_layout_handle = None;
     }
 
     fn close_battery(&mut self) {
@@ -5276,7 +5243,6 @@ impl App {
                 self.desk_poll();
             }
             Event::Timer(TIMER_POLL) => {
-                self.refresh_keyboard_picker_layout();
                 let now = Instant::now();
                 let dashboard_visible = self.screens.iter().any(|screen| {
                     screen.dashboard.wanted
