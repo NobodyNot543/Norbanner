@@ -3104,7 +3104,7 @@ impl App {
         if launcher {
             screen.session.set(false, scale, now);
             screen.battery.set(false, scale, now);
-            screen.language.set(false, scale, now);
+            screen.keyboard.set(false, scale, now);
             screen
                 .dash_state
                 .select(crate::modules::dashboard::Page::Dashboard, now);
@@ -3164,7 +3164,7 @@ impl App {
             screen.wifi.set(false, scale, now);
             screen.bluetooth.set(false, scale, now);
             screen.battery.set(false, scale, now);
-            screen.language.set(false, scale, now);
+            screen.keyboard.set(false, scale, now);
             screen
                 .dash_state
                 .select(crate::modules::dashboard::Page::Dashboard, now);
@@ -5066,7 +5066,7 @@ impl App {
                         (lx, ly),
                         released.as_ref(),
                     );
-                let language_outside = screen.language.wanted
+                let language_outside = screen.keyboard.wanted
                     && battery_click_outside(
                         screen.placements.language.content,
                         (lx, ly),
@@ -6769,7 +6769,7 @@ impl App {
             || self.state.wifi.joining.is_some()
             || self.state.bt_panel.searching
             || self.state.bt_panel.busy.is_some()
-            || self.screens.iter().any(|screen| screen.language.wanted)
+            || self.screens.iter().any(|screen| screen.keyboard.wanted)
             || launcher
             || self
                 .screens
