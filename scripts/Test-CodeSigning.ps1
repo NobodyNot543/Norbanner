@@ -109,7 +109,7 @@ try {
         @{ Name = 'Rebuild the installer around the signed programs'; Minutes = 10 },
         @{ Name = 'Verify and use the signed installer'; Minutes = 5 }
     )) {
-        $block = "- name: " + [regex]::Escape($entry.Name) + "\r?\n        if: env.SIGNING_MODE == 'Test' \|\| env.SIGNING_MODE == 'Production'\r?\n        timeout-minutes: " + $entry.Minutes + "\r?\n"
+        $block = "- name: " + [regex]::Escape($entry.Name) + "\r?\n        if: steps\.signing-lane\.outputs\.mode == 'Test' \|\| steps\.signing-lane\.outputs\.mode == 'Production'\r?\n        timeout-minutes: " + $entry.Minutes + "\r?\n"
         if ($workflow -notmatch $block) { throw "$($entry.Name) must have a bounded timeout." }
     }
     Write-Host 'PASS: native verification steps have bounded timeouts'
