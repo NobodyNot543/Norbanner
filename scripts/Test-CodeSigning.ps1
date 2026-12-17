@@ -83,16 +83,23 @@ try {
     $state.missing = $true
     Assert-Rejected 'missing signer' { & $verifyScript -Mode Production -ProductionThumbprint $prodPin -Path $fixture } '*no Authenticode signature*'
     $workflow = Get-Content (Join-Path $PSScriptRoot '../.github/workflows/release.yml') -Raw
+    $releaseCondition = "steps\.signing-lane\.outputs\.mode == 'Production' \|\| steps\.signing-lane\.outputs\.mode == 'Unsigned'"
     foreach ($name in @('Prepare release files', 'Publish release')) {
-        if ($workflow -notmatch ("- name: " + [regex]::Escape($name) + "\r?\n        if: env.SIGNING_MODE == 'Production' \|\| env.SIGNING_MODE == 'Unsigned'")) {
-            throw "$name must exclude both test lanes."
+        if ($workflow -notmatch ("- name: " + [regex]::Escape($name) + "\r?\n        if: " + $releaseCondition)) {
+            throw "$name must run only for production or unsigned release lanes."
         }
     }
-    if ($workflow -notmatch "- name: Upload unsigned test installer\r?\n        if: env.SIGNING_MODE == 'UnsignedTest'") {
+    if ($workflow -notmatch "- name: Upload unsigned test installer\r?\n        if: steps\.signing-lane\.outputs\.mode == 'UnsignedTest'") {
         throw 'Unsigned manual test builds must upload the installer as an artifact.'
     }
-    if ($workflow -notmatch "- name: Sign the final production installer for the updater\r?\n        if: env.SIGNING_MODE == 'Production'") {
-        throw 'Test lane must never generate an updater signature.'
+    if ($workflow -notmatch "- name: Sign the final production installer for the updater\r?\n        if: steps\.signing-lane\.outputs\.mode == 'Production' && steps\.signing-lane\.outputs\.is_fork_release != 'true'") {
+        throw 'Only upstream production releases may generate an updater signature.'
+    }
+    if ($workflow -notmatch "IS_FORK_RELEASE=.*NobodyNot543/Norbanner") {
+        throw 'Release workflow must identify fork releases explicitly.'
+    }
+    if ($workflow -notmatch "Fork release: skipping latest\.json and updater signature") {
+        throw 'Fork releases must skip updater metadata.'
     }
     Write-Host 'PASS: tests cannot prepare release files, updater signatures or releases'
     # A native verification call can wait on Windows UI or certificate services.
