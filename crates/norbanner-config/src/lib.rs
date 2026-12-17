@@ -22,7 +22,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const CURRENT_VERSION: u32 = 5;
+pub const CURRENT_VERSION: u32 = 6;
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -353,8 +353,13 @@ section!(
     Dashboard {
         enabled: bool = true,
         /// Ordered dashboard tabs. Optional sections can be enabled in Settings.
-        /// Keep the default focused: the main dashboard and its full weather view.
-        sections: Vec<String> = vec!["dashboard".into(), "weather".into()],
+        /// Main dashboard, music player, expanded telemetry and full weather report.
+        sections: Vec<String> = vec![
+            "dashboard".into(),
+            "media".into(),
+            "performance".into(),
+            "weather".into(),
+        ],
         show_on_hover: bool = true,
         drag_threshold: f32 = 50.0,
         /// The edge it opens from: top (the default), bottom, left or right.
@@ -1024,6 +1029,24 @@ impl Config {
         {
             self.dashboard.sections = vec!["dashboard".into(), "weather".into()];
         }
+        // Version 6: show the four primary dashboard sections by default.
+        // Upgrade the untouched version-5 compact default, but preserve custom selections.
+        const VERSION_FIVE_DEFAULT_SECTIONS: [&str; 2] = ["dashboard", "weather"];
+        if self.version < 6
+            && self
+                .dashboard
+                .sections
+                .iter()
+                .map(String::as_str)
+                .eq(VERSION_FIVE_DEFAULT_SECTIONS)
+        {
+            self.dashboard.sections = vec![
+                "dashboard".into(),
+                "media".into(),
+                "performance".into(),
+                "weather".into(),
+            ];
+        }
         // 0.1.96 had depth as a style of its own, always without a card and
         // white unless given a colour.
         let desktop = &mut self.desktop;
@@ -1315,7 +1338,10 @@ mod tests {
         assert_eq!(config.desktop.icon_size, "medium");
         assert_eq!(config.desktop.icon_size_px(), 46);
         assert_eq!(config.bar.entries.len(), 11);
-        assert_eq!(config.dashboard.sections, ["dashboard", "weather"]);
+        assert_eq!(
+            config.dashboard.sections,
+            ["dashboard", "media", "performance", "weather"]
+        );
         assert!(!config.dashboard.sections.iter().any(|id| id == "terminal"));
         Ok(())
     }
@@ -1377,7 +1403,7 @@ mod tests {
     }
 
     #[test]
-    fn version_five_compacts_only_the_previous_default_dashboard_sections() {
+    fn version_six_expands_only_the_previous_default_dashboard_sections() {
         let mut config = Config {
             version: 4,
             ..Config::default()
@@ -1390,7 +1416,10 @@ mod tests {
         let config = config.sanitized();
 
         assert_eq!(config.version, CURRENT_VERSION);
-        assert_eq!(config.dashboard.sections, ["dashboard", "weather"]);
+        assert_eq!(
+            config.dashboard.sections,
+            ["dashboard", "media", "performance", "weather"]
+        );
     }
 
     #[test]
@@ -1410,10 +1439,10 @@ mod tests {
     }
 
     #[test]
-    fn default_dashboard_shows_only_dashboard_and_weather() {
+    fn default_dashboard_shows_the_four_primary_sections() {
         assert_eq!(
             Config::default().dashboard.sections,
-            ["dashboard", "weather"]
+            ["dashboard", "media", "performance", "weather"]
         );
     }
 
