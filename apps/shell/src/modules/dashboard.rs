@@ -663,16 +663,27 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
 /// Draw the shared circular album-art visualizer used by the compact
 /// dashboard player and the full Media page. Spectrum samples drive the
 /// radial bars; the outer progress arc follows the actual media timeline.
+struct CoverVisualizer<'a> {
+    accent: norbanner_theme::Color,
+    muted: norbanner_theme::Color,
+    bands: &'a [f32],
+    playing: bool,
+    progress: Option<f32>,
+}
+
 fn draw_cover_visualizer(
     ui: &mut Ui,
     center: (f32, f32),
     cover_side: f32,
-    accent: norbanner_theme::Color,
-    muted: norbanner_theme::Color,
-    bands: &[f32],
-    playing: bool,
-    progress: Option<f32>,
+    visualizer: CoverVisualizer<'_>,
 ) {
+    let CoverVisualizer {
+        accent,
+        muted,
+        bands,
+        playing,
+        progress,
+    } = visualizer;
     let (cx, cy) = center;
     let orbit_radius = cover_side * 0.59;
     let orbit_width = (cover_side * 0.012).max(1.5);
@@ -824,11 +835,13 @@ fn media_page(ui: &mut Ui, area: Rect) {
         ui,
         (cx, cy),
         cover_side,
-        accent,
-        pal.on_surface,
-        bands,
-        track.is_some_and(|track| track.playing),
-        media_progress,
+        CoverVisualizer {
+            accent,
+            muted: pal.on_surface,
+            bands,
+            playing: track.is_some_and(|track| track.playing),
+            progress: media_progress,
+        },
     );
     if let Some(art) = track.and_then(|track| track.artwork.as_ref()) {
         ui.p.image(
@@ -1344,11 +1357,13 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
         ui,
         (cx, cover_y),
         cover,
-        accent,
-        pal.on_surface,
-        &ui.state.spectrum.bands,
-        track.is_some_and(|track| track.playing),
-        timeline_progress,
+        CoverVisualizer {
+            accent,
+            muted: pal.on_surface,
+            bands: &ui.state.spectrum.bands,
+            playing: track.is_some_and(|track| track.playing),
+            progress: timeline_progress,
+        },
     );
     if let Some(artwork) = track.and_then(|track| track.artwork.as_ref()) {
         ui.p.image(
