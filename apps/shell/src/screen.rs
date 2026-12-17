@@ -592,7 +592,6 @@ impl Screen {
             || self.bluetooth.animating(now)
             || self.battery.animating(now)
             || self.keyboard.animating(now)
-
             || self.windows.animating(now)
             || self.folder.animating(now)
             || self.dash_state.animating(now)
@@ -1082,7 +1081,6 @@ impl Screen {
             self.placements.bluetooth,
             self.placements.battery,
             self.placements.keyboard,
-
             self.placements.windows,
             self.placements.folder,
         ]
@@ -1349,7 +1347,6 @@ impl Screen {
                 &mut ui,
                 &placements.keyboard,
                 crate::modules::keyboard::draw,
-
             );
             let window_app = window_app.as_ref().map(|(_, app)| app);
             drawer(&mut ui, &placements.windows, |ui, r| {
