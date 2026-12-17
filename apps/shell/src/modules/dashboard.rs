@@ -900,7 +900,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
                 content.w,
                 t.font.smaller * 1.45,
             ),
-            TextStyle::new(t.font.smaller),
+            TextStyle::new(t.font.smaller).center(),
             pal.on_surface_variant,
         );
     }
@@ -1335,7 +1335,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
         .min(t.dash_cover * 1.35)
         .max(1.0);
     let cx = area.center().0;
-    let cover_y = area.y + cover * 0.62;
+    let cover_y = area.y + cover * 0.64;
     let cover_rect = Rect::new(cx - cover / 2.0, cover_y - cover / 2.0, cover, cover);
     let timeline_progress = track.and_then(|track| track.timeline).map(|timeline| {
         let duration = timeline.duration.as_secs_f32();
@@ -1368,7 +1368,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
         );
         ui.click(cover_rect, Action::OpenPlayer);
     } else {
-        ui.p.rect(cover_rect, t.rounding.large, accent.with_alpha(0.18));
+        ui.p.circle(cx, cover_y, cover * 0.5, accent.with_alpha(0.16));
         ui.p.icon(
             icons::MUSIC_NOTE,
             cx,
