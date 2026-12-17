@@ -494,10 +494,7 @@ fn battery_click_outside(
     action: Option<&Action>,
 ) -> bool {
     !content.contains(point.0, point.1)
-        && !matches!(
-            action,
-            Some(Action::ToggleBattery | Action::ToggleKeyboard)
-        )
+        && !matches!(action, Some(Action::ToggleBattery | Action::ToggleKeyboard))
 }
 
 /// Menu ids from here on put an app in an app folder (or take it out).
@@ -3416,7 +3413,6 @@ impl App {
         unsafe {
             SetTimer(Some(self.control), TIMER_START, 40, None);
         }
-
     }
 
     /// Opens the battery panel on the pointer's screen, or closes it.
@@ -4374,7 +4370,6 @@ impl App {
             Action::OpenKeyboardSettings => {
                 self.close_keyboard_languages();
                 open_uri("ms-settings:regionlanguage");
-
             }
             Action::BluetoothSearch => {
                 if !self.state.bt_panel.searching {
@@ -5731,7 +5726,7 @@ impl App {
                 Work::DeskItems(items, layout) => {
                     self.desk_items_loading = false;
                     self.desk_items_arrived(items, &layout);
-                },
+                }
                 Work::ShelfThumb(path, image) => {
                     if let Some(image) = image
                         && self.state.shelf.items.contains(&path)
@@ -5739,7 +5734,6 @@ impl App {
                         self.state.shelf.thumbs.insert(path, Arc::new(image));
                         self.mark_all_dirty();
                     }
-
                 }
                 Work::WallThumb(path, image) => {
                     self.launcher.thumbs.insert(path, image.map(Arc::new));
