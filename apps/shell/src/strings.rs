@@ -1709,8 +1709,9 @@ const WORDS: &[(&str, [&str; 4])] = &[
             "Atividade de rede",
         ],
     ),
-    ("network_rx", ["Received", "Recibido", "Reçu", "Recebido"]),
-    ("network_tx", ["Sent", "Enviado", "Envoyé", "Enviado"]),
+    ("network_rx", ["Download", "Descarga", "Téléchargement", "Download"]),
+    ("network_tx", ["Upload", "Subida", "Envoi", "Upload"]),
+    ("network_traffic_history", ["Recent traffic", "Tráfico reciente", "Trafic récent", "Tráfego recente"]),
     (
         "logical_threads",
         ["Threads", "Procesos", "Threads", "Threads"],
