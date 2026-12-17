@@ -685,8 +685,8 @@ fn draw_cover_visualizer(
         progress,
     } = visualizer;
     let (cx, cy) = center;
-    let orbit_radius = cover_side * 0.59;
-    let orbit_width = (cover_side * 0.012).max(1.5);
+    let orbit_radius = cover_side * 0.82;
+    let orbit_width = (cover_side * 0.016).max(1.6);
     ui.p.arc(
         cx,
         cy,
@@ -708,7 +708,9 @@ fn draw_cover_visualizer(
         );
     }
 
-    let count = 64;
+    // A bold inner spectrum follows the live audio bands. Interpolating
+    // the available samples gives a dense, even ring on any device.
+    let count = 80;
     for index in 0..count {
         let angle =
             std::f32::consts::TAU * index as f32 / count as f32 - std::f32::consts::FRAC_PI_2;
@@ -717,17 +719,34 @@ fn draw_cover_visualizer(
         } else {
             bands[index * bands.len() / count].clamp(0.0, 1.0)
         };
-        let level = if playing { sample } else { 0.035 };
-        let inner = cover_side * 0.535;
-        let outer = inner + cover_side * (0.018 + level * 0.075);
+        let level = if playing { sample } else { 0.025 };
+        let inner = cover_side * 0.55;
+        let outer = inner + cover_side * (0.035 + level * 0.15);
+        let width = (cover_side * 0.014).max(1.35);
+        let colour = accent.with_alpha(if playing && level > 0.06 {
+            0.62 + level * 0.36
+        } else {
+            0.24
+        });
         ui.p.line(
             (cx + angle.cos() * inner, cy + angle.sin() * inner),
             (cx + angle.cos() * outer, cy + angle.sin() * outer),
-            (cover_side * 0.009).max(1.1),
-            accent.with_alpha(if playing && level > 0.06 {
-                0.52 + level * 0.46
+            width,
+            colour,
+        );
+
+        // A second, wider orbit amplifies peaks at the outside edge instead
+        // of leaving the artwork surrounded by a thin static tick mark.
+        let edge_inner = cover_side * 0.75;
+        let edge_outer = edge_inner + cover_side * (0.012 + level * 0.075);
+        ui.p.line(
+            (cx + angle.cos() * edge_inner, cy + angle.sin() * edge_inner),
+            (cx + angle.cos() * edge_outer, cy + angle.sin() * edge_outer),
+            (cover_side * 0.009).max(1.0),
+            accent.with_alpha(if playing && level > 0.08 {
+                0.42 + level * 0.42
             } else {
-                0.30
+                0.16
             }),
         );
     }
@@ -804,7 +823,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
     let inner = area.inset(t.padding.large);
     let gap = t.spacing.extra_large;
     let cover_w = inner.w * 0.34;
-    let lyrics_w = inner.w * 0.23;
+    let lyrics_w = inner.w * 0.25;
     let details_w = (inner.w - cover_w - lyrics_w - gap * 2.0).max(1.0);
     let cover_area = Rect::new(inner.x, inner.y, cover_w, inner.h);
     let details = Rect::new(cover_area.right() + gap, inner.y, details_w, inner.h);
@@ -815,7 +834,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
     // Cover visualiser: artwork stays the visual anchor while the outer
     // sound-reactive ticks frame the cover without duplicating the seek line.
     let (cx, cy) = cover_area.center();
-    let cover_side = (cover_area.w * 0.88).min(cover_area.h * 0.62).max(1.0);
+    let cover_side = (cover_area.w * 0.76).min(cover_area.h * 0.54).max(1.0);
     let cover_rect = Rect::new(
         cx - cover_side * 0.5,
         cy - cover_side * 0.5,
@@ -991,13 +1010,15 @@ fn media_page(ui: &mut Ui, area: Rect) {
         );
     }
 
-    let controls_h = (t.icon.large + t.padding.small).min(content.h * 0.12);
+    // Keep the transport as one centered control group, with enough
+    // room around the primary action for comfortable pointer targets.
+    let controls_h = (t.icon.large * 1.35 + t.padding.medium).min(content.h * 0.16);
     dashboard_transport(
         ui,
         Rect::new(
-            content.x + content.w * 0.08,
-            content.bottom() - controls_h,
-            content.w * 0.84,
+            content.x + content.w * 0.12,
+            content.bottom() - controls_h - content.h * 0.025,
+            content.w * 0.76,
             controls_h,
         ),
         accent,
@@ -1083,21 +1104,33 @@ fn media_page(ui: &mut Ui, area: Rect) {
                 );
             }
         } else {
-            draw_no_lyrics(
+            draw_lyrics_status(
                 ui,
                 lyric_inner,
                 pal.on_surface_variant,
                 t.font.normal,
                 t.spacing.medium,
+                if ui.state.lyrics_loading {
+                    word("lyrics_searching")
+                } else {
+                    word("nothing_lyrics")
+                },
+                ui.state.lyrics_loading,
             );
         }
     } else {
-        draw_no_lyrics(
+        draw_lyrics_status(
             ui,
             lyric_inner,
             pal.on_surface_variant,
             t.font.normal,
             t.spacing.medium,
+            if ui.state.lyrics_loading {
+                word("lyrics_searching")
+            } else {
+                word("nothing_lyrics")
+            },
+            ui.state.lyrics_loading,
         );
     }
 
@@ -1133,12 +1166,14 @@ fn media_page(ui: &mut Ui, area: Rect) {
     }
 }
 
-fn draw_no_lyrics(
+fn draw_lyrics_status(
     ui: &mut Ui,
     area: Rect,
     muted: norbanner_theme::Color,
     font_size: f32,
     spacing: f32,
+    message: &str,
+    loading: bool,
 ) {
     let (cx, cy) = (area.center().0, area.y + area.h * 0.40);
     let radius = font_size * 0.95;
@@ -1151,22 +1186,24 @@ fn draw_no_lyrics(
         2.0,
         muted.with_alpha(0.72),
     );
-    ui.p.circle(cx - radius * 0.32, cy - radius * 0.15, 1.8, muted);
-    ui.p.circle(cx + radius * 0.32, cy - radius * 0.15, 1.8, muted);
-    ui.p.line(
-        (cx - radius * 0.34, cy + radius * 0.42),
-        (cx, cy + radius * 0.18),
-        2.0,
-        muted,
-    );
-    ui.p.line(
-        (cx, cy + radius * 0.18),
-        (cx + radius * 0.34, cy + radius * 0.42),
-        2.0,
-        muted,
-    );
+    if !loading {
+        ui.p.circle(cx - radius * 0.32, cy - radius * 0.15, 1.8, muted);
+        ui.p.circle(cx + radius * 0.32, cy - radius * 0.15, 1.8, muted);
+        ui.p.line(
+            (cx - radius * 0.34, cy + radius * 0.42),
+            (cx, cy + radius * 0.18),
+            2.0,
+            muted,
+        );
+        ui.p.line(
+            (cx, cy + radius * 0.18),
+            (cx + radius * 0.34, cy + radius * 0.42),
+            2.0,
+            muted,
+        );
+    }
     ui.p.text(
-        word("nothing_lyrics"),
+        message,
         Rect::new(area.x, cy + radius + spacing, area.w, font_size * 1.7),
         TextStyle::new(font_size * 0.9).center(),
         muted.with_alpha(0.9),
