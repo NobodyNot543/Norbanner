@@ -2029,7 +2029,9 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
 
     let gap = t.spacing.medium;
     let rates_y = content.y + title_h + t.spacing.small;
-    let chart_h = (content.h * 0.30).clamp(t.font.smaller * 1.5, t.font.normal * 2.8);
+    // Reserve enough vertical space for a readable trend line rather than
+    // compressing the history into a row of tiny pill-shaped bars.
+    let chart_h = (content.h * 0.42).clamp(t.font.smaller * 3.2, t.font.normal * 4.6);
     let rates_h = (content.bottom() - rates_y - chart_h - t.spacing.small).max(1.0);
     let stacked = content.w < t.font.normal * 38.0;
     let half_w = ((content.w - gap) / 2.0).max(1.0);
@@ -2090,50 +2092,79 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
         ui.p.text(value, value_rect, value_style, *accent);
     }
 
-    // Combined RX+TX history is intentionally labelled as total traffic:
-    // the sampler currently exposes one normalized combined history series.
+    // The sampler exposes a normalized combined RX+TX history. Render it as
+    // a continuous trend line with restrained guide lines; individual rounded
+    // bars at this scale read as dots and do not communicate the trend.
     let chart_y = content.bottom() - chart_h;
-    let history_label_h = t.font.smaller * 0.95;
+    let history_label_h = t.font.smaller * 1.05;
     ui.p.text(
         word("network_traffic_history"),
         Rect::new(content.x, chart_y, content.w, history_label_h),
-        TextStyle::new(t.font.smaller * 0.78),
+        TextStyle::new(t.font.smaller * 0.82),
         pal.on_surface_variant,
     );
+
     let chart = Rect::new(
         content.x,
-        chart_y + history_label_h,
+        chart_y + history_label_h + t.spacing.extra_small,
         content.w,
-        (chart_h - history_label_h).max(1.0),
+        (chart_h - history_label_h - t.spacing.extra_small).max(1.0),
     );
-    let baseline = chart.bottom() - t.spacing.extra_small * 0.35;
-    ui.p.line(
-        (chart.x, baseline),
-        (chart.right(), baseline),
-        1.0,
-        pal.outline_variant.with_alpha(0.28),
-    );
+    let plot_top = chart.y + t.spacing.extra_small;
+    let plot_bottom = chart.bottom() - t.spacing.extra_small;
+    let plot_h = (plot_bottom - plot_top).max(1.0);
+
+    // Three low-contrast horizontal guides establish scale without competing
+    // with the data line or adding another card-like visual layer.
+    for fraction in [0.25_f32, 0.5, 0.75] {
+        let y = plot_bottom - plot_h * fraction;
+        ui.p.line(
+            (chart.x, y),
+            (chart.right(), y),
+            1.0,
+            pal.outline_variant.with_alpha(0.14),
+        );
+    }
+
     let samples = usage.network_history;
-    let count = samples.len().max(1) as f32;
-    let bar_gap = (t.spacing.extra_small * 0.65)
-        .min(chart.w / (count * 2.0))
-        .max(1.0);
-    let bar_w = ((chart.w - bar_gap * (count - 1.0)) / count).max(1.0);
-    for (index, sample) in samples.iter().copied().enumerate() {
-        let normalized = if sample.is_finite() {
+    if samples.len() > 1 {
+        let last = (samples.len() - 1) as f32;
+        let points: Vec<(f32, f32)> = samples
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(index, sample)| {
+                let value = if sample.is_finite() {
+                    sample.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let x = chart.x + chart.w * (index as f32 / last);
+                let y = plot_bottom - plot_h * value;
+                (x, y)
+            })
+            .collect();
+
+        for pair in points.windows(2) {
+            ui.p.line(
+                pair[0],
+                pair[1],
+                (t.spacing.extra_small * 0.8).max(1.8),
+                pal.primary.with_alpha(0.92),
+            );
+        }
+    } else if let Some(sample) = samples.first().copied() {
+        let value = if sample.is_finite() {
             sample.clamp(0.0, 1.0)
         } else {
             0.0
         };
-        if normalized <= 0.0 {
-            continue;
-        }
-        let height = (chart.h * normalized).max(2.0);
-        let x = chart.x + index as f32 * (bar_w + bar_gap);
-        ui.p.rect(
-            Rect::new(x, baseline - height, bar_w, height),
-            bar_w / 2.0,
-            pal.primary.with_alpha(0.72),
+        let y = plot_bottom - plot_h * value;
+        ui.p.line(
+            (chart.x, y),
+            (chart.right(), y),
+            (t.spacing.extra_small * 0.8).max(1.8),
+            pal.primary.with_alpha(0.92),
         );
     }
 }
