@@ -647,17 +647,17 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let resources = Rect::new(resources_x, row_y, media_x - gap - resources_x, row_h);
     let media = Rect::new(media_x, area.y, l.media_w, area.h);
     // The compact tile is a navigation affordance; the full report lives on Weather.
-    ui.click(weather, Action::DashboardPage(Page::Weather));
     super::weather::summary(ui, weather);
+    ui.click(weather, Action::DashboardPage(Page::Weather));
     user_card(ui, user);
     date_card(ui, date);
     calendar_card(ui, calendar, dash);
     // Keep dashboard telemetry compact; Performance owns expanded metrics and history.
-    ui.click(resources, Action::DashboardPage(Page::Performance));
     short_resources(ui, resources, dash);
+    ui.click(resources, Action::DashboardPage(Page::Performance));
     // The music card opens the dedicated player when its controls are not hit.
-    ui.click(media, Action::DashboardPage(Page::Media));
     dashboard_media(ui, media);
+    ui.click(media, Action::DashboardPage(Page::Media));
 }
 
 /// The dashboard's compact media controls. Kept local because the shared
@@ -1976,24 +1976,38 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
     let usage = ui.state.usage;
+
+    // Match the other dashboard cards: one Liquid Glass surface with
+    // a softly elevated inner tile for the actual telemetry content.
     ui.card(rect, t.rounding.extra_large);
     let inner = rect.inset(t.padding.medium);
-    let label_h = t.font.normal * 1.35;
-    let chart_w = inner.w * 0.48;
-    let chart = Rect::new(inner.x, inner.y + label_h, chart_w, (inner.h - label_h).max(1.0));
+    ui.p.rect(
+        inner,
+        t.rounding.large,
+        pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
+    );
+
+    let content = inner.inset(t.padding.medium);
+    let title_h = t.font.normal * 1.5;
+    let title = Rect::new(content.x, content.y, content.w, title_h);
     ui.p.text(
         "Network activity",
-        Rect::new(inner.x, inner.y, inner.w, label_h),
+        title,
         TextStyle::new(t.font.normal).weight(600.0),
         pal.on_surface,
     );
 
+    let body_y = title.bottom() + t.spacing.small;
+    let body_h = (content.bottom() - body_y).max(1.0);
+    let chart_w = content.w * 0.48;
+    let chart = Rect::new(content.x, body_y, chart_w, body_h);
     let samples = usage.network_history;
-    let bar_gap = t.spacing.extra_small.max(1.0);
-    let bar_w = ((chart.w - bar_gap * 31.0) / 32.0).max(1.0);
+    let count = samples.len().max(1) as f32;
+    let bar_gap = t.spacing.extra_small.min(chart.w / (count * 2.0)).max(1.0);
+    let bar_w = ((chart.w - bar_gap * (count - 1.0)) / count).max(1.0);
+
     for (index, sample) in samples.iter().copied().enumerate() {
-        let height = (chart.h * sample.clamp(0.0, 1.0))
-            .max(if sample > 0.0 { 1.0 } else { 0.0 });
+        let height = chart.h * sample.clamp(0.0, 1.0);
         if height > 0.0 {
             let x = chart.x + index as f32 * (bar_w + bar_gap);
             ui.p.rect(
@@ -2004,14 +2018,25 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
         }
     }
 
-    let info_x = chart.right() + t.padding.medium;
-    let info_w = (inner.right() - info_x).max(1.0);
+    let divider_x = chart.right() + t.padding.medium;
+    let info_x = divider_x + t.padding.small;
+    let info_w = (content.right() - info_x).max(1.0);
+    ui.p.line(
+        (divider_x, body_y + t.spacing.extra_small),
+        (divider_x, chart.bottom() - t.spacing.extra_small),
+        1.0,
+        pal.outline_variant.with_alpha(0.45),
+    );
+
     let rate = |value: Option<u64>| {
-        value.map_or_else(|| "—".to_string(), |bytes| {
-            format!("{}/s", norbanner_shell::sysinfo::format_bytes(bytes))
-        })
+        value.map_or_else(
+            || "—".to_string(),
+            |bytes| format!("{}/s", norbanner_shell::sysinfo::format_bytes(bytes)),
+        )
     };
-    let threads = usage.cpu_threads.map_or_else(|| "—".to_string(), |n| n.to_string());
+    let threads = usage
+        .cpu_threads
+        .map_or_else(|| "—".to_string(), |n| n.to_string());
     let uptime = format_uptime(Duration::from_secs(usage.uptime_seconds));
     let rows = [
         ("RX", rate(usage.network_rx_per_second)),
@@ -2019,18 +2044,19 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
         ("Threads", threads),
         ("Uptime", uptime),
     ];
-    let row_h = (inner.h / rows.len() as f32).max(1.0);
+    let row_h = body_h / rows.len() as f32;
     for (index, (label, value)) in rows.iter().enumerate() {
-        let y = inner.y + index as f32 * row_h;
+        let y = body_y + index as f32 * row_h;
+        let row = Rect::new(info_x, y, info_w, row_h);
         ui.p.text(
             label,
-            Rect::new(info_x, y, info_w * 0.34, row_h),
-            TextStyle::new(t.font.smaller).weight(550.0),
+            Rect::new(row.x, row.y, row.w * 0.38, row.h),
+            TextStyle::new(t.font.smaller).weight(500.0),
             pal.on_surface_variant,
         );
         ui.p.text(
             value,
-            Rect::new(info_x + info_w * 0.34, y, info_w * 0.66, row_h),
+            Rect::new(row.x + row.w * 0.38, row.y, row.w * 0.62, row.h),
             TextStyle::new(t.font.smaller).weight(600.0),
             pal.on_surface,
         );
