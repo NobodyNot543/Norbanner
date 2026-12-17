@@ -1377,7 +1377,6 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
         );
         progress_y += metadata_h;
     }
-    let mut content_bottom = progress_y;
     if let Some(timeline) = track.and_then(|track| track.timeline) {
         let elapsed = timeline.position_at(ui.now).as_secs_f32();
         let duration = timeline.duration.as_secs_f32();
@@ -1419,7 +1418,6 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
             (area.w - t.padding.small * 2.0).max(1.0),
             t.dash_progress * 0.4,
         );
-        content_bottom = bar.bottom() + t.spacing.extra_small;
         ui.p.rect(bar, bar.h / 2.0, pal.on_surface.with_alpha(0.14));
         if track.is_some_and(|track| track.can_seek) && duration > 0.0 {
             ui.hslider(
