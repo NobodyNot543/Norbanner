@@ -496,7 +496,7 @@ fn battery_click_outside(
     !content.contains(point.0, point.1)
         && !matches!(
             action,
-            Some(Action::ToggleBattery | Action::ToggleLanguagePicker)
+            Some(Action::ToggleBattery | Action::ToggleKeyboard)
         )
 }
 
