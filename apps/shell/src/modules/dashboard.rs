@@ -1975,9 +1975,14 @@ fn performance_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let body_h = (area.h - heading_h - gap).max(1.0);
     // Give the network panel enough vertical room for readable rates and a
     // real traffic history instead of squeezing four labels into one line.
-    let network_h = (body_h * 0.38)
+    let network_ratio = if area.w < t.font.normal * 38.0 {
+        0.48
+    } else {
+        0.38
+    };
+    let network_h = (body_h * network_ratio)
         .max(t.font.normal * 7.0)
-        .min(body_h * 0.48);
+        .min(body_h * 0.52);
     let metrics_h = (body_h - network_h - gap).max(1.0);
     resources_card(ui, Rect::new(area.x, body_y, area.w, metrics_h), dash);
     network_telemetry(
@@ -1996,7 +2001,18 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
     ui.card(rect, t.rounding.extra_large);
     let content = rect.inset(t.padding.large);
     let title_h = t.font.normal * 1.45;
-    let title = Rect::new(content.x, content.y, content.w * 0.62, title_h);
+    let meta = format!(
+        "{} threads  ·  {}",
+        usage
+            .cpu_threads
+            .map_or_else(|| "—".to_string(), |count| count.to_string()),
+        compact_uptime(usage.uptime_seconds)
+    );
+    let meta_style = TextStyle::new(t.font.smaller * 0.88);
+    let meta_w = ui.p.measure(&meta, meta_style).0.min(content.w * 0.40);
+    let header_gap = t.spacing.small;
+    let title_w = (content.w - meta_w - header_gap).max(1.0);
+    let title = Rect::new(content.x, content.y, title_w, title_h);
     ui.p.text(
         word("network_activity"),
         title,
@@ -2004,13 +2020,6 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
         pal.on_surface,
     );
 
-    let uptime = compact_uptime(usage.uptime_seconds);
-    let threads = usage
-        .cpu_threads
-        .map_or_else(|| "—".to_string(), |count| count.to_string());
-    let meta = format!("{threads} threads  ·  {uptime}");
-    let meta_style = TextStyle::new(t.font.smaller * 0.88);
-    let meta_w = ui.p.measure(&meta, meta_style).0.min(content.w * 0.38);
     ui.p.text(
         &meta,
         Rect::new(content.right() - meta_w, content.y, meta_w, title_h),
@@ -2020,8 +2029,9 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
 
     let gap = t.spacing.medium;
     let rates_y = content.y + title_h + t.spacing.small;
-    let chart_h = (content.h * 0.28).clamp(t.font.smaller * 1.4, t.font.normal * 2.6);
+    let chart_h = (content.h * 0.30).clamp(t.font.smaller * 1.5, t.font.normal * 2.8);
     let rates_h = (content.bottom() - rates_y - chart_h - t.spacing.small).max(1.0);
+    let stacked = content.w < t.font.normal * 38.0;
     let half_w = ((content.w - gap) / 2.0).max(1.0);
     let rate = |bytes: Option<u64>| {
         bytes.map_or_else(
@@ -2035,8 +2045,22 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
     ];
 
     for (index, (label, value, accent)) in metrics.iter().enumerate() {
-        let x = content.x + index as f32 * (half_w + gap);
-        let cell = Rect::new(x, rates_y, half_w, rates_h);
+        let (x, y, width, height) = if stacked {
+            (
+                content.x,
+                rates_y + index as f32 * (rates_h * 0.5 + t.spacing.extra_small),
+                content.w,
+                (rates_h * 0.5).max(1.0),
+            )
+        } else {
+            (
+                content.x + index as f32 * (half_w + gap),
+                rates_y,
+                half_w,
+                rates_h,
+            )
+        };
+        let cell = Rect::new(x, y, width, height);
         let label_h = (t.font.smaller * 1.15).min(cell.h * 0.42);
         let value_rect = Rect::new(
             cell.x,
@@ -2061,7 +2085,19 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
     // Combined RX+TX history is intentionally labelled as total traffic:
     // the sampler currently exposes one normalized combined history series.
     let chart_y = content.bottom() - chart_h;
-    let chart = Rect::new(content.x, chart_y, content.w, chart_h);
+    let history_label_h = t.font.smaller * 0.95;
+    ui.p.text(
+        word("network_traffic_history"),
+        Rect::new(content.x, chart_y, content.w, history_label_h),
+        TextStyle::new(t.font.smaller * 0.78),
+        pal.on_surface_variant,
+    );
+    let chart = Rect::new(
+        content.x,
+        chart_y + history_label_h,
+        content.w,
+        (chart_h - history_label_h).max(1.0),
+    );
     let baseline = chart.bottom() - t.spacing.extra_small * 0.35;
     ui.p.line(
         (chart.x, baseline),
