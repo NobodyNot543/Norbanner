@@ -22,18 +22,17 @@ use windows::{
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{
-                GetCapture, ReleaseCapture, SetCapture, SetFocus, VK_DOWN, VK_ESCAPE, VK_LEFT,
-                VK_RETURN, VK_RIGHT, VK_SPACE, VK_UP,
+                GetCapture, ReleaseCapture, SetCapture, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN,
+                VK_RIGHT, VK_SPACE, VK_UP,
             },
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
                 GetForegroundWindow, IDC_ARROW, LWA_ALPHA, LoadCursorW, MSG,
                 MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW,
-                SW_SHOWNOACTIVATE, SetForegroundWindow, SetLayeredWindowAttributes, ShowWindow,
-                TranslateMessage, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-                WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WNDCLASSW,
-                WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-                WS_POPUP,
+                SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow, TranslateMessage,
+                WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_QUIT,
+                WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WNDCLASSW, WS_EX_LAYERED,
+                WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -85,14 +84,14 @@ impl Node {
 }
 
 // Sizes in logical pixels.
-const SHADOW: f32 = 16.0;
-const PAD: f32 = 4.0;
-const ROW: f32 = 25.0;
-const GAP: f32 = 4.0;
-const RADIUS: f32 = 10.0;
-const FONT: f32 = 12.0;
-const MIN_W: f32 = 200.0;
-const MAX_W: f32 = 340.0;
+const SHADOW: f32 = 18.0;
+const PAD: f32 = 6.0;
+const ROW: f32 = 34.0;
+const GAP: f32 = 9.0;
+const RADIUS: f32 = 14.0;
+const FONT: f32 = 13.0;
+const MIN_W: f32 = 210.0;
+const MAX_W: f32 = 380.0;
 const FADE: Duration = Duration::from_millis(130);
 const SUBMENU_DELAY: Duration = Duration::from_millis(180);
 
@@ -176,15 +175,14 @@ pub fn run(
         pending: None,
     };
     menu.open(items, POINT { x, y }, None)?;
-    // The first level takes the keyboard; the mouse goes to it wherever it
-    // is, so a click elsewhere closes the menu.
-    // SAFETY: Our own windows.
-    unsafe {
-        let root = menu.levels[0].hwnd;
-        let _ = SetForegroundWindow(root);
-        let _ = SetFocus(Some(root));
-        SetCapture(root);
-    }
+    // The first level takes the keyboard (borrowing the front app's input,
+    // as Windows may refuse a plain request and the menu would close at
+    // once); the mouse goes to it wherever it is, so a click elsewhere
+    // closes the menu.
+    let root = menu.levels[0].hwnd;
+    crate::app::take_focus(root);
+    // SAFETY: Our own window.
+    unsafe { SetCapture(root) };
     let result = menu.pump(owner, fill);
     // SAFETY: Releases the capture taken above.
     unsafe {
@@ -413,7 +411,7 @@ fn draw(gpu: &Gpu, look: Look, level: &mut Level) {
                 let row = Rect::new(card.x + PAD, y, card.w - PAD * 2.0, ROW);
                 let hovered = hover == Some(i) && !item.disabled;
                 if hovered {
-                    p.rect(row, 7.0, pal.primary.with_alpha(0.16));
+                    p.rect(row, 9.0, pal.primary.with_alpha(0.16));
                 }
                 let ink = if item.disabled {
                     pal.on_surface.with_alpha(0.38)
@@ -427,7 +425,7 @@ fn draw(gpu: &Gpu, look: Look, level: &mut Level) {
                 if let Some(image) = &item.image {
                     let key =
                         crate::state::image_key(&format!("menu:{}:{}", item.label, image.width));
-                    p.image_fit(key, image, Rect::new(icon_x, cy - 8.0, 16.0, 16.0));
+                    p.image_fit(key, image, Rect::new(icon_x, cy - 9.0, 18.0, 18.0));
                 } else if let Some(glyph) = item.glyph {
                     let tint = if hovered {
                         pal.primary
@@ -438,7 +436,7 @@ fn draw(gpu: &Gpu, look: Look, level: &mut Level) {
                         glyph,
                         icon_x + 9.0,
                         cy,
-                        17.0,
+                        19.0,
                         if hovered { 1.0 } else { 0.0 },
                         tint,
                     );
@@ -703,17 +701,11 @@ impl Menu<'_> {
                 }
                 animating |= fading;
             }
-            // Do not spin at full CPU/GPU speed while the fade or submenu
-            // delay is active. A short wait keeps animations responsive while
-            // allowing the OS to schedule the rest of the desktop.
-            let timeout = if animating || self.pending.is_some() {
-                8
-            } else {
-                50
-            };
-            // SAFETY: Waits briefly for input or the next animation/timer step.
-            unsafe {
-                MsgWaitForMultipleObjects(None, false, timeout, QS_ALLINPUT);
+            if !animating && self.pending.is_none() {
+                // SAFETY: Waits for the next message.
+                unsafe {
+                    MsgWaitForMultipleObjects(None, false, 50, QS_ALLINPUT);
+                }
             }
         }
     }

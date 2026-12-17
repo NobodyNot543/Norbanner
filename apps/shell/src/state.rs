@@ -217,7 +217,6 @@ pub struct SystemState {
     pub num_lock: bool,
     /// The keyboard layouts installed, and the one in use.
     pub keyboard: KeyboardView,
-
     pub desktops: Desktops,
     /// App ids of the windows on each desktop, in `desktops.list` order.
     pub desktop_apps: Vec<Vec<DesktopApp>>,
@@ -259,6 +258,8 @@ pub struct SystemState {
     /// The wallpaper at the screen's size, for Norbanner's own desktop; the
     /// number changes with each new one.
     pub wallpaper: Option<(u32, Arc<IconImage>)>,
+    /// The one it took the place of, while it fades in over it.
+    pub wallpaper_before: Option<(u32, Arc<IconImage>, Instant)>,
     /// What stands out in that wallpaper, cut out of it, for the depth
     /// clock, with the wallpaper's number; no picture when nothing does.
     pub subject: Option<(u32, Option<Arc<IconImage>>)>,
@@ -281,9 +282,14 @@ pub struct SystemState {
     /// A newer Norbanner on GitHub (its version), until the user opens
     /// Settings to install it or closes the bubble.
     pub update: Option<String>,
-    /// Wallpaper Engine runs: its (moving) wallpaper has priority and shows
+    /// Wallpaper Engine shows one: its (moving) wallpaper has priority and shows
     /// through Norbanner's desktop.
     pub engine: bool,
+    /// The animated wallpaper (a GIF, a video) has a frame on the desktop:
+    /// the still one is not drawn under it.
+    pub live: bool,
+    /// What was just done, or why it could not be.
+    pub notice: Option<crate::modules::notice::Notice>,
     /// How that update is going.
     pub update_status: crate::modules::update::UpdateStatus,
 }
