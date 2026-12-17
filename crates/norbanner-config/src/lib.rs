@@ -353,8 +353,13 @@ section!(
     Dashboard {
         enabled: bool = true,
         /// Ordered dashboard tabs. Optional sections can be enabled in Settings.
-        /// Keep the default focused: the main dashboard and its full weather view.
-        sections: Vec<String> = vec!["dashboard".into(), "weather".into()],
+        /// Main dashboard, music player, expanded telemetry and full weather report.
+        sections: Vec<String> = vec![
+            "dashboard".into(),
+            "media".into(),
+            "performance".into(),
+            "weather".into(),
+        ],
         show_on_hover: bool = true,
         drag_threshold: f32 = 50.0,
         /// The edge it opens from: top (the default), bottom, left or right.
@@ -1315,7 +1320,10 @@ mod tests {
         assert_eq!(config.desktop.icon_size, "medium");
         assert_eq!(config.desktop.icon_size_px(), 46);
         assert_eq!(config.bar.entries.len(), 11);
-        assert_eq!(config.dashboard.sections, ["dashboard", "weather"]);
+        assert_eq!(
+            config.dashboard.sections,
+            ["dashboard", "media", "performance", "weather"]
+        );
         assert!(!config.dashboard.sections.iter().any(|id| id == "terminal"));
         Ok(())
     }
@@ -1390,7 +1398,10 @@ mod tests {
         let config = config.sanitized();
 
         assert_eq!(config.version, CURRENT_VERSION);
-        assert_eq!(config.dashboard.sections, ["dashboard", "weather"]);
+        assert_eq!(
+            config.dashboard.sections,
+            ["dashboard", "media", "performance", "weather"]
+        );
     }
 
     #[test]

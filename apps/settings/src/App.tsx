@@ -952,7 +952,7 @@ export function App() {
               ["dashboard", t.dashboard], ["media", t.dashboardMedia], ["performance", t.dashboardPerformance],
               ["weather", t.dashboardWeather], ["workspaces", t.dashboardWorkspaces], ["terminal", t.dashboardTerminal],
             ] as const).map(([id, label]) => {
-              const enabledSections = config.dashboard.sections ?? ["dashboard", "weather"];
+              const enabledSections = config.dashboard.sections ?? ["dashboard", "media", "performance", "weather"];
               const enabled = enabledSections.includes(id);
               return <Row key={id} label={label}>
                 <Toggle label={label} checked={enabled}
