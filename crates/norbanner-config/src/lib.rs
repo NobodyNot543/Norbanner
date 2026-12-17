@@ -1315,7 +1315,7 @@ mod tests {
         assert_eq!(config.desktop.icon_size, "medium");
         assert_eq!(config.desktop.icon_size_px(), 46);
         assert_eq!(config.bar.entries.len(), 11);
-        assert_eq!(config.dashboard.sections.len(), 5);
+        assert_eq!(config.dashboard.sections, ["dashboard", "weather"]);
         assert!(!config.dashboard.sections.iter().any(|id| id == "terminal"));
         Ok(())
     }
