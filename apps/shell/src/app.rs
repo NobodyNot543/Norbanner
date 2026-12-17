@@ -5068,7 +5068,7 @@ impl App {
                     );
                 let language_outside = screen.keyboard.wanted
                     && battery_click_outside(
-                        screen.placements.language.content,
+                        screen.placements.keyboard.content,
                         (lx, ly),
                         released.as_ref(),
                     );
