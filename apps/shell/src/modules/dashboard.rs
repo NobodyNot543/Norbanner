@@ -1955,7 +1955,7 @@ fn performance_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let gap = t.spacing.medium;
     let heading_h = t.font.normal * 2.4;
     ui.p.text(
-        word("tab_performance"),
+        word("performance_title"),
         Rect::new(area.x, area.y, area.w, heading_h),
         TextStyle::new(t.font.large).weight(650.0),
         pal.on_surface,
@@ -1977,87 +1977,104 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
     let pal = *ui.pal;
     let usage = ui.state.usage;
 
-    // Match the other dashboard cards: one Liquid Glass surface with
-    // a softly elevated inner tile for the actual telemetry content.
+    // Use the same single card surface as the dashboard's other sections.
+    // Avoid a second opaque tile: it made this panel look detached from the
+    // CPU, memory and storage cards.
     ui.card(rect, t.rounding.extra_large);
-    let inner = rect.inset(t.padding.medium);
-    ui.p.rect(
-        inner,
-        t.rounding.large,
-        pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
-    );
-
-    let content = inner.inset(t.padding.medium);
-    let title_h = t.font.normal * 1.5;
-    let title = Rect::new(content.x, content.y, content.w, title_h);
+    let content = rect.inset(t.padding.large);
+    let title_h = t.font.normal * 1.45;
     ui.p.text(
-        "Network activity",
-        title,
-        TextStyle::new(t.font.normal).weight(600.0),
+        word("network_activity"),
+        Rect::new(content.x, content.y, content.w, title_h),
+        TextStyle::new(t.font.normal).weight(650.0),
         pal.on_surface,
     );
 
-    let body_y = title.bottom() + t.spacing.small;
+    let body_y = content.y + title_h + t.spacing.small;
     let body_h = (content.bottom() - body_y).max(1.0);
-    let chart_w = content.w * 0.48;
+    let chart_w = content.w * 0.34;
     let chart = Rect::new(content.x, body_y, chart_w, body_h);
     let samples = usage.network_history;
-    let count = samples.len().max(1) as f32;
-    let bar_gap = t.spacing.extra_small.min(chart.w / (count * 2.0)).max(1.0);
+    let count = samples.len() as f32;
+    let bar_gap = (t.spacing.extra_small * 0.65)
+        .min(chart.w / (count * 2.0))
+        .max(1.0);
     let bar_w = ((chart.w - bar_gap * (count - 1.0)) / count).max(1.0);
-
+    let baseline = chart.bottom() - t.spacing.extra_small;
     for (index, sample) in samples.iter().copied().enumerate() {
-        let height = chart.h * sample.clamp(0.0, 1.0);
+        let height = (chart.h * sample.clamp(0.0, 1.0)).max(if sample > 0.0 { 2.0 } else { 0.0 });
         if height > 0.0 {
             let x = chart.x + index as f32 * (bar_w + bar_gap);
             ui.p.rect(
-                Rect::new(x, chart.bottom() - height, bar_w, height),
+                Rect::new(x, baseline - height, bar_w, height),
                 bar_w / 2.0,
-                pal.primary.with_alpha(0.78),
+                pal.primary.with_alpha(0.82),
             );
         }
     }
 
     let divider_x = chart.right() + t.padding.medium;
-    let info_x = divider_x + t.padding.small;
-    let info_w = (content.right() - info_x).max(1.0);
     ui.p.line(
         (divider_x, body_y + t.spacing.extra_small),
-        (divider_x, chart.bottom() - t.spacing.extra_small),
+        (divider_x, baseline),
         1.0,
-        pal.outline_variant.with_alpha(0.45),
+        pal.outline_variant.with_alpha(0.42),
     );
 
+    let info_x = divider_x + t.padding.medium;
+    let info_w = (content.right() - info_x).max(1.0);
+    let cell_gap_x = t.spacing.large;
+    let cell_gap_y = t.spacing.small;
+    let cell_w = ((info_w - cell_gap_x) / 2.0).max(1.0);
+    let cell_h = ((body_h - cell_gap_y) / 2.0).max(1.0);
     let rate = |value: Option<u64>| {
         value.map_or_else(
             || "—".to_string(),
             |bytes| format!("{}/s", norbanner_shell::sysinfo::format_bytes(bytes)),
         )
     };
-    let threads = usage
-        .cpu_threads
-        .map_or_else(|| "—".to_string(), |n| n.to_string());
-    let uptime = format_uptime(Duration::from_secs(usage.uptime_seconds));
-    let rows = [
-        ("RX", rate(usage.network_rx_per_second)),
-        ("TX", rate(usage.network_tx_per_second)),
-        ("Threads", threads),
-        ("Uptime", uptime),
+    let uptime = {
+        let total = usage.uptime_seconds;
+        let days = total / 86_400;
+        let hours = (total % 86_400) / 3_600;
+        let minutes = (total % 3_600) / 60;
+        if days > 0 {
+            format!("{days}d {hours}h")
+        } else if hours > 0 {
+            format!("{hours}h {minutes}m")
+        } else {
+            format!("{minutes}m")
+        }
+    };
+    let metrics = [
+        (word("network_rx"), rate(usage.network_rx_per_second)),
+        (word("network_tx"), rate(usage.network_tx_per_second)),
+        (
+            word("logical_threads"),
+            usage
+                .cpu_threads
+                .map_or_else(|| "—".to_string(), |n| n.to_string()),
+        ),
+        (word("system_uptime"), uptime),
     ];
-    let row_h = body_h / rows.len() as f32;
-    for (index, (label, value)) in rows.iter().enumerate() {
-        let y = body_y + index as f32 * row_h;
-        let row = Rect::new(info_x, y, info_w, row_h);
+    for (index, (label, value)) in metrics.iter().enumerate() {
+        let column = index % 2;
+        let row = index / 2;
+        let x = info_x + column as f32 * (cell_w + cell_gap_x);
+        let y = body_y + row as f32 * (cell_h + cell_gap_y);
+        let cell = Rect::new(x, y, cell_w, cell_h);
+        let label_h = (t.font.smaller * 1.05).min(cell.h * 0.42);
+        let value_h = (cell.h - label_h).max(1.0);
         ui.p.text(
             label,
-            Rect::new(row.x, row.y, row.w * 0.38, row.h),
-            TextStyle::new(t.font.smaller).weight(500.0),
+            Rect::new(cell.x, cell.y, cell.w, label_h),
+            TextStyle::new(t.font.smaller * 0.88).weight(500.0),
             pal.on_surface_variant,
         );
         ui.p.text(
             value,
-            Rect::new(row.x + row.w * 0.38, row.y, row.w * 0.62, row.h),
-            TextStyle::new(t.font.smaller).weight(600.0),
+            Rect::new(cell.x, cell.y + label_h, cell.w, value_h),
+            TextStyle::new(t.font.normal * 0.92).weight(650.0),
             pal.on_surface,
         );
     }
