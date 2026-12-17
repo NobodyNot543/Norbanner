@@ -22,7 +22,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const CURRENT_VERSION: u32 = 2;
+pub const CURRENT_VERSION: u32 = 3;
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -162,6 +162,18 @@ section!(
         /// Material scheme variant: tonalSpot, vibrant, expressive, neutral,
         /// monochrome, fidelity, content, rainbow, fruitSalad.
         variant: String = "tonalSpot".into(),
+        /// Liquid glass: the whole shell as clear glass that bends what is
+        /// behind it, over the light or the dark mode.
+        liquid_glass: bool = false,
+        /// How much the glass is coloured, so words on it read: 0 is clear.
+        glass_tint: f32 = 0.22,
+        /// The glass around the windows: "soft" (it blurs and bends what is
+        /// behind), "clear" (only its edge shows) or "pane" (clear, with the
+        /// bar and its groups as panes of the menus' glass).
+        glass_frame: String = "soft".into(),
+        /// How much shows through the glass of the bar and the frame: 1 is
+        /// all of it, 0 the theme's solid colour.
+        frame_transparency: f32 = 1.0,
     }
 );
 
@@ -304,7 +316,8 @@ section!(
             ("lockStatus", true),
             ("audio", false),
             ("microphone", false),
-            ("kbLayout", false),
+            // Only shows with two or more keyboard layouts installed.
+            ("kbLayout", true),
             ("network", true),
             ("bluetooth", true),
             ("battery", true),
@@ -358,8 +371,6 @@ section!(
         media_style: String = "front".into(),
         /// Performance page arrangement: `rings`, `tiles` or `caelestia`.
         performance_style: String = "rings".into(),
-        /// Local image/GIF path or an HTTPS URL for the Dashboard mascot.
-        mascot: String = String::new(),
         /// Size of the dashboard, 1 = normal.
         scale: f32 = 1.0,
     }
@@ -389,7 +400,8 @@ section!(
 );
 
 section!(
-    /// Volume and brightness sliders on the right edge.
+    /// Volume and brightness sliders on the right edge (the left one when
+    /// the bar is on the right).
     Osd {
         enabled: bool = true,
         hide_delay: u32 = 2000,
@@ -466,6 +478,16 @@ section!(
         /// How fast a `drip` music widget drips and fills the desktop:
         /// `slow`, `normal` or `fast`.
         drip: String = "normal".into(),
+        /// A clock behind what stands out in the wallpaper.
+        depth: bool = false,
+        /// A clock's date apart from it, to be moved on its own.
+        date_free: bool = false,
+        /// Where that date is (top-left corner, as a fraction of the
+        /// screen); below 0, under the clock.
+        date_x: f32 = -1.0,
+        date_y: f32 = -1.0,
+        /// The size of its letters, in logical pixels.
+        date_size: f32 = 22.0,
     }
 );
 
@@ -548,7 +570,7 @@ pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
         "clock",
         &[
             "digital", "analog", "stacked", "flip", "neon", "words", "rings", "dots", "orbit",
-            "gradient", "lcd", "outline",
+            "gradient", "lcd", "outline", "huge",
         ],
     ),
     (
@@ -598,6 +620,18 @@ pub const WIDGET_PARTS: &[(&str, &[(&str, bool)])] = &[
 ];
 
 impl Widget {
+    /// Whether it goes behind the wallpaper's subject.
+    #[must_use]
+    pub fn in_depth(&self) -> bool {
+        self.depth && self.kind == "clock"
+    }
+
+    /// Whether its date goes on its own.
+    #[must_use]
+    pub fn free_date(&self) -> bool {
+        self.date_free && self.kind == "clock" && self.shows("date")
+    }
+
     /// Whether it shows `part` (its own choice, or the kind's default).
     #[must_use]
     pub fn shows(&self, part: &str) -> bool {
@@ -693,6 +727,7 @@ pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
         ("clock", "gradient") => (380.0, 190.0),
         ("clock", "lcd") => (340.0, 150.0),
         ("clock", "outline") => (380.0, 190.0),
+        ("clock", "huge") => (680.0, 300.0),
         ("clock", _) => (340.0, 160.0),
         ("music", "wave") => (420.0, 180.0),
         ("music", "vinyl") => (480.0, 200.0),
@@ -853,6 +888,16 @@ section!(
 );
 
 impl Config {
+    /// Whether the bar shows the keyboard language, and so the shell (not
+    /// Windows) answers Win+Space.
+    #[must_use]
+    pub fn keyboard_switcher(&self) -> bool {
+        self.bar
+            .status_icons
+            .iter()
+            .any(|e| e.id == "kbLayout" && e.enabled)
+    }
+
     /// Clamps values the shell cannot draw sensibly.
     #[must_use]
     pub fn sanitized(mut self) -> Self {
@@ -910,6 +955,44 @@ impl Config {
                 },
             );
         }
+        // Version 3: the language indicator became the keyboard switcher,
+        // on by default; before, it did nothing and was off.
+        if self.version < 3 {
+            match self
+                .bar
+                .status_icons
+                .iter_mut()
+                .find(|e| e.id == "kbLayout")
+            {
+                Some(entry) => entry.enabled = true,
+                None => self.bar.status_icons.insert(
+                    0,
+                    Entry {
+                        id: "kbLayout".to_string(),
+                        enabled: true,
+                    },
+                ),
+            }
+        }
+        // 0.1.96 had depth as a style of its own, always without a card and
+        // white unless given a colour.
+        let desktop = &mut self.desktop;
+        for w in desktop
+            .widgets
+            .iter_mut()
+            .chain(desktop.layouts.values_mut().flatten())
+            .chain(desktop.themes.iter_mut().flat_map(|t| &mut t.widgets))
+        {
+            w.date_size = w.date_size.clamp(10.0, 160.0);
+            if w.kind == "clock" && w.style == "depth" {
+                w.style = "huge".into();
+                w.depth = true;
+                w.background = "none".into();
+                if parse_hex(&w.color).is_none() {
+                    w.color = "#ffffff".into();
+                }
+            }
+        }
         self.launcher.max_shown = self.launcher.max_shown.clamp(1, 20);
         self.dashboard.scale = self.dashboard.scale.clamp(0.7, 1.5);
         if !matches!(
@@ -921,7 +1004,6 @@ impl Config {
         if !matches!(self.dashboard.media_style.as_str(), "front" | "classic") {
             self.dashboard.media_style = "front".into();
         }
-        self.dashboard.mascot = self.dashboard.mascot.trim().chars().take(2048).collect();
         if !matches!(
             self.desktop.hover_effect.as_str(),
             "lift" | "glow" | "tile" | "none"
@@ -1133,6 +1215,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_depth_style_becomes_the_switch() -> Result<(), serde_json::Error> {
+        let config: Config = serde_json::from_str(
+            r#"{"desktop":{"widgets":[{"kind":"clock","style":"depth","width":500}],
+                "layouts":{"1x1":[{"kind":"clock","style":"depth"}]}}}"#,
+        )?;
+        let config = config.sanitized();
+        for w in [
+            &config.desktop.widgets[0],
+            &config.desktop.layouts["1x1"][0],
+        ] {
+            assert!(w.in_depth());
+            assert_eq!((w.style.as_str(), w.background.as_str()), ("huge", "none"));
+        }
+        assert_eq!(config.desktop.widgets[0].width, 500.0);
+        Ok(())
+    }
+
+    #[test]
     fn every_style_is_designed_at_least_at_its_minimum() {
         for (kind, styles) in WIDGET_STYLES {
             for style in *styles {
@@ -1260,6 +1360,26 @@ mod tests {
         assert_eq!(config.appearance.neon_height, 4.0);
         assert_eq!(config.appearance.neon_expand, 0.0);
         assert_eq!(config.appearance.neon_intensity, 2.0);
+    }
+
+    #[test]
+    fn the_keyboard_switcher_turns_on_once() {
+        let off = |version| {
+            let mut config = Config {
+                version,
+                ..Config::default()
+            };
+            for entry in &mut config.bar.status_icons {
+                entry.enabled = false;
+            }
+            config.sanitized()
+        };
+        // Saved by an older version: on, and saved as this one.
+        let config = off(2);
+        assert!(config.keyboard_switcher());
+        assert_eq!(config.version, CURRENT_VERSION);
+        // Turned off by the user since: it stays off.
+        assert!(!off(CURRENT_VERSION).keyboard_switcher());
     }
 
     #[test]

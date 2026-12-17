@@ -720,14 +720,14 @@ fn commands(
                 command(
                     crate::strings::word("folder_type_name"),
                     crate::strings::word("new_folder_desc"),
-                    icons::FOLDER,
+                    icons::APPS,
                     Kind::Complete("folder ".into()),
                 )
             } else {
                 command(
                     name,
                     crate::strings::word("folder_create"),
-                    icons::FOLDER,
+                    icons::APPS,
                     Kind::Run(Action::CreateFolder(name.to_string())),
                 )
             }];
@@ -814,12 +814,22 @@ fn commands(
             ),
         ),
         (
+            "glass",
+            1,
+            command(
+                crate::strings::word("liquid_glass"),
+                crate::strings::word("liquid_glass_desc"),
+                icons::WATER_DROP,
+                Kind::Run(Action::ToggleLiquidGlass),
+            ),
+        ),
+        (
             "folder",
             2,
             command(
                 crate::strings::word("new_folder"),
                 crate::strings::word("new_folder_desc"),
-                icons::FOLDER,
+                icons::APPS,
                 Kind::Complete("folder ".into()),
             ),
         ),
@@ -1080,7 +1090,7 @@ pub fn backdrop(ui: &mut Ui, blob: Blob, content: Rect) {
         ui.p.rect(
             Rect::new(blob.rect.x, strip_y, blob.rect.w, 1.0),
             0.0,
-            pal.outline_variant.with_alpha(0.5),
+            pal.outline_variant.fade(0.5),
         );
     }
 }
@@ -1529,7 +1539,7 @@ fn mock_desktop(ui: &mut Ui, r: Rect, radius: f32, scale: f32) {
             inner,
             (ui.config.border.rounding * k).min(inner.h / 2.0),
             1.0,
-            pal.outline_variant.with_alpha(0.6),
+            pal.outline_variant.fade(0.6),
         );
     } else {
         ui.p.clip(r);
@@ -1718,7 +1728,7 @@ fn category_tiles(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherState
     ui.p.rect(
         pill,
         t.rounding.small,
-        pal.surface_container_highest.with_alpha(0.6),
+        pal.surface_container_highest.fade(0.6),
     );
     ui.button(
         pill,
@@ -1756,7 +1766,7 @@ fn category_tiles(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherState
             tile,
             t.rounding.medium,
             pal.surface_container_highest
-                .with_alpha(if hovered { 0.75 } else { 0.5 }),
+                .fade(if hovered { 0.75 } else { 0.5 }),
         );
         ui.click(tile, Action::LauncherView(View::Category(index)));
         // Up to four app icons, two by two; the fourth spot counts the
@@ -1903,7 +1913,7 @@ fn search_field(ui: &mut Ui, search: Rect, launcher: &LauncherState) {
     ui.p.rect(
         search,
         search.h / 2.0,
-        pal.surface_container_highest.with_alpha(0.8),
+        pal.surface_container_highest.fade(0.8),
     );
     let icon_x = search.x + t.padding.large + t.icon.small / 2.0;
     let (_, cy) = search.center();
@@ -2055,7 +2065,7 @@ fn results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherState) {
             ui.p.rect(
                 Rect::new(r.x + 44.0 * m.d, r.y - 1.0, r.w - 52.0 * m.d, 1.0),
                 0.0,
-                pal.outline_variant.with_alpha(0.6),
+                pal.outline_variant.fade(0.6),
             );
         }
         app_row(
@@ -2151,9 +2161,27 @@ fn wallpaper_results(ui: &mut Ui, area: Rect, m: &Metrics, launcher: &LauncherSt
                     GalleryStyle::Minimal => 0.0,
                 },
             );
+<<<<<<< HEAD
         } else if hovered {
             ui.p.glow(
                 preview,
+=======
+        }
+        ui.p.rect(
+            visual_card,
+            t.rounding.small,
+            if selected {
+                pal.primary_container.with_alpha(0.62)
+            } else if hovered {
+                pal.surface_container_highest.fade(0.72)
+            } else {
+                pal.surface_container_high.fade(0.48)
+            },
+        );
+        if selected && style == GalleryStyle::Neon {
+            ui.p.rect(
+                visual_card.inset(1.5 * m.d),
+>>>>>>> upstream/main
                 t.rounding.small,
                 pal.primary.with_alpha(0.10),
                 4.0 * m.d,

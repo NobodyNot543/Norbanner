@@ -6,15 +6,102 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+<<<<<<< HEAD
+=======
+## [0.1.98]
+
+### English
+
+- **Depth works on every PC**: finding the figure in your wallpaper no longer depends on a part of Windows that some versions and trimmed-down installations lack. And when depth cannot show, the clock's panel says why: the wallpaper moves, it has no clear figure, or the clock is not over it.
+- **Move the date**: a new switch takes the date out of the clock, so you can drag it anywhere and size it from its corner.
+- **A limit on its own use**: if Norbanner goes past about half of one processor core, or half of the graphics card, its animations take fewer frames until it is back under.
+- **Settings made of liquid glass**: with liquid glass on, the settings window's own panes are that glass too: your wallpaper shows through them and bends along their edges.
+
+### Español
+
+- **La profundidad funciona en cualquier PC**: encontrar la figura de tu fondo ya no depende de una parte de Windows que falta en algunas versiones e instalaciones recortadas. Y si la profundidad no se puede ver, el panel del reloj dice el motivo: el fondo se mueve, no tiene una figura clara o el reloj no está encima.
+- **Mover la fecha**: un interruptor nuevo saca la fecha del reloj, para arrastrarla a donde quieras y cambiar su tamaño desde la esquina.
+- **Tope de consumo**: si Norbanner pasa de cerca de la mitad de un núcleo del procesador, o de la mitad de la tarjeta gráfica, sus animaciones usan menos fotogramas hasta volver a bajar.
+- **Configuración de cristal líquido**: con el cristal líquido activado, los paneles de la ventana de configuración también son de ese cristal: dejan ver tu fondo y lo curvan en los bordes.
+
+## [0.1.97]
+
+### English
+
+- **Depth is now a switch**: any style of the desktop's clock can go behind whoever is in your wallpaper. Right-click the clock, or use its panel while editing the desktop. The big clock that came with depth is now the style "Huge".
+- **A smaller editing panel that fits every screen**: style, font and background are lists, and what does not fit scrolls instead of going under the toolbar. On narrow screens the toolbar shows only its icons.
+- **Colour wheel**: give a widget any colour, with its brightness beside it and the theme's own colours at hand.
+
+### Español
+
+- **La profundidad ahora es un interruptor**: cualquier estilo del reloj del escritorio puede ir detrás de quien aparezca en tu fondo. Haz clic derecho en el reloj, o usa su panel al editar el escritorio. El reloj grande que traía la profundidad es ahora el estilo «Enorme».
+- **Panel de edición más pequeño y que cabe en cualquier pantalla**: el estilo, la fuente y el fondo son listas, y lo que no quepa se desplaza en vez de quedar bajo la barra de botones. En pantallas estrechas esa barra muestra solo los iconos.
+- **Paleta de color circular**: dale a un widget el color que quieras, con el brillo al lado y los colores del tema a mano.
+
+## [0.1.96]
+
+### English
+
+- **Depth clock**: a new style for the desktop's clock, with the time behind whoever is in your wallpaper. The cut-out is made on your computer, once for each wallpaper. It needs a still wallpaper.
+- **Much lighter while music plays**: the Beautiful lyrics on the desktop took about ten times more processor than they do now. Only what moves is drawn again (the lyrics, the bar, the neon frame), not the whole screen, and it looks the same.
+
+### Español
+
+- **Reloj con profundidad**: un estilo nuevo para el reloj del escritorio, con la hora detrás de quien aparezca en tu fondo. El recorte se hace en tu equipo, una vez por cada fondo. Necesita un fondo que no sea animado.
+- **Mucho más ligero mientras suena música**: la letra «Beautiful» del escritorio gastaba unas diez veces más procesador que ahora. Solo se vuelve a dibujar lo que se mueve (la letra, la barra, el marco neón), no la pantalla entera, y se ve igual.
+
+## [0.1.95]
+
+### English
+
+- **Liquid glass**: the whole shell as clear glass, over the light or the dark mode. The bar, the frame, every panel, the menus, the desktop's cards and Settings let what is behind show, and their edges bend it and catch the light. Turn it on in Settings → Wallpaper & style → Liquid glass, in the desktop's menu or by typing `>glass` in the launcher; its tint is adjustable, and the glass darkens or lightens on its own where words would not read.
+- **Plugins**: a new page in Settings to keep other programs with Norbanner. Paste the link of a GitHub repository to install the program of its latest release (checked against the fingerprint GitHub publishes) and update it later, or choose a program on your computer. What you install shows up in the launcher. WinRaptor is suggested.
+- **Three backgrounds for the bar and the frame with liquid glass**: like the menus, with the bar, its apps and the music player as panes of the same glass; transparent, with only its edge showing; or soft glass, and a slider from fully transparent to the theme's solid colour. In Settings → Wallpaper and style. A centred bar sits in the frame's glass with no edge around it.
+- **A shelf in the top panel**: drag files onto it to keep them at hand, and drag them from it to a folder or another app whenever you want. The originals never move; the × takes one off the shelf.
+- **Cleaner charging battery**: a small bolt inside the battery, lying down on a top or bottom bar and standing on a side one, instead of a second battery drawn over it.
+
+### Español
+
+- **Cristal líquido**: todo Norbanner como un cristal transparente, en modo claro u oscuro. La barra, el marco, los paneles, los menús, las tarjetas del escritorio y Ajustes dejan ver lo que hay detrás, y sus bordes lo doblan y reflejan la luz. Se activa en Ajustes → Fondo y estilo → Cristal líquido, en el menú del escritorio o escribiendo `>glass` en el lanzador; el tinte se puede ajustar, y el cristal se oscurece o se aclara solo donde las letras no se leerían.
+- **Plugins**: una página nueva en Ajustes para tener otros programas junto a Norbanner. Pega el enlace de un repositorio de GitHub para instalar el programa de su última versión (comprobado con la huella que publica GitHub) y actualizarlo después, o elige un programa de tu equipo. Lo que instales aparece en el lanzador. WinRaptor viene sugerido.
+- **Tres fondos para la barra y el marco con el cristal líquido**: como los menús, con la barra, sus apps y el reproductor de música en paneles del mismo cristal; transparente, con solo el borde a la vista; o cristal suave, y un control que va de totalmente transparente al color sólido del tema. En Ajustes → Fondo y estilo. La barra centrada queda en el cristal del marco, sin borde alrededor.
+- **Un apartado para archivos en el panel de arriba**: arrastra archivos para tenerlos a mano y arrástralos desde ahí a una carpeta u otra app cuando quieras. Los originales no se mueven; la × quita uno del apartado.
+- **Batería cargando más limpia**: un rayo pequeño dentro de la batería, acostado con la barra arriba o abajo y de pie con la barra a un lado, en vez de otra batería dibujada encima.
+
+>>>>>>> upstream/main
 ## [0.1.94]
 
 ### English
 
+<<<<<<< HEAD
 - **Fork updater configuration**: updates for this build are checked against the RustamovAkrom/Norbanner releases and verified with the fork's Tauri updater public key.
 
 ### Español
 
 - **Configuración del actualizador del fork**: esta versión busca las actualizaciones en las publicaciones de RustamovAkrom/Norbanner y las verifica con la clave pública del actualizador Tauri del fork.
+=======
+- **Keyboard language in the bar**: with two or more layouts installed, the bar shows the one in use (ES, EN; LAA or ESP with both Spanish keyboards). Click it to open a bubble and change to another, or to add languages. Turn it off in Settings → Bar → Status icons.
+- **Win+Space is Norbanner's**: it goes to the next keyboard language (with Shift, the previous one) and shows the bubble instead of Windows' switcher.
+- **The Windows key opens the launcher over administrator apps too**: with Task Manager or similar in front, Windows kept the key and opened its own Start menu; Norbanner's launcher now takes its place.
+- **App folders open as a gallery**, and no longer overlap the window previews of other apps.
+- **Drag from the desktop into app folders**: onto a folder in the bar or into its open gallery.
+- **Volume and brightness on the side opposite the bar**: with the bar on the right they come out on the left, and the other way round. At an edge shared with another monitor, rest the pointer there for a moment.
+- Closing the launcher gives the keyboard back to the app you were using.
+- The battery panel has its background again.
+- The bar's mascot and its settings are gone.
+
+### Español
+
+- **Idioma del teclado en la barra**: con dos o más distribuciones instaladas, la barra muestra la que está en uso (ES, EN; LAA o ESP si tienes los dos teclados de español). Haz clic para abrir una burbuja y cambiar a otra, o para añadir idiomas. Se desactiva en Ajustes → Barra → Iconos de estado.
+- **Win+Espacio es de Norbanner**: pasa al siguiente idioma del teclado (con Mayús, al anterior) y muestra la burbuja en vez del selector de Windows.
+- **La tecla Windows abre el lanzador también sobre apps de administrador**: con el Administrador de tareas o similares delante, Windows se quedaba la tecla y abría su menú Inicio; ahora el lanzador de Norbanner ocupa su lugar.
+- **Las carpetas de apps se abren como una galería** y ya no se montan sobre las vistas previas de otras apps.
+- **Arrastra desde el escritorio a las carpetas de apps**: sobre una carpeta de la barra o dentro de su galería abierta.
+- **Volumen y brillo en el lado opuesto a la barra**: con la barra a la derecha salen a la izquierda, y viceversa. En un borde compartido con otro monitor, deja el puntero quieto un momento.
+- Al cerrar el lanzador, el teclado vuelve a la app que estabas usando.
+- El panel de la batería vuelve a tener fondo.
+- Se han quitado la mascota de la barra y sus ajustes.
+>>>>>>> upstream/main
 
 ## [0.1.93]
 

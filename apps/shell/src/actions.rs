@@ -34,6 +34,12 @@ pub enum Action {
     LauncherView(crate::modules::launcher::View),
     /// Opens a file (a recent document's shortcut) and closes the launcher.
     OpenPath(std::path::PathBuf),
+    /// Takes a file off the dashboard's shelf (the file itself stays).
+    ShelfRemove(std::path::PathBuf),
+    /// Takes every file off the shelf.
+    ShelfClear,
+    /// Shows the shelf's next files (the wheel gives the direction).
+    ShelfScroll(i32),
     /// Windows' screen snip overlay.
     Screenshot,
     /// Windows' clipboard history, for the window that was in front.
@@ -99,10 +105,19 @@ pub enum Action {
     ToggleBluetooth,
     /// Opens or closes the battery panel beside the bar's battery icon.
     ToggleBattery,
+<<<<<<< HEAD
     /// Opens or closes the input-language picker.
     ToggleLanguagePicker,
     /// Requests a keyboard layout change in the application that was active before the picker.
     SelectKeyboardLayout(isize),
+=======
+    /// Opens or closes the keyboard languages beside the bar's indicator.
+    ToggleKeyboard,
+    /// Types with the installed layout that has this handle.
+    SetKeyboard(isize),
+    /// Windows' settings for languages and keyboards.
+    OpenKeyboardSettings,
+>>>>>>> upstream/main
     /// Looks for Bluetooth devices nearby.
     BluetoothSearch,
     /// Turns the Bluetooth radio on or off.
@@ -160,6 +175,8 @@ pub enum Action {
     ReturnToWindows,
     /// Turns the neon frame around the windows on or off.
     ToggleNeon,
+    /// Turns the liquid glass theme on or off.
+    ToggleLiquidGlass,
 }
 
 /// What can be done to the desktop's widgets.
@@ -196,4 +213,22 @@ pub enum Desk {
     TogglePart(usize, String),
     /// Back to the style's designed size.
     ResetSize(usize),
+    /// Puts a clock behind the wallpaper's subject, or back in front.
+    ToggleDepth(usize),
+    /// Takes a clock's date out of it, to be moved, or puts it back.
+    ToggleDate(usize),
+    /// Opens a list of the inspector, scrolled this far.
+    OpenList(DeskList, i32),
+    CloseList,
+    /// Scrolling regions of the inspector, with how far each can go.
+    ScrollPanel(i32),
+    ScrollList(i32),
+}
+
+/// The inspector's lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeskList {
+    Style,
+    Font,
+    Background,
 }

@@ -3,10 +3,19 @@
 //! playing, all in one view.
 //!
 //! ```text
+<<<<<<< HEAD
 //! ┌────────────────────────────┬───────────┬─────────┐
 //! │ user · uptime              │  weather  │         │
 //! ├────────┬───────────────────┼───────────┤  media  │
 //! │ clock  │    calendar       │ resources │         │
+=======
+//! ┌─────────────────────────────┬───────────┬─────────┐
+//! │ user · uptime               │  weather  │         │
+//! ├────────┬────────────────────┼───────────┤  media  │
+//! │ clock  │    calendar        │  meters   │         │
+//! ├──────────────────────────────────────────────────┤
+//! │ shelf: files kept at hand                        │
+>>>>>>> upstream/main
 //! └──────────────────────────────────────────────────┘
 //! ```
 
@@ -285,6 +294,7 @@ struct Layout {
     calendar_w: f32,
     resources_w: f32,
     media_w: f32,
+    shelf_h: f32,
 }
 
 fn layout(ui: &Ctx) -> Layout {
@@ -317,6 +327,7 @@ fn layout(ui: &Ctx) -> Layout {
         calendar_w: cell * 7.0 + t.padding.large * 2.0,
         resources_w: t.font.normal * 11.0 + t.padding.large * 2.0,
         media_w: media,
+        shelf_h: t.font.normal * 4.0,
     }
 }
 
@@ -327,7 +338,7 @@ pub fn size(ui: &Ctx) -> (f32, f32) {
     let gap = t.spacing.medium;
     let left = l.date_w + l.calendar_w + l.resources_w + gap * 2.0;
     let w = left + gap + l.media_w + t.padding.large * 2.0;
-    let h = l.user_h + gap + l.row_h + t.padding.large * 2.0;
+    let h = l.user_h + gap + l.row_h + gap + l.shelf_h + t.padding.large * 2.0;
     (w, h)
 }
 
@@ -622,6 +633,9 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let t = *ui.t;
     let l = layout(&ui.ctx());
     let gap = t.spacing.medium;
+    let shelf = Rect::new(area.x, area.bottom() - l.shelf_h, area.w, l.shelf_h);
+    super::shelf::draw(ui, shelf);
+    let area = Rect::new(area.x, area.y, area.w, area.h - l.shelf_h - gap);
     let media_x = area.right() - l.media_w;
     let main_w = media_x - gap - area.x;
     // The reference puts a small weather summary beside the profile instead
@@ -2298,6 +2312,7 @@ fn resources_rings(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let mut x = area.x;
 
     for index in 0..3 {
+<<<<<<< HEAD
         let featured = index == 1;
         let column = Rect::new(x, area.y, widths[index], area.h);
         x += widths[index] + gap;
@@ -2305,6 +2320,60 @@ fn resources_rings(ui: &mut Ui, rect: Rect, dash: &DashState) {
             (column.w * 0.78).min(area.h * 0.68)
         } else {
             (column.w * 0.78).min(area.h * 0.62)
+=======
+        let tile = Rect::new(
+            area.x + index as f32 * (column_w + gap),
+            area.y,
+            column_w,
+            area.h,
+        );
+        ui.p.rect(
+            tile,
+            t.rounding.large,
+            pal.surface_container_high.fade(theme::TILE_ALPHA),
+        );
+        let accent = accents[index];
+        let cx = tile.center().0;
+        let label_y = tile.y + t.padding.medium;
+        let label_h = t.font.small * 1.35;
+        ui.p.icon(
+            glyphs[index],
+            cx,
+            label_y + label_h / 2.0,
+            t.icon.small,
+            0.0,
+            pal.on_surface_variant,
+        );
+
+        let value = values[index];
+        let percent = value.map_or_else(|| "—".to_string(), |v| format!("{:.0}%", v * 100.0));
+        let pct_y = label_y + label_h + t.spacing.extra_small;
+        let pct_h = t.font.normal * 1.75;
+        // The number in the text colour (the accent stays on the bar), as
+        // big as the column lets "100%" fit whole.
+        let room = tile.w - t.padding.small * 2.0;
+        let mut size = t.font.normal * 1.45;
+        let widest =
+            ui.p.measure("100%", TextStyle::new(size).weight(800.0))
+                .0
+                .max(1.0);
+        if widest > room {
+            size *= room / widest;
+        }
+        ui.p.text(
+            &percent,
+            Rect::new(tile.x + 1.0, pct_y, tile.w - 2.0, pct_h),
+            TextStyle::new(size).weight(800.0).center(),
+            pal.on_surface,
+        );
+        // How much, under the share: memory and disk in use, in GB.
+        let detail_y = pct_y + pct_h;
+        let detail_h = t.font.small * 1.2;
+        let used = match index {
+            1 => (usage.memory_total > 0).then_some(usage.memory_used),
+            2 => (usage.disk_total > 0).then_some(usage.disk_used),
+            _ => None,
+>>>>>>> upstream/main
         };
         let stroke = (diameter * 0.064).max(4.0);
         let radius = (diameter - stroke) / 2.0;

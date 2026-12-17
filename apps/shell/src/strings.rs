@@ -741,6 +741,24 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
+        "shelf_empty",
+        [
+            "Drop files here to keep them at hand, then drag them anywhere",
+            "Suelta archivos aquí para tenerlos a mano y arrástralos a donde quieras",
+            "Déposez des fichiers ici pour les garder, puis glissez-les où vous voulez",
+            "Solte arquivos aqui para tê-los à mão e arraste-os para onde quiser",
+        ],
+    ),
+    (
+        "shelf_drop",
+        [
+            "Let go to keep it here",
+            "Suéltalo para guardarlo aquí",
+            "Relâchez pour le garder ici",
+            "Solte para guardar aqui",
+        ],
+    ),
+    (
         "folder_empty",
         [
             "Drag apps here from the menu, or right-click an app",
@@ -1124,6 +1142,24 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
+        "keyboard_title",
+        [
+            "Keyboard language",
+            "Idioma del teclado",
+            "Langue du clavier",
+            "Idioma do teclado",
+        ],
+    ),
+    (
+        "keyboard_settings",
+        [
+            "Add or remove languages",
+            "Añadir o quitar idiomas",
+            "Ajouter ou retirer des langues",
+            "Adicionar ou remover idiomas",
+        ],
+    ),
+    (
         "battery_title",
         ["Battery", "Batería", "Batterie", "Bateria"],
     ),
@@ -1338,6 +1374,10 @@ const WORDS: &[(&str, [&str; 4])] = &[
     ("lcd", ["Retro LCD", "LCD retro", "LCD rétro", "LCD retrô"]),
     ("outline", ["Outline", "Contorno", "Contour", "Contorno"]),
     (
+        "depth",
+        ["Depth", "Profundidad", "Profondeur", "Profundidade"],
+    ),
+    (
         "plug_charging",
         ["Charging", "Cargando", "En charge", "Carregando"],
     ),
@@ -1394,14 +1434,73 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
-        "color_reset",
+        "color_theme",
+        ["From the theme", "Del tema", "Du thème", "Do tema"],
+    ),
+    (
+        "color_light",
+        ["Brightness", "Brillo", "Luminosité", "Brilho"],
+    ),
+    (
+        "tilt_x",
+        ["Horizontal", "Horizontal", "Horizontale", "Horizontal"],
+    ),
+    ("tilt_y", ["Vertical", "Vertical", "Verticale", "Vertical"]),
+    (
+        "date_free",
         [
-            "Reset theme colour",
-            "Restablecer color del tema",
-            "Rétablir la couleur du thème",
-            "Restaurar cor do tema",
+            "Move the date",
+            "Mover la fecha",
+            "Déplacer la date",
+            "Mover a data",
         ],
     ),
+    (
+        "depth_moving",
+        [
+            "Needs a still wallpaper: yours moves.",
+            "Necesita un fondo fijo: el tuyo se mueve.",
+            "Il faut un fond d'écran fixe : le vôtre bouge.",
+            "Precisa de um fundo parado: o seu se move.",
+        ],
+    ),
+    (
+        "depth_missing",
+        [
+            "There is no wallpaper picture to look at.",
+            "No hay una imagen de fondo que mirar.",
+            "Il n'y a pas d'image de fond à regarder.",
+            "Não há uma imagem de fundo para olhar.",
+        ],
+    ),
+    (
+        "depth_wait",
+        [
+            "Looking for the figure in your wallpaper…",
+            "Buscando la figura de tu fondo…",
+            "Recherche du sujet de votre fond…",
+            "Procurando a figura do seu fundo…",
+        ],
+    ),
+    (
+        "depth_none",
+        [
+            "No clear figure in this wallpaper. Try another one.",
+            "Este fondo no tiene una figura clara. Prueba con otro.",
+            "Pas de sujet net dans ce fond. Essayez-en un autre.",
+            "Este fundo não tem uma figura clara. Tente outro.",
+        ],
+    ),
+    (
+        "depth_apart",
+        [
+            "Drag the clock over the figure to see it.",
+            "Arrastra el reloj sobre la figura para notarlo.",
+            "Faites glisser l'horloge sur le sujet pour le voir.",
+            "Arraste o relógio sobre a figura para notar.",
+        ],
+    ),
+    ("huge", ["Huge", "Enorme", "Énorme", "Enorme"]),
     (
         "update_now",
         [
@@ -1539,6 +1638,24 @@ const WORDS: &[(&str, [&str; 4])] = &[
     ("rings", ["Rings", "Anillos", "Anneaux", "Anéis"]),
     ("bars", ["Bars", "Barras", "Barres", "Barras"]),
     ("circle", ["Circle", "Círculo", "Cercle", "Círculo"]),
+    (
+        "liquid_glass",
+        [
+            "Liquid glass",
+            "Cristal líquido",
+            "Verre liquide",
+            "Vidro líquido",
+        ],
+    ),
+    (
+        "liquid_glass_desc",
+        [
+            "The whole shell as clear glass, in the light or dark mode",
+            "Todo Norbanner como un cristal transparente, en modo claro u oscuro",
+            "Tout Norbanner en verre transparent, en mode clair ou sombre",
+            "Todo o Norbanner como vidro transparente, no modo claro ou escuro",
+        ],
+    ),
     (
         "neon_frame",
         ["Neon frame", "Marco neón", "Cadre néon", "Moldura neon"],

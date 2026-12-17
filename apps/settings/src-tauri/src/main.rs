@@ -9,6 +9,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod fonts;
+mod plugins;
 mod wallpapers;
 
 use std::{
@@ -293,6 +294,29 @@ async fn wallpaper_preview(window: tauri::WebviewWindow) -> Option<String> {
     .flatten()
 }
 
+/// The wallpaper behind the window, for its glass: width and height (four
+/// bytes each), then its pixels. Empty when it is not a picture that stays
+/// still, which would not match what is on the screen.
+#[tauri::command]
+async fn wallpaper_picture(window: tauri::WebviewWindow) -> tauri::ipc::Response {
+    let picture = window.hwnd().ok().map(|hwnd| hwnd.0 as isize);
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        if norbanner_shell::wallpaper::engine_running() {
+            return None;
+        }
+        let image = norbanner_shell::imagery::wallpaper_behind(picture?, 1600)?;
+        let mut bytes = Vec::with_capacity(image.bgra.len() + 8);
+        bytes.extend(image.width.to_le_bytes());
+        bytes.extend(image.height.to_le_bytes());
+        for [b, g, r, _] in image.bgra.as_chunks::<4>().0 {
+            bytes.extend([*r, *g, *b, 255]);
+        }
+        Some(bytes)
+    })
+    .await;
+    tauri::ipc::Response::new(bytes.ok().flatten().unwrap_or_default())
+}
+
 /// Asks for an image with Windows' own open dialog; the chosen file's path,
 /// or `None` when cancelled. `filter` names the image types in the dialog.
 #[tauri::command]
@@ -305,6 +329,11 @@ async fn pick_logo(window: tauri::WebviewWindow, filter: String) -> Option<Strin
 }
 
 fn pick_image(owner: isize, filter: &str) -> Option<String> {
+    pick_file(owner, filter, "*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.webp")
+}
+
+/// Windows' open dialog for files matching `patterns`, named `filter`.
+fn pick_file(owner: isize, filter: &str, patterns: &str) -> Option<String> {
     use windows::{
         Win32::{
             Foundation::HWND,
@@ -316,9 +345,10 @@ fn pick_image(owner: isize, filter: &str) -> Option<String> {
                 Common::COMDLG_FILTERSPEC, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
             },
         },
-        core::{HSTRING, PCWSTR, w},
+        core::{HSTRING, PCWSTR},
     };
     let name = HSTRING::from(filter);
+    let patterns = HSTRING::from(patterns);
     // SAFETY: COM on this worker thread only, balanced by CoUninitialize; the
     // strings outlive the dialog, and the returned path is freed once read.
     unsafe {
@@ -329,7 +359,7 @@ fn pick_image(owner: isize, filter: &str) -> Option<String> {
                 CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
             let types = [COMDLG_FILTERSPEC {
                 pszName: PCWSTR(name.as_ptr()),
-                pszSpec: w!("*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico;*.webp"),
+                pszSpec: PCWSTR(patterns.as_ptr()),
             }];
             dialog.SetFileTypes(&types).ok()?;
             dialog.Show(Some(HWND(owner as *mut _))).ok()?;
@@ -565,6 +595,7 @@ fn main() {
             open_repository,
             edit_desktop,
             wallpaper_preview,
+            wallpaper_picture,
             pick_logo,
             logo_preview,
             wallpapers::wallpaper_selection,
@@ -574,7 +605,15 @@ fn main() {
             wallpapers::clear_wallpaper,
             fonts::list_fonts,
             fonts::search_google_fonts,
-            fonts::install_google_font
+            fonts::install_google_font,
+            plugins::list_plugins,
+            plugins::refresh_plugins,
+            plugins::add_plugin_repository,
+            plugins::add_plugin_program,
+            plugins::install_plugin,
+            plugins::remove_plugin,
+            plugins::open_plugin,
+            plugins::open_plugin_page
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {

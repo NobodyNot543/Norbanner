@@ -39,6 +39,8 @@ pub struct BarState {
     pub network: Option<Rect>,
     /// The Bluetooth icon last frame, for the Bluetooth panel.
     pub bluetooth: Option<Rect>,
+    /// The keyboard language last frame, for its bubble.
+    pub keyboard: Option<Rect>,
     /// The battery icon last frame, for the battery panel.
     pub battery: Option<Rect>,
     /// The keyboard-layout indicator last frame.
@@ -63,6 +65,7 @@ impl Default for BarState {
             tray: None,
             network: None,
             bluetooth: None,
+            keyboard: None,
             battery: None,
             keyboard_layout: None,
             power: None,
@@ -195,8 +198,17 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
         0.0
     };
     let spacing = t.spacing.medium;
-    let v_padding = t.padding.large;
     let centered = ui.config.bar.centered;
+    // Liquid glass: a bar along the whole edge is one long pane, its items
+    // clear of the pane's round ends.
+    let pane = !centered && ui.p.glass.is_some();
+    let card = panes(ui);
+    let edge = ui.config.border.thickness.max(4.0);
+    let v_padding = if card {
+        edge + t.padding.large
+    } else {
+        t.padding.large * if pane { 2.0 } else { 1.0 }
+    };
     let music_len = if entries.iter().any(|e| matches!(e, Entry::Music)) {
         music_length(ui, vertical)
     } else {
@@ -314,10 +326,23 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     state.tray = None;
     state.network = None;
     state.bluetooth = None;
+    state.keyboard = None;
     state.battery = None;
     state.keyboard_layout = None;
     state.power = None;
-    if let Some(first) = centered.then(|| slots.iter().flatten().next()).flatten() {
+    // With liquid glass the items sit in the frame's own glass, with no edge
+    // around them.
+    let island = centered && ui.p.glass.is_none();
+    if card {
+        // One pane of the menus' glass under all of it, as long as the
+        // frame's inside.
+        let (start, length) = along.span(bar);
+        let pane = along.rect(
+            (start + edge, length - edge * 2.0),
+            (cross_start + 4.0, cross_len - 8.0),
+        );
+        menu_glass(ui, pane, 14.0, false);
+    } else if let Some(first) = island.then(|| slots.iter().flatten().next()).flatten() {
         // The items in the middle, on a soft glass island.
         let used = layout::needed(&items, spacing);
         let pad = t.padding.large;
@@ -326,6 +351,30 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
             (cross - pad * 0.5, inner + pad),
         );
         glass_island(ui, island);
+    } else if pane {
+        let pad = t.padding.large;
+        let (start, length) = along.span(bar);
+        let island = along.rect(
+            (start + pad, length - pad * 2.0),
+            (cross - pad * 0.5, inner + pad),
+        );
+        glass_island(ui, island);
+    }
+    // The groups' panes all at once, before anything on them: each time
+    // glass follows Direct2D's drawing, that has to be finished first.
+    if card {
+        for (entry, slot) in entries.iter().zip(&slots) {
+            let Some(slot) = *slot else { continue };
+            let rect = along.rect(slot, (cross, inner));
+            let round = rect.w.min(rect.h) / 2.0;
+            let radius = match entry {
+                Entry::Workspaces => group_radius(&t, rect),
+                Entry::StatusIcons => round,
+                Entry::Music if !vertical && ui.state.media.is_some() => round,
+                _ => continue,
+            };
+            menu_glass(ui, rect, radius, true);
+        }
     }
     for (entry, slot) in entries.iter().zip(&slots) {
         let Some(slot) = *slot else { continue };
@@ -351,11 +400,43 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     }
 }
 
+/// The corners of the apps' group: squarer than a pill, so the tiles inside
+/// read as tiles.
+fn group_radius(t: &crate::tokens::Tokens, rect: Rect) -> f32 {
+    t.rounding.medium.min(rect.w / 2.0)
+}
+
+/// Whether the bar and its groups are panes of the menus' glass.
+fn panes(ui: &Ui) -> bool {
+    ui.config.theme.glass_frame == "pane" && ui.p.glass.is_some()
+}
+
+/// A pane of the same glass as the menus, as solid as the bar is asked to
+/// be, with or without (`rim`) its line of light; `false` when the bar is not made of it.
+fn menu_glass(ui: &mut Ui, r: Rect, radius: f32, rim: bool) -> bool {
+    if !panes(ui) {
+        return false;
+    }
+    let whole = ui.p.glass.clone();
+    if let Some((look, _)) = &mut ui.p.glass {
+        // Softened all over, as the menus are, not just along the edge.
+        look.behind = look.wallpaper.clone();
+        look.rimless = !rim;
+        look.pane = 1.0 - ui.config.theme.frame_transparency.clamp(0.0, 1.0);
+    }
+    let drawn = ui.p.lens(r, radius);
+    ui.p.glass = whole;
+    drawn
+}
+
 /// A soft glass island (as macOS's dock): a light frosted pill, a light
 /// top edge and a thin rim.
 fn glass_island(ui: &mut Ui, r: Rect) {
     let pal = *ui.pal;
     let radius = r.w.min(r.h) / 2.0;
+    if ui.p.lens(r, radius) {
+        return;
+    }
     ui.p.glow(r, radius, pal.shadow.with_alpha(0.25), 12.0);
     ui.p.rect_vgradient(
         r,
@@ -418,11 +499,12 @@ fn music(ui: &mut Ui, rect: Rect, along: Along) {
         return;
     }
     // A soft glass pill under it all; it lights up under the pointer.
-    ui.p.rect(
-        rect,
-        rect.h / 2.0,
-        pal.on_surface.with_alpha(if hovered { 0.12 } else { 0.06 }),
-    );
+    let lit = match (panes(ui), hovered) {
+        (true, false) => 0.0,
+        (false, true) => 0.12,
+        _ => 0.06,
+    };
+    ui.p.rect(rect, rect.h / 2.0, pal.on_surface.with_alpha(lit));
     let art = cover.inset(side * 0.12);
     draw_cover(ui, art);
     // The equalizer beside the cover: the sound when it is analysed,
@@ -653,7 +735,9 @@ fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit, along: Al
     let (a, b) = accents(ui);
     let scale = ui.config.appearance.anim();
     // Squarer than a pill, so the tiles inside read as tiles.
-    ui.p.rect(rect, t.rounding.medium.min(rect.w / 2.0), ui.layer);
+    if !panes(ui) {
+        ui.p.rect(rect, group_radius(&t, rect), ui.layer);
+    }
     if ui.config.bar.scroll_actions.workspaces {
         ui.scroll(rect, Action::StepDesktop(0));
     }
@@ -844,7 +928,7 @@ fn folders(ui: &mut Ui, state: &mut BarState, tiles: &[(usize, Rect)], side: f32
             if open {
                 a.with_alpha(0.24)
             } else {
-                pal.surface_container_highest.with_alpha(0.85)
+                pal.surface_container_highest.fade(0.85)
             },
         );
         let apps: Vec<String> = ui.config.bar.folders[k]
@@ -853,15 +937,11 @@ fn folders(ui: &mut Ui, state: &mut BarState, tiles: &[(usize, Rect)], side: f32
             .take(4)
             .cloned()
             .collect();
-        if apps.is_empty() {
-            let (x, y) = tile.center();
-            ui.p.icon(crate::icons::FOLDER, x, y, side * 0.5, 1.0, a);
-            continue;
-        }
-        // Four little icons in a square, as phones show folders.
+        // A little gallery: four places in a square, filled with the first
+        // apps' icons.
         let inner = square.inset(side * 0.1);
         let mini = inner.w / 2.0 - 1.0;
-        for (n, id) in apps.iter().enumerate() {
+        for n in 0..4 {
             let (col, row) = ((n % 2) as f32, (n / 2) as f32);
             let at = Rect::new(
                 inner.x + col * (mini + 2.0),
@@ -869,6 +949,17 @@ fn folders(ui: &mut Ui, state: &mut BarState, tiles: &[(usize, Rect)], side: f32
                 mini,
                 mini,
             );
+            let Some(id) = apps.get(n) else {
+                // Still empty. A group with no apps at all shows its four
+                // places in the accent colour, so it reads as a gallery.
+                let (colour, alpha) = if apps.is_empty() {
+                    (a, 0.75)
+                } else {
+                    (pal.on_surface, 0.1)
+                };
+                ui.p.rect(at.inset(1.0), mini * 0.28, colour.with_alpha(alpha));
+                continue;
+            };
             if let Some(image) = ui.state.icons.get(id) {
                 ui.p.image_fit(image_key(id), &image, at);
             } else {
@@ -1105,7 +1196,7 @@ fn statuses(ui: &Ui) -> Vec<Status> {
                 "lockStatus" if ui.state.caps_lock || ui.state.num_lock => Status::Lock,
                 "audio" => Status::Audio,
                 "microphone" => Status::Microphone,
-                "kbLayout" if ui.state.kb_layout.is_some() => Status::KbLayout,
+                "kbLayout" if ui.state.keyboard.code().is_some() => Status::KbLayout,
                 "network" => Status::Network,
                 "bluetooth" if ui.state.bluetooth.is_some() => Status::Bluetooth,
                 "battery" if ui.state.battery.is_some() => Status::Battery,
@@ -1162,8 +1253,16 @@ pub fn volume_icon(percent: f32, muted: bool) -> char {
     }
 }
 
-/// The battery as a capsule filling with gradient liquid, its percentage
-/// underneath.
+/// A lightning bolt in a unit square, standing.
+const BOLT: [(f32, f32); 6] = [
+    (0.62, 0.0),
+    (0.08, 0.58),
+    (0.46, 0.58),
+    (0.38, 1.0),
+    (0.92, 0.40),
+    (0.54, 0.40),
+];
+
 /// The battery as a capsule of liquid: standing on a vertical bar, with the
 /// percentage under it; lying down on a horizontal one, with the percentage
 /// beside it.
@@ -1174,7 +1273,7 @@ fn battery_capsule(ui: &mut Ui, area: Rect, percent: u8, charging: bool, along: 
     let low = percent <= 15 && !charging;
     let (from, to) = if low { (pal.error, pal.error) } else { (b, a) };
     let long = t.icon.small * 1.1;
-    let thick = long * 0.52;
+    let thick = long * 0.58;
     let standing = along == Along::Vertical;
     let (cx, cy) = area.center();
     let (body, nub) = if standing {
@@ -1249,16 +1348,28 @@ fn battery_capsule(ui: &mut Ui, area: Rect, percent: u8, charging: bool, along: 
     };
     if let Some(scale) = bolt.filter(|s| *s > 0.01) {
         let (lx, ly) = body.center();
-        ui.p.push_scale(scale, lx, ly);
-        ui.p.icon(
-            icons::BATTERY_CHARGING_FULL,
-            lx,
-            ly,
-            long * 0.62,
-            1.0,
-            pal.on_surface,
-        );
-        ui.p.pop_transform();
+        // A small bolt lying along the battery, inside it, as light or dark
+        // as what is under it asks.
+        let tall = thick * 1.02 * scale;
+        let points = BOLT.map(|(x, y)| {
+            let (x, y) = ((x - 0.5) * tall * 0.72, (y - 0.5) * tall * 1.25);
+            if standing {
+                (lx + x, ly + y)
+            } else {
+                (lx + y, ly - x)
+            }
+        });
+        // Dark on bright liquid, white on dark; where there is little
+        // liquid, as the text.
+        let light = 0.2126 * (from.r + to.r) + 0.7152 * (from.g + to.g) + 0.0722 * (from.b + to.b);
+        let ink = if fill <= 0.5 {
+            pal.on_surface
+        } else if light > 0.9 {
+            Color::rgba(0.06, 0.06, 0.07, 1.0)
+        } else {
+            Color::rgba(1.0, 1.0, 1.0, 1.0)
+        };
+        ui.p.shape(&points, ink, ink, None);
     }
     let label = if standing {
         Rect::new(area.x, body.bottom() + 2.0, area.w, t.font.small * 1.3)
@@ -1278,7 +1389,9 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
     let t = *ui.t;
     let pal = *ui.pal;
     let (a, _) = accents(ui);
-    ui.p.rect(rect, t.full, ui.layer);
+    if !panes(ui) {
+        ui.p.rect(rect, t.full, ui.layer);
+    }
     let mut pos = along.span(rect).0 + t.padding.medium;
     for status in statuses(ui) {
         let len = status_row(&t, status, along);
@@ -1311,6 +1424,7 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
                 ui.click(cell, Action::OpenSoundSettings);
             }
             Status::KbLayout => {
+<<<<<<< HEAD
                 let layout = ui.state.kb_layout.clone().unwrap_or_default();
                 let short: String = layout.chars().take(2).collect::<String>().to_uppercase();
                 ui.p.text(
@@ -1322,6 +1436,20 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
                 // Opens the dedicated input-language picker.
                 state.keyboard_layout = Some(cell);
                 ui.click(cell, Action::ToggleLanguagePicker);
+=======
+                let code = ui.state.keyboard.code().unwrap_or_default();
+                // Three letters fit the same place as two.
+                let size = if code.len() > 2 {
+                    t.font.small * 0.95
+                } else {
+                    t.font.smaller
+                };
+                let style = TextStyle::new(size).weight(700.0).center();
+                ui.p.text(code, cell, style, a);
+                // The languages come out beside it.
+                state.keyboard = Some(cell);
+                ui.click(cell, Action::ToggleKeyboard);
+>>>>>>> upstream/main
             }
             Status::Network => {
                 let online = !matches!(ui.state.network, Some(Network::Offline) | None);

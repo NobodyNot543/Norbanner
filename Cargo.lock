@@ -2246,7 +2246,11 @@ dependencies = [
 
 [[package]]
 name = "norbanner"
+<<<<<<< HEAD
 version = "0.1.94"
+=======
+version = "0.1.98"
+>>>>>>> upstream/main
 dependencies = [
  "anyhow",
  "norbanner-config",
@@ -2264,7 +2268,11 @@ dependencies = [
 
 [[package]]
 name = "norbanner-config"
+<<<<<<< HEAD
 version = "0.1.94"
+=======
+version = "0.1.98"
+>>>>>>> upstream/main
 dependencies = [
  "serde",
  "serde_json",
@@ -2273,11 +2281,19 @@ dependencies = [
 
 [[package]]
 name = "norbanner-core"
+<<<<<<< HEAD
 version = "0.1.94"
 
 [[package]]
 name = "norbanner-settings"
 version = "0.1.94"
+=======
+version = "0.1.98"
+
+[[package]]
+name = "norbanner-settings"
+version = "0.1.98"
+>>>>>>> upstream/main
 dependencies = [
  "base64 0.23.1",
  "norbanner-config",
@@ -2295,7 +2311,11 @@ dependencies = [
 
 [[package]]
 name = "norbanner-shell"
+<<<<<<< HEAD
 version = "0.1.94"
+=======
+version = "0.1.98"
+>>>>>>> upstream/main
 dependencies = [
  "serde",
  "serde_json",
@@ -2308,7 +2328,11 @@ dependencies = [
 
 [[package]]
 name = "norbanner-theme"
+<<<<<<< HEAD
 version = "0.1.94"
+=======
+version = "0.1.98"
+>>>>>>> upstream/main
 dependencies = [
  "material-colors",
  "serde",

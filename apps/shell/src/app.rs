@@ -75,7 +75,7 @@ use crate::{
     media::{self, Control},
     modules::{Edge, bar, launcher::LauncherState, session::SessionState},
     render::{Gpu, paint},
-    screen::{self, Drag, Screen},
+    screen::{self, BarDrop, Drag, Screen},
     state::{ActiveWindow, Clock, DesktopApp, LyricsView, SystemState},
     strings,
     tokens::Tokens,
@@ -106,6 +106,8 @@ const WM_ENGINE_WALLPAPER: u32 = WM_APP + 22;
 pub const WM_LYRICS: u32 = WM_APP + 20;
 /// Windows was about to show its volume or brightness indicator (hidden).
 const WM_SYSTEM_OSD: u32 = WM_APP + 21;
+/// Windows' language switcher came up and was hidden.
+const WM_LANGUAGE: u32 = WM_APP + 43;
 
 const TIMER_POLL: usize = 1;
 const TIMER_SECOND: usize = 2;
@@ -124,6 +126,26 @@ pub(crate) const TIMER_DESK_ANIM: usize = 8;
 const TIMER_AVATAR: usize = 9;
 /// A look at the pointer, a moment after a burst of mouse movement.
 const TIMER_POINTER: usize = 10;
+/// The pointer may have rested long enough on an edge shared with another
+/// monitor.
+const TIMER_DWELL: usize = 40;
+/// The keyboard languages bubble may have to go.
+const TIMER_KEYBOARD: usize = 41;
+/// A keyboard language was asked for: did the app in front take it?
+const TIMER_LANGUAGE: usize = 42;
+/// Is the panel of Windows that came to the front its Start menu?
+const TIMER_START: usize = 43;
+/// Start reaches the front a little before Windows says it is open.
+const START_CHECKS: u8 = 8;
+/// How long the launcher holds on to the keyboard after taking Start's
+/// place: closing, Start hands it to the app that had it.
+const START_GRACE: Duration = Duration::from_millis(600);
+/// How long the languages stay after Win+Space, and after the pointer
+/// leaves them.
+const KEYBOARD_SHOWN: Duration = Duration::from_millis(1600);
+const KEYBOARD_LEFT: Duration = Duration::from_millis(500);
+/// How long that is: longer than crossing to the other monitor takes.
+const EDGE_DWELL: Duration = Duration::from_millis(280);
 /// How often the pointer is looked at, at most, while the mouse moves.
 const POINTER_EVERY: Duration = Duration::from_millis(8);
 /// How long the poll keeps running after the mouse last moved (hover
@@ -154,7 +176,6 @@ enum Work {
     ),
     Avatar(IconImage),
     Logo(IconImage),
-    Mascot(u64, Option<Vec<IconImage>>),
     Backdrop(u64, IconImage),
     /// Pictures of windows for the windows panel.
     Previews(Vec<(isize, Option<IconImage>)>),
@@ -184,10 +205,14 @@ enum Work {
     Pinned(norbanner_shell::pins::Pin),
     /// The wallpaper at the screens' size, for the desktop.
     Wallpaper(u64, norbanner_shell::icons::IconImage),
+    /// The subject of the wallpaper with that number, if it has one.
+    Subject(u32, Option<norbanner_shell::icons::IconImage>),
     /// A decoded wallpaper preview for the launcher gallery.
     WallpaperPreview(PathBuf, Option<norbanner_shell::icons::IconImage>),
     /// Claude Code's tokens, for the Claude widget.
     Claude(norbanner_shell::claude_usage::Usage),
+    /// A picture of a file on the dashboard's shelf.
+    ShelfThumb(PathBuf, Option<IconImage>),
     /// A wallpaper's picture for the launcher's slider.
     WallThumb(PathBuf, Option<IconImage>),
     /// A wallpaper was set (or not).
@@ -306,6 +331,9 @@ unsafe extern "system" fn win_event(
         EVENT_OBJECT_SHOW if crate::flyouts::hide_if_indicator(hwnd) => {
             events::push(Event::Service(WM_SYSTEM_OSD));
         }
+        EVENT_OBJECT_SHOW if crate::flyouts::hide_if_language_switcher(hwnd) => {
+            events::push(Event::Service(WM_LANGUAGE));
+        }
         EVENT_SYSTEM_FOREGROUND => events::push(Event::Foreground),
         EVENT_OBJECT_NAMECHANGE => {
             // SAFETY: Read-only query.
@@ -335,6 +363,7 @@ pub fn is_known_command(command: &str) -> bool {
             ]
             | ["quit"]
             | ["reload"]
+            | ["apps", "reload"]
             | ["wallpaper", "set", ..]
             | ["scheme", "variant" | "mode", _]
             | ["mpris", "playPause" | "next" | "previous"]
@@ -434,6 +463,31 @@ fn wallpaper_result_is_current(current: u64, received: u64) -> bool {
     current == received
 }
 
+/// Whether a panel of Windows (Start, search, notifications) is in front.
+fn windows_panel_in_front() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    let mut class = [0u16; 64];
+    // SAFETY: Read-only queries on the window in front.
+    let len = unsafe { GetClassNameW(GetForegroundWindow(), &mut class) };
+    String::from_utf16_lossy(&class[..len.max(0) as usize]) == "Windows.UI.Core.CoreWindow"
+}
+
+/// Whether Windows' Start menu is open. Start keeps its search box in
+/// front, which is also what Win+S shows on its own: only Windows knows
+/// which of the two it is.
+fn start_menu_open() -> bool {
+    use windows::Win32::{
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+        UI::Shell::{AppVisibility, IAppVisibility},
+    };
+    // SAFETY: A read-only query; this thread has COM.
+    unsafe {
+        CoCreateInstance::<_, IAppVisibility>(&AppVisibility, None, CLSCTX_INPROC_SERVER)
+            .and_then(|apps| apps.IsLauncherVisible())
+            .is_ok_and(|shown| shown.as_bool())
+    }
+}
+
 fn battery_click_outside(
     content: norbanner_core::geom::Rect,
     point: (f32, f32),
@@ -446,11 +500,21 @@ fn battery_click_outside(
         )
 }
 
-/// Whether a desktop item can be pinned to the bar: a program, a shortcut
-/// or a script.
 /// Menu ids from here on put an app in an app folder (or take it out).
 const FOLDER_ITEMS: u32 = 100;
 
+/// Whether the desktop item `id` can be let go at `drop`: the bar takes
+/// programs, a folder any file or folder too (not the Recycle Bin and other
+/// places of Windows, which have no path).
+pub(super) fn lands(drop: BarDrop, id: &str) -> bool {
+    match drop {
+        BarDrop::Pins => pinnable_path(id),
+        BarDrop::Folder(_) => !id.starts_with("::"),
+    }
+}
+
+/// Whether a desktop item can be pinned to the bar: a program, a shortcut
+/// or a script.
 pub(super) fn pinnable_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     [".exe", ".lnk", ".url", ".bat", ".cmd"]
@@ -799,6 +863,15 @@ fn bubble_reached(
     }
 }
 
+/// What in the bar opens a bubble while the pointer rests on it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BarSpot {
+    Tray,
+    Power,
+    App,
+    Folder,
+}
+
 /// Whether `runas` can work on this app id: it needs a file behind it, and
 /// packaged (Store) apps have none.
 fn can_run_as_admin(id: &str) -> bool {
@@ -906,6 +979,11 @@ pub struct App {
     desk_note: Option<usize>,
     /// The widget the editor's inspector shows.
     desk_focus: Option<usize>,
+    /// The inspector: how far it is scrolled, its open list and how far
+    /// that is.
+    desk_panel_scroll: f32,
+    desk_list: Option<crate::actions::DeskList>,
+    desk_list_scroll: f32,
     /// The other mode's palette (light when the theme is dark, and the
     /// reverse), for widgets whose text sits right on the wallpaper.
     theme_other: Theme,
@@ -944,6 +1022,10 @@ pub struct App {
     wallpaper_source: Option<u32>,
     /// Rejects wallpaper results from an older file change.
     wallpaper_generation: u64,
+    /// The wallpaper whose subject is being looked for.
+    subject_wanted: Option<u32>,
+    /// Files to drag out of the shelf, once this event is handled.
+    pub drag_out: Option<Vec<PathBuf>>,
     state: SystemState,
     launcher: LauncherState,
     session: SessionState,
@@ -973,9 +1055,8 @@ pub struct App {
     captured_at: Instant,
     /// The sound's analysis, while a song plays and something shows it.
     spectrum: Option<norbanner_shell::spectrum::Spectrum>,
-    /// Dashboard mascot animation advances only while its page is visible.
-    dashboard_cat_tick: Instant,
-    dashboard_mascot_generation: u64,
+    /// When the open dashboard was last redrawn for what moves in it.
+    dashboard_tick: Instant,
     /// When the mouse last moved, when the pointer was last looked at, and
     /// whether a look is due shortly.
     pointer_seen: Instant,
@@ -1026,6 +1107,14 @@ pub struct App {
     /// The window in front before the launcher took the keyboard, for
     /// tools (clipboard history, emoji) that act on it.
     previous_front: isize,
+    /// Looks left at the panel of Windows in front (see `TIMER_START`).
+    start_checks: u8,
+    /// The last app in front: opening, Start puts windows of its own there.
+    last_app: isize,
+    /// When the launcher took the place of Start (see `START_GRACE`).
+    start_replaced: Option<Instant>,
+    /// The keyboard language just asked for, and the window it was asked of.
+    language_asked: Option<(norbanner_shell::keyboard::Context, isize)>,
     /// When each app and window was first seen, so the bar keeps them in
     /// opening order instead of Windows' most-recently-used order.
     first_seen: std::collections::HashMap<String, u64>,
@@ -1058,6 +1147,8 @@ pub struct App {
     live: Option<crate::live_wallpaper::Live>,
     /// Wallpaper Engine runs (it comes first), and when that was looked at.
     live_blocked: bool,
+    /// Whether liquid glass was on when the colours were last worked out.
+    liquid: bool,
     live_checked: Option<Instant>,
     /// When the music last redrew the frame and the bar.
     music_tick: Instant,
@@ -1122,6 +1213,9 @@ impl App {
             fence_scroll: std::collections::BTreeMap::new(),
             desk_note: None,
             desk_focus: None,
+            desk_panel_scroll: 0.0,
+            desk_list: None,
+            desk_list_scroll: 0.0,
             theme_other: Theme::default(),
             desk_items: Vec::new(),
             desk_items_stamp: Vec::new(),
@@ -1143,7 +1237,12 @@ impl App {
             theme: Theme::default(),
             wallpaper_source: None,
             wallpaper_generation: 0,
-            state: SystemState::default(),
+            subject_wanted: None,
+            drag_out: None,
+            state: SystemState {
+                shelf: crate::shelf::Shelf::load(),
+                ..Default::default()
+            },
             launcher: LauncherState::default(),
             session: SessionState::default(),
             audio: AudioWatch::new(control.0 as isize, WM_AUDIO),
@@ -1171,8 +1270,7 @@ impl App {
             engine_checked: Instant::now(),
             captured_at: Instant::now(),
             spectrum: None,
-            dashboard_cat_tick: Instant::now(),
-            dashboard_mascot_generation: 0,
+            dashboard_tick: Instant::now(),
             pointer_seen: Instant::now(),
             pointer_polled: None,
             pointer_timer: false,
@@ -1200,6 +1298,10 @@ impl App {
             pending_activation: None,
             pins: Vec::new(),
             previous_front: 0,
+            start_checks: 0,
+            last_app: 0,
+            start_replaced: None,
+            language_asked: None,
             first_seen: std::collections::HashMap::new(),
             window_seen: std::collections::HashMap::new(),
             seen_counter: 0,
@@ -1216,6 +1318,7 @@ impl App {
             renaming_folder: None,
             live: None,
             live_blocked: false,
+            liquid: false,
             live_checked: None,
             music_tick: Instant::now(),
             config_stamp: std::fs::metadata(&config_path)
@@ -1232,6 +1335,7 @@ impl App {
             .configure(&app.config.launcher.hotkey, &app.config.session.hotkey);
         crate::flyouts::set_enabled(app.config.osd.enabled);
         hotkeys::set_volume_keys(app.config.osd.enabled && app.audio.is_some());
+        app.update_language_key();
         if app.config.general.replace_taskbar {
             taskbar::take_over();
             app.tray_host = crate::tray_host::TrayHost::start();
@@ -1253,6 +1357,7 @@ impl App {
         // Notes live apart from their widgets; widgets' text joins them.
         app.state.notes = crate::notes::Notes::load();
         app.adopt_notes();
+        app.request_shelf_thumbs();
         app.resume_update();
         // Wallpaper Engine, if it already runs, has the desktop's wallpaper.
         let engine = norbanner_shell::wallpaper::engine_folder();
@@ -1296,6 +1401,7 @@ impl App {
     }
 
     fn start_workers(&mut self) {
+        crate::pace::watch();
         let control = self.control.0 as isize;
         let notify = move || {
             // SAFETY: Posting to a possibly destroyed window is harmless.
@@ -1309,7 +1415,6 @@ impl App {
             }
         };
         self.load_backdrop(self.wallpaper_generation);
-        self.load_dashboard_mascot(self.config.dashboard.mascot.clone());
         // Apps, the account picture and the logo, once.
         let tx = self.work_tx.clone();
         let logo_path = self.config.bar.logo.clone();
@@ -1471,7 +1576,8 @@ impl App {
         // The desktop shows the wallpaper itself, at the largest screen's
         // size - and the liquid glass lens needs it sharp even when a
         // wallpaper program draws its own.
-        let full_side = self.config.desktop.enabled.then(|| {
+        let needed = self.config.desktop.enabled || self.config.theme.liquid_glass;
+        let full_side = needed.then(|| {
             self.screens
                 .iter()
                 .map(|s| (s.rect.right - s.rect.left).max(s.rect.bottom - s.rect.top))
@@ -1621,6 +1727,18 @@ impl App {
         .unwrap_or(norbanner_theme::DEFAULT_SOURCE);
         self.theme = Theme::from_source(source, dark, variant);
         self.theme_other = Theme::from_source(source, !dark, variant);
+        if self.config.theme.liquid_glass {
+            self.theme.palette = self.theme.palette.liquid(dark);
+            self.theme_other.palette = self.theme_other.palette.liquid(!dark);
+        }
+        // The glass bends the sharp wallpaper, which is otherwise loaded
+        // only for Norbanner's own desktop.
+        if self.config.theme.liquid_glass != self.liquid {
+            self.liquid = self.config.theme.liquid_glass;
+            if self.liquid && self.state.wallpaper.is_none() {
+                self.load_backdrop(self.wallpaper_generation);
+            }
+        }
         self.mark_all_dirty();
     }
 
@@ -1652,6 +1770,7 @@ impl App {
             let overlaps_v = |o: &RECT| o.top < r.bottom && o.bottom > r.top;
             let overlaps_h = |o: &RECT| o.left < r.right && o.right > r.left;
             screen.right_shared = rects.iter().any(|o| o.left == r.right && overlaps_v(o));
+            screen.left_shared = rects.iter().any(|o| o.right == r.left && overlaps_v(o));
             screen.top_shared = rects.iter().any(|o| o.bottom == r.top && overlaps_h(o));
         }
         Ok(())
@@ -1749,8 +1868,12 @@ impl App {
         self.state.volume = self.audio.as_mut().and_then(AudioWatch::volume);
         self.state.media = self.media.as_ref().and_then(media::Watch::snapshot);
         self.update_ambient();
+<<<<<<< HEAD
         self.state.kb_layout = system::input_language();
         self.refresh_keyboard_picker_layout();
+=======
+        self.refresh_keyboard();
+>>>>>>> upstream/main
         self.refresh_lock_keys();
         self.refresh_desktops();
         self.refresh_active();
@@ -2035,6 +2158,17 @@ impl App {
         if own {
             return;
         }
+        // Straight from the window: one just opened may not be listed yet.
+        // SAFETY: Read-only queries on the window in front.
+        let tool = unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GWL_EXSTYLE, GetWindowLongW, WS_EX_TOOLWINDOW,
+            };
+            GetWindowLongW(HWND(foreground as *mut _), GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0
+        };
+        if !tool && !windows_panel_in_front() && !tracker::title(foreground).is_empty() {
+            self.last_app = foreground;
+        }
         let tracked = self
             .tracker
             .list()
@@ -2062,7 +2196,6 @@ impl App {
             return;
         }
         let theme_changed = config.theme != self.config.theme;
-        let mascot_changed = config.dashboard.mascot != self.config.dashboard.mascot;
         if config.bar.logo != self.config.bar.logo {
             let tx = self.work_tx.clone();
             let control = self.control.0 as isize;
@@ -2089,9 +2222,6 @@ impl App {
         }
         let desktop_changed = config.desktop != self.config.desktop;
         self.config = config;
-        if mascot_changed {
-            self.load_dashboard_mascot(self.config.dashboard.mascot.clone());
-        }
         if desktop_changed {
             self.desk_note = None;
             self.sync_desks();
@@ -2110,6 +2240,7 @@ impl App {
             .configure(&self.config.launcher.hotkey, &self.config.session.hotkey);
         crate::flyouts::set_enabled(self.config.osd.enabled);
         hotkeys::set_volume_keys(self.config.osd.enabled && self.audio.is_some());
+        self.update_language_key();
         if self.config.general.replace_taskbar {
             taskbar::take_over();
             if self.tray_host.is_none() {
@@ -2125,6 +2256,25 @@ impl App {
         self.launcher.refresh(&self.state.apps, &self.config);
         self.reserve_space();
         self.mark_all_dirty();
+    }
+
+    /// Lists the apps again (a plugin was installed or removed).
+    fn reload_apps(&self) {
+        let tx = self.work_tx.clone();
+        let control = self.control.0 as isize;
+        let own_pins = self.config.bar.pins.clone();
+        let _ = thread::Builder::new().name("apps".into()).spawn(move || {
+            // SAFETY: COM for this worker thread only.
+            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            let apps = norbanner_shell::apps::list();
+            let pins = match &own_pins {
+                Some(ids) => norbanner_shell::pins::configured(ids),
+                None => norbanner_shell::pins::taskbar(&apps),
+            };
+            let used = norbanner_shell::userassist::scores(&apps);
+            let _ = tx.send(Work::Apps(apps, pins, used));
+            wake(control);
+        });
     }
 
     fn save_config(&mut self, edit: impl FnOnce(&mut Config)) {
@@ -2446,12 +2596,13 @@ impl App {
     /// up while the pointer is over it.
     fn drag_to_bar(&mut self, i: usize, lx: f32, ly: f32) {
         let side = self.config.bar.side;
-        let desk_drag = self
+        let desk_ids = self
             .desk_icon_drag
             .as_ref()
-            .is_some_and(|d| d.moved && d.ids.iter().any(|id| pinnable_path(id)));
+            .filter(|d| d.moved)
+            .map(|d| d.ids.clone());
         let screen = &mut self.screens[i];
-        let mut held = desk_drag;
+        let mut held = false;
         if let Some(drag) = screen.launch_drag.as_mut() {
             drag.at = (lx, ly);
             let (dx, dy) = (lx - drag.from.0, ly - drag.from.1);
@@ -2465,10 +2616,84 @@ impl App {
                 screen.dirty = true;
             }
         }
-        let lit = held && screen.over_bar(lx, ly, side);
+        let lit = screen.drop_at(lx, ly, side).filter(|drop| {
+            held || desk_ids
+                .as_ref()
+                .is_some_and(|ids| ids.iter().any(|id| lands(*drop, id)))
+        });
         if lit != screen.bar_drop {
             screen.bar_drop = lit;
             screen.dirty = true;
+        }
+    }
+
+    /// A file pressed on the shelf and moved a little: the main loop hands
+    /// it to Windows' drag and drop.
+    fn drag_from_shelf(&mut self, i: usize, lx: f32, ly: f32) {
+        let screen = &mut self.screens[i];
+        let moved = screen.shelf_drag.as_ref().is_some_and(|d| {
+            let (dx, dy) = (lx - d.from.0, ly - d.from.1);
+            dx * dx + dy * dy > 36.0
+        });
+        if !moved {
+            return;
+        }
+        // Not a click any more, and the window must let the pointer through
+        // to whatever is under it.
+        screen.pressed = None;
+        let Some(drag) = screen.shelf_drag.take() else {
+            return;
+        };
+        if drag.path.exists() {
+            self.drag_out = Some(vec![drag.path]);
+        } else {
+            // Deleted or moved since: nothing to take out.
+            self.perform(Action::ShelfRemove(drag.path));
+        }
+    }
+
+    /// The files dragged out were let go somewhere (or the drag was given
+    /// up).
+    pub fn drag_ended(&mut self) {
+        self.state.shelf.receiving = false;
+        self.poll_pointer();
+        self.mark_all_dirty();
+    }
+
+    /// Reads the shelf's pictures that are not there yet, on a worker.
+    fn request_shelf_thumbs(&mut self) {
+        let shelf = &self.state.shelf;
+        let wanted: Vec<PathBuf> = shelf
+            .items
+            .iter()
+            .filter(|p| crate::shelf::is_picture(p) && !shelf.thumbs.contains_key(*p))
+            .cloned()
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let tx = self.work_tx.clone();
+        let control = self.control.0 as isize;
+        let _ = thread::Builder::new()
+            .name("shelf-thumbs".into())
+            .spawn(move || {
+                // SAFETY: COM for this worker thread only.
+                let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                for path in wanted {
+                    let image = norbanner_shell::wallpaper::thumbnail(&path, 128);
+                    let _ = tx.send(Work::ShelfThumb(path, image));
+                    wake(control);
+                }
+            });
+    }
+
+    /// Lets desktop items go on the bar: pinned, or put in the folder.
+    pub(super) fn drop_on_bar(&mut self, drop: BarDrop, ids: &[String]) {
+        for id in ids.iter().filter(|id| lands(drop, id)) {
+            match drop {
+                BarDrop::Folder(k) => self.add_to_folder(k, id),
+                BarDrop::Pins => self.pin_path(id),
+            }
         }
     }
 
@@ -2724,6 +2949,8 @@ impl App {
         crate::menu::Ctx {
             gpu: &self.gpu,
             palette: self.theme.palette,
+            glass: crate::ui::glass(&self.config, &self.theme.palette)
+                .map(|(_, c)| (self.config.theme.glass_tint, c)),
         }
     }
 
@@ -2891,9 +3118,13 @@ impl App {
     // ---- drawers -------------------------------------------------------
 
     fn open_keyboard_drawer(&mut self, index: usize, launcher: bool) {
+<<<<<<< HEAD
         self.language_context = None;
         self.state.keyboard_layouts.clear();
         self.state.kb_layout_handle = None;
+=======
+        self.close_keyboard_languages();
+>>>>>>> upstream/main
         let now = Instant::now();
         let scale = self.config.appearance.anim();
         for (i, screen) in self.screens.iter_mut().enumerate() {
@@ -2958,6 +3189,7 @@ impl App {
     fn close_keyboard_drawers(&mut self) {
         let now = Instant::now();
         let scale = self.config.appearance.anim();
+        self.close_keyboard_languages();
         // The Wi-Fi panel forgets what was typed in it.
         self.state.wifi.password.clear();
         self.state.wifi.selected = None;
@@ -3025,6 +3257,7 @@ impl App {
         self.wifi_work(|| None);
     }
 
+<<<<<<< HEAD
     /// Opens the language picker while retaining the original input target.
     fn toggle_language_picker(&mut self) {
         if self.screens.iter().any(|screen| screen.language.wanted) {
@@ -3059,6 +3292,209 @@ impl App {
         }
         self.keyboard = Some(id);
         take_focus(hwnd);
+=======
+    /// Gives the keyboard back to the app a panel of the shell took it from.
+    fn return_focus(&mut self) {
+        let front = tracker::foreground_window();
+        let app = HWND(self.previous_front as *mut _);
+        // SAFETY: A read-only query; a window that is gone reads as false.
+        let minimized = unsafe { windows::Win32::UI::WindowsAndMessaging::IsIconic(app) }.as_bool();
+        if !minimized && !app.is_invalid() && self.screens.iter().any(|s| s.id() == front) {
+            shell_launcher::activate(&[self.previous_front]);
+        }
+    }
+
+    fn update_language_key(&self) {
+        hotkeys::set_language_key(
+            self.config.keyboard_switcher() && self.state.keyboard.layouts.len() > 1,
+        );
+    }
+
+    /// The layouts installed and the one the window in front uses.
+    fn refresh_keyboard(&mut self) {
+        use norbanner_shell::keyboard;
+        let installed = keyboard::installed();
+        let known = self.state.keyboard.layouts.iter().map(|l| l.handle);
+        let mut changed = !known.eq(installed);
+        if changed {
+            self.state.keyboard.layouts = keyboard::layouts(strings::word("keyboard_title"));
+            self.update_language_key();
+        }
+        // One just asked for shows at once; the app takes it a moment later.
+        // Console windows do not tell theirs (zero).
+        if self.language_asked.is_none()
+            && let Some(layout) = keyboard::Context::current().map(|c| c.layout)
+            && layout != 0
+            && let layout = self.state.keyboard.installed(layout)
+            && layout != self.state.keyboard.current
+        {
+            self.state.keyboard.current = layout;
+            changed = true;
+        }
+        if changed {
+            self.mark_all_dirty();
+        }
+    }
+
+    /// Opens the keyboard languages on the pointer's screen, or closes them.
+    /// They never take the focus: the window in front is the one that
+    /// changes language.
+    fn toggle_keyboard(&mut self) {
+        if self.screens.iter().any(|s| s.keyboard.wanted) {
+            self.close_keyboard_languages();
+            return;
+        }
+        self.close_keyboard_drawers();
+        self.return_focus();
+        self.refresh_keyboard();
+        self.show_keyboard_languages(KEYBOARD_SHOWN);
+    }
+
+    /// Shows the languages for `time`, and on while the pointer is there.
+    fn show_keyboard_languages(&mut self, time: Duration) {
+        let Some(i) = self.pointer_screen() else {
+            return;
+        };
+        let (scale, now) = (self.config.appearance.anim(), Instant::now());
+        for (n, screen) in self.screens.iter_mut().enumerate() {
+            // Not over a panel of the same side; the bar's letters tell.
+            let busy = screen.wifi.wanted
+                || screen.bluetooth.wanted
+                || screen.battery.wanted
+                || screen.session_pinned;
+            let show = n == i && !screen.is_fullscreen && !busy;
+            screen.keyboard.set(show, scale, now);
+            screen.keyboard_until = show.then_some(now + time);
+            screen.dirty = true;
+        }
+        self.keyboard_timer(time);
+    }
+
+    fn close_keyboard_languages(&mut self) {
+        let (scale, now) = (self.config.appearance.anim(), Instant::now());
+        for screen in &mut self.screens {
+            if screen.keyboard.wanted {
+                screen.keyboard.set(false, scale, now);
+                screen.keyboard_until = None;
+                screen.dirty = true;
+            }
+        }
+    }
+
+    fn keyboard_timer(&self, time: Duration) {
+        // SAFETY: One-shot timer on our window.
+        unsafe {
+            SetTimer(
+                Some(self.control),
+                TIMER_KEYBOARD,
+                time.as_millis() as u32 + 20,
+                None,
+            );
+        }
+    }
+
+    /// Asks the window in front to type with the installed layout `layout`.
+    fn set_keyboard(&mut self, layout: isize) {
+        let Some(context) = norbanner_shell::keyboard::Context::current() else {
+            return;
+        };
+        // Programs running as administrator refuse: the timer sees it.
+        let _ = context.request(layout);
+        self.language_asked = Some((context, layout));
+        self.state.keyboard.current = layout;
+        self.mark_all_dirty();
+        // SAFETY: One-shot timer on our window.
+        unsafe {
+            SetTimer(Some(self.control), TIMER_LANGUAGE, 180, None);
+        }
+    }
+
+    /// A moment after asking: a window that did not change language gets it
+    /// through the session, from the shell's own window, and the focus back.
+    fn check_language(&mut self) {
+        let Some((context, layout)) = self.language_asked.take() else {
+            return;
+        };
+        let now = context.layout_now();
+        let front = tracker::foreground_window();
+        if self.state.keyboard.installed(now) != layout
+            && now != 0
+            && front == context.window()
+            && let Some(i) = self.pointer_screen()
+        {
+            self.screens[i].set_activatable(true);
+            take_focus(self.screens[i].hwnd);
+            if let Err(error) = norbanner_shell::keyboard::activate_session(layout) {
+                norbanner_shell::log::line(&format!("keyboard language: {error}"));
+            }
+            shell_launcher::activate(&[front]);
+            self.screens[i].set_activatable(false);
+        }
+        self.refresh_keyboard();
+    }
+
+    /// Windows' Start menu came up although the Windows key opens the
+    /// launcher: with a program running as administrator in front (Task
+    /// Manager, an installer) Windows keeps the keys from the shell. The
+    /// launcher takes its place; Start closes as it loses the focus.
+    fn replace_start_menu(&mut self) {
+        // SAFETY: One-shot timer on our window.
+        unsafe {
+            let _ = KillTimer(Some(self.control), TIMER_START);
+        }
+        if self.start_replaced.is_some() {
+            self.hold_launcher_focus();
+            return;
+        }
+        if self.start_checks == 0 || !windows_panel_in_front() {
+            self.start_checks = 0;
+            return;
+        }
+        if !start_menu_open() {
+            self.start_checks -= 1;
+            // SAFETY: As above.
+            unsafe {
+                SetTimer(Some(self.control), TIMER_START, 40, None);
+            }
+            return;
+        }
+        self.start_checks = 0;
+        let Some(i) = self.pointer_screen() else {
+            return;
+        };
+        shell_launcher::claim_input();
+        self.start_replaced = Some(Instant::now());
+        self.open_keyboard_drawer(i, true);
+        self.previous_front = self.last_app;
+        self.hold_launcher_focus();
+    }
+
+    /// Keeps the keyboard in the launcher while Start closes.
+    fn hold_launcher_focus(&mut self) {
+        let Some(at) = self.start_replaced else {
+            return;
+        };
+        let launcher = self.screens.iter().find(|s| s.launcher.wanted);
+        let Some(hwnd) = launcher
+            .map(|s| s.hwnd)
+            .filter(|_| at.elapsed() < START_GRACE)
+        else {
+            self.start_replaced = None;
+            return;
+        };
+        if tracker::foreground_window() != hwnd.0 as isize {
+            // Start is still there: Esc closes it.
+            if at.elapsed() > Duration::from_millis(150) && windows_panel_in_front() {
+                shell_launcher::press_escape();
+            }
+            shell_launcher::claim_input();
+            take_focus(hwnd);
+        }
+        // SAFETY: One-shot timer on our window.
+        unsafe {
+            SetTimer(Some(self.control), TIMER_START, 40, None);
+        }
+>>>>>>> upstream/main
     }
 
     /// Opens the battery panel on the pointer's screen, or closes it.
@@ -3210,27 +3646,6 @@ impl App {
             });
     }
 
-    fn load_dashboard_mascot(&mut self, source: String) {
-        self.dashboard_mascot_generation = self.dashboard_mascot_generation.wrapping_add(1);
-        let generation = self.dashboard_mascot_generation;
-        let tx = self.work_tx.clone();
-        let control = self.control.0 as isize;
-        let _ = thread::Builder::new()
-            .name("dashboard-mascot".into())
-            .spawn(move || {
-                let frames = crate::modules::mascot::load(&source).or_else(|| {
-                    if !source.is_empty() {
-                        norbanner_shell::log::line(
-                            "dashboard mascot could not be loaded; using the bundled animation",
-                        );
-                    }
-                    crate::modules::mascot::load("")
-                });
-                let _ = tx.send(Work::Mascot(generation, frames));
-                wake(control);
-            });
-    }
-
     /// Joins the open row's network, with the typed password if it asks
     /// for one (handed to Windows and dropped here).
     fn wifi_connect(&mut self) {
@@ -3306,6 +3721,7 @@ impl App {
         let open = self.screens.iter().any(|s| s.launcher.wanted);
         if open {
             self.close_keyboard_drawers();
+            self.return_focus();
         } else if let Some(i) = self.pointer_screen() {
             self.open_keyboard_drawer(i, true);
         }
@@ -3681,6 +4097,22 @@ impl App {
                     .collect();
                 open_uri(&format!("https://www.google.com/search?q={encoded}"));
             }
+            Action::ShelfRemove(path) => {
+                self.state.shelf.remove(&path);
+                self.state.shelf.save();
+                self.mark_all_dirty();
+            }
+            Action::ShelfClear => {
+                self.state.shelf.clear();
+                self.state.shelf.save();
+                self.mark_all_dirty();
+            }
+            Action::ShelfScroll(step) => {
+                let shelf = &mut self.state.shelf;
+                let last = shelf.items.len().saturating_sub(1);
+                shelf.first = shelf.first.saturating_add_signed(step as isize).min(last);
+                self.mark_all_dirty();
+            }
             Action::OpenPath(path) => {
                 self.close_keyboard_drawers();
                 if let Err(error) = shell_launcher::open(&path.display().to_string()) {
@@ -4011,6 +4443,7 @@ impl App {
             }
             Action::ToggleBluetooth => self.toggle_bluetooth(),
             Action::ToggleBattery => self.toggle_battery(),
+<<<<<<< HEAD
             Action::ToggleLanguagePicker => self.toggle_language_picker(),
             Action::SelectKeyboardLayout(layout) => {
                 if let Some(context) = self.language_context {
@@ -4023,6 +4456,17 @@ impl App {
                         }
                     }
                 }
+=======
+            Action::ToggleKeyboard => self.toggle_keyboard(),
+            Action::SetKeyboard(layout) => {
+                self.set_keyboard(layout);
+                // A moment to see the mark move.
+                self.show_keyboard_languages(KEYBOARD_LEFT);
+            }
+            Action::OpenKeyboardSettings => {
+                self.close_keyboard_languages();
+                open_uri("ms-settings:regionlanguage");
+>>>>>>> upstream/main
             }
             Action::BluetoothSearch => {
                 if !self.state.bt_panel.searching {
@@ -4318,6 +4762,14 @@ impl App {
                     self.quit = true;
                 }
             }
+            Action::ToggleLiquidGlass => {
+                self.save_config(|c| c.theme.liquid_glass = !c.theme.liquid_glass);
+                self.recompute_theme();
+                self.launcher
+                    .set_status(crate::modules::launcher::Status::Done(
+                        strings::word("cmd_done").into(),
+                    ));
+            }
             Action::ToggleNeon => {
                 let on = !self.config.appearance.neon_frame;
                 self.save_config(|c| c.appearance.neon_frame = on);
@@ -4480,6 +4932,7 @@ impl App {
             }
             ["quit"] => self.quit = true,
             ["reload"] => self.reload_config(),
+            ["apps", "reload"] => self.reload_apps(),
             ["osd", "show"] => self.show_osd(),
             ["osd", "mixer"] => {
                 self.show_osd();
@@ -4561,6 +5014,7 @@ impl App {
                     }
                     self.drag_pin(i, lx, ly);
                     self.drag_to_bar(i, lx, ly);
+                    self.drag_from_shelf(i, lx, ly);
                     self.pointer_moved(i, Some((lx, ly)));
                 }
             }
@@ -4594,6 +5048,18 @@ impl App {
                         from: (lx, ly),
                         moving: false,
                     });
+                // A file on the shelf may be dragged out of Norbanner.
+                screen.shelf_drag = match hit.as_ref().map(|h| &h.kind) {
+                    Some(HitKind::Click(Action::OpenPath(path)))
+                        if screen.dashboard.wanted && self.state.shelf.items.contains(path) =>
+                    {
+                        Some(crate::screen::ShelfDrag {
+                            path: path.clone(),
+                            from: (lx, ly),
+                        })
+                    }
+                    _ => None,
+                };
                 // An app in the launcher may be dragged onto the bar.
                 screen.launch_drag = match hit.as_ref().map(|h| &h.kind) {
                     Some(HitKind::Click(Action::LauncherRun(index))) => self
@@ -4643,37 +5109,28 @@ impl App {
                 let (lx, ly) = self.screens[i].to_logical(x, y);
                 let screen = &mut self.screens[i];
                 screen.drag = None;
+                screen.shelf_drag = None;
                 let pressed = screen.pressed.take();
                 screen.dirty = true;
-                screen.bar_drop = false;
+                screen.bar_drop = None;
+                screen.desk_ghost = None;
                 // An app from the launcher, or desktop items, let go: pinned
                 // when over the bar; a drag elsewhere does nothing.
                 let side = self.config.bar.side;
-                let on_bar = screen.over_bar(lx, ly, side);
-                // Over an app folder's tile: into the folder, not the pins.
-                let on_folder = screen
-                    .bar_state
-                    .folder_tiles
-                    .iter()
-                    .find(|(r, _)| r.inset(-4.0).contains(lx, ly))
-                    .map(|(_, k)| *k);
+                // Over an app folder: into it, not the pins.
+                let drop = screen.drop_at(lx, ly, side);
                 if let Some(drag) = screen.launch_drag.take().filter(|d| d.moving) {
-                    if let Some(k) = on_folder {
-                        self.add_to_folder(k, &drag.app_id);
-                    } else if on_bar {
-                        self.pin_app(&drag.app_id);
+                    match drop {
+                        Some(BarDrop::Folder(k)) => self.add_to_folder(k, &drag.app_id),
+                        Some(BarDrop::Pins) => self.pin_app(&drag.app_id),
+                        None => {}
                     }
                     return;
                 }
                 if self.desk_icon_drag.as_ref().is_some_and(|d| d.moved) {
                     let drag = self.desk_icon_drag.take();
-                    if on_bar && let Some(drag) = drag {
-                        for id in drag.ids.iter().filter(|id| pinnable_path(id)) {
-                            match on_folder {
-                                Some(k) => self.add_to_folder(k, id),
-                                None => self.pin_path(id),
-                            }
-                        }
+                    if let (Some(drop), Some(drag)) = (drop, drag) {
+                        self.drop_on_bar(drop, &drag.ids);
                     }
                     self.mark_desks_dirty();
                     return;
@@ -4742,6 +5199,7 @@ impl App {
                     Some(Action::StepDesktop(_)) => self.perform(Action::StepDesktop(-step)),
                     Some(Action::CalendarMonth(_)) => self.perform(Action::CalendarMonth(-step)),
                     Some(Action::LyricsOffset(_)) => self.perform(Action::LyricsOffset(step)),
+                    Some(Action::ShelfScroll(_)) => self.perform(Action::ShelfScroll(-step)),
                     Some(Action::LauncherListScroll(_)) => {
                         self.perform(Action::LauncherListScroll(-step));
                     }
@@ -4787,7 +5245,7 @@ impl App {
                 }
             }
             Event::Deactivated { hwnd } => {
-                if self.keyboard == Some(hwnd) {
+                if self.keyboard == Some(hwnd) && self.start_replaced.is_none() {
                     self.close_keyboard_drawers();
                 }
             }
@@ -4821,6 +5279,16 @@ impl App {
                 self.reserve_space();
                 self.mark_all_dirty();
             }
+            Event::FilesOver(over) => {
+                self.state.shelf.receiving = over;
+                self.mark_all_dirty();
+            }
+            Event::FilesDropped(paths) => {
+                self.state.shelf.add(paths);
+                self.state.shelf.save();
+                self.request_shelf_thumbs();
+                self.mark_all_dirty();
+            }
             Event::PointerMoved => {
                 POINTER_PENDING.store(false, Ordering::Release);
                 let now = Instant::now();
@@ -4849,6 +5317,13 @@ impl App {
                     self.desk_poll();
                 }
             }
+            Event::Timer(TIMER_DWELL) => {
+                // SAFETY: One-shot: stop it.
+                unsafe {
+                    let _ = KillTimer(Some(self.control), TIMER_DWELL);
+                }
+                self.poll_pointer();
+            }
             Event::Timer(TIMER_POINTER) => {
                 // SAFETY: One-shot: stop it.
                 unsafe {
@@ -4868,9 +5343,9 @@ impl App {
                         && screen.dash_state.page == crate::modules::dashboard::Page::Dashboard
                 });
                 if dashboard_visible
-                    && now.duration_since(self.dashboard_cat_tick) >= Duration::from_millis(100)
+                    && now.duration_since(self.dashboard_tick) >= Duration::from_millis(100)
                 {
-                    self.dashboard_cat_tick = now;
+                    self.dashboard_tick = now;
                     for screen in &mut self.screens {
                         if screen.dashboard.wanted
                             && !screen.is_fullscreen
@@ -4897,11 +5372,12 @@ impl App {
                     // The frame and the bar follow the music at a calmer
                     // rate than the pointer poll: each redraw covers whole
                     // screens, and 30 a second kept a core busy.
-                    let every = Duration::from_millis(match self.config.appearance.performance() {
+                    let every = crate::pace::frame(match self.config.appearance.performance() {
                         norbanner_config::Performance::Max => 125,
                         norbanner_config::Performance::Balanced => 66,
                         norbanner_config::Performance::Visual => 33,
                     });
+                    let every = Duration::from_millis(every.into());
                     let due = dashboard_music || now.duration_since(self.music_tick) >= every;
                     if due && (neon || bar_music || dashboard_music) {
                         self.music_tick = now;
@@ -4911,8 +5387,8 @@ impl App {
                                     screen.dash_state.page,
                                     crate::modules::dashboard::Page::Dashboard
                                 );
-                            screen.dirty |=
-                                !screen.is_fullscreen && (music_page || neon || bar_music);
+                            screen.dirty |= !screen.is_fullscreen && music_page;
+                            screen.tick |= !screen.is_fullscreen && (neon || bar_music);
                         }
                     }
                 }
@@ -5012,6 +5488,21 @@ impl App {
                     screen.dirty |= screen.lyrics.wanted;
                 }
             }
+            Event::Timer(TIMER_KEYBOARD) => {
+                // SAFETY: One-shot: stop it.
+                unsafe {
+                    let _ = KillTimer(Some(self.control), TIMER_KEYBOARD);
+                }
+                self.poll_pointer();
+            }
+            Event::Timer(TIMER_START) => self.replace_start_menu(),
+            Event::Timer(TIMER_LANGUAGE) => {
+                // SAFETY: One-shot: stop it.
+                unsafe {
+                    let _ = KillTimer(Some(self.control), TIMER_LANGUAGE);
+                }
+                self.check_language();
+            }
             Event::Timer(TIMER_OSD) => {
                 // SAFETY: One-shot: stop it.
                 unsafe {
@@ -5028,8 +5519,25 @@ impl App {
                 self.show_osd();
             }
             Event::VolumeKey(step) => self.perform(Action::VolumeStep(step)),
+            Event::LanguageKey(step) => {
+                self.refresh_keyboard();
+                if let Some(layout) = self.state.keyboard.step(step) {
+                    self.set_keyboard(layout);
+                    self.show_keyboard_languages(KEYBOARD_SHOWN);
+                }
+            }
             Event::Hotkey(_) => {}
             Event::Foreground => {
+                if hotkeys::super_opens_launcher()
+                    && self.config.launcher.enabled
+                    && self.config.general.replace_taskbar
+                    && self.start_replaced.is_none()
+                    && windows_panel_in_front()
+                {
+                    self.start_checks = START_CHECKS;
+                    self.replace_start_menu();
+                }
+                self.refresh_keyboard();
                 self.refresh_active();
                 self.keep_desks_low();
                 for desk in &mut self.desks {
@@ -5130,7 +5638,10 @@ impl App {
                     self.launcher
                         .show(crate::modules::launcher::View::Categories);
                 }
-                VK_ESCAPE => self.close_keyboard_drawers(),
+                VK_ESCAPE => {
+                    self.close_keyboard_drawers();
+                    self.return_focus();
+                }
                 VK_RETURN => self.perform(Action::LauncherRun(self.launcher.selected)),
                 VK_LEFT if self.launcher.slider => self.launcher.move_selection(-1, shown),
                 VK_RIGHT if self.launcher.slider => self.launcher.move_selection(1, shown),
@@ -5223,6 +5734,10 @@ impl App {
                 }
             }
             WM_LOCK_KEYS => self.refresh_lock_keys(),
+            WM_LANGUAGE => {
+                self.refresh_keyboard();
+                self.show_keyboard_languages(KEYBOARD_SHOWN);
+            }
             WM_STAR_PLAY => self.perform(Action::StarPlay),
             // An arrow on Star Play: the other answer.
             WM_STAR_TOGGLE => {
@@ -5261,16 +5776,6 @@ impl App {
     fn receive_work(&mut self) {
         while let Ok(work) = self.work_rx.try_recv() {
             match work {
-                Work::Mascot(generation, frames) => {
-                    if generation != self.dashboard_mascot_generation {
-                        continue;
-                    }
-                    if let Some(frames) = frames {
-                        self.state.dashboard_mascot = frames.into_iter().map(Arc::new).collect();
-                        self.state.dashboard_mascot_version = generation;
-                    }
-                    self.mark_all_dirty();
-                }
                 Work::Theme(generation, source) => {
                     if !wallpaper_result_is_current(self.wallpaper_generation, generation) {
                         continue;
@@ -5296,6 +5801,17 @@ impl App {
                     }
                     self.state.wallpaper = Some((next, Arc::new(image)));
                     self.mark_desks_dirty();
+                    if self.config.theme.liquid_glass {
+                        self.mark_all_dirty();
+                    }
+                }
+                Work::Subject(number, image) => {
+                    self.subject_wanted = None;
+                    if self.state.wallpaper.as_ref().map(|(n, _)| *n) == Some(number) {
+                        self.forget_subject();
+                        self.state.subject = Some((number, image.map(Arc::new)));
+                        self.mark_desks_dirty();
+                    }
                 }
                 Work::WallpaperPreview(path, image) => {
                     if let Some(image) = image {
@@ -5305,9 +5821,20 @@ impl App {
                     }
                     self.mark_all_dirty();
                 }
+<<<<<<< HEAD
                 Work::DeskItems(items, layout) => {
                     self.desk_items_loading = false;
                     self.desk_items_arrived(items, &layout);
+=======
+                Work::DeskItems(items, layout) => self.desk_items_arrived(items, &layout),
+                Work::ShelfThumb(path, image) => {
+                    if let Some(image) = image
+                        && self.state.shelf.items.contains(&path)
+                    {
+                        self.state.shelf.thumbs.insert(path, Arc::new(image));
+                        self.mark_all_dirty();
+                    }
+>>>>>>> upstream/main
                 }
                 Work::WallThumb(path, image) => {
                     self.launcher.thumbs.insert(path, image.map(Arc::new));
@@ -5711,11 +6238,7 @@ impl App {
                 }
             }
         }
-        let layout = system::input_language();
-        if layout != self.state.kb_layout {
-            self.state.kb_layout = layout;
-            self.mark_all_dirty();
-        }
+        self.refresh_keyboard();
         // Hand edits to shell.json apply live.
         let stamp = std::fs::metadata(&self.config_path)
             .and_then(|m| m.modified())
@@ -5790,6 +6313,11 @@ impl App {
         let rounding = config.border.rounding;
         let mut wanted_previews: Option<Vec<isize>> = None;
         let mut wanted_tray = false;
+        let mut wanted_dwell = false;
+        let mut wanted_keyboard = false;
+        // While something is carried over the bar only the folders open, to
+        // take it.
+        let carrying = self.desk_icon_drag.as_ref().is_some_and(|d| d.moved);
         for screen in &mut self.screens {
             let t = Tokens::for_scale(config, screen.scale);
             let full_bar = bar::width(t.bar_inner, config.border.thickness, t.padding.small);
@@ -5859,24 +6387,43 @@ impl App {
                     screen.dirty = true;
                 }
             }
-            // OSD: the right edge beside it, the drawer itself, or a recent
+            // OSD: the screen edge beside it, the drawer itself, or a recent
             // volume change.
             if config.osd.enabled {
                 let (w, _) = p.size;
                 let open = p.osd_open;
                 let shown = if screen.osd.wanted { open.w } else { 0.0 };
-                let reachable = screen.osd.wanted || !screen.right_shared;
+                let on_left = crate::screen::indicator_edge(config.bar.side) == Edge::Left;
+                let shared = if on_left {
+                    screen.left_shared
+                } else {
+                    screen.right_shared
+                };
+                let depth = p.border.max(3.0) + shown;
                 // With the mixer out, its bubble counts as part of the OSD.
                 let mix = p.mixer_open;
                 let mixing = screen.mixer.wanted;
-                let hovered = reachable
-                    && pointer.is_some_and(|(x, y)| {
-                        (x > w - p.border.max(3.0) - shown && y >= open.y && y <= open.bottom())
-                            || (mixing
-                                && x >= mix.x - 8.0
-                                && y >= mix.y - 8.0
-                                && y <= mix.bottom() + 8.0)
+                let mut hovered = pointer.is_some_and(|(x, y)| {
+                    let at_edge = if on_left { x < depth } else { x > w - depth };
+                    let at_mixer = if on_left {
+                        x <= mix.right() + 8.0
+                    } else {
+                        x >= mix.x - 8.0
+                    };
+                    (at_edge && y >= open.y && y <= open.bottom())
+                        || (mixing && at_mixer && y >= mix.y - 8.0 && y <= mix.bottom() + 8.0)
+                });
+                // An edge on the way to another monitor: only resting there
+                // counts, not crossing it.
+                if hovered && shared && !screen.osd.wanted {
+                    let since = *screen.osd_dwell.get_or_insert_with(|| {
+                        wanted_dwell = true;
+                        now
                     });
+                    hovered = now.duration_since(since) >= EDGE_DWELL;
+                } else {
+                    screen.osd_dwell = None;
+                }
                 let timed = screen.osd_state.until.is_some_and(|until| now < until);
                 let dragging = screen.drag.is_some();
                 let want = hovered || timed || dragging;
@@ -5895,22 +6442,67 @@ impl App {
                 screen.update.set(want, scale, now);
                 screen.dirty = true;
             }
+            // The bar's own thing under the pointer. An open bubble reaches
+            // back over the bar, for the pointer to cross to it; resting on
+            // something else there means that thing's bubble instead.
+            let spot = pointer.and_then(|(x, y)| {
+                let on =
+                    |r: Option<norbanner_core::geom::Rect>| r.is_some_and(|r| r.contains(x, y));
+                let bar = &screen.bar_state;
+                if on(bar.tray) {
+                    Some(BarSpot::Tray)
+                } else if on(bar.power) {
+                    Some(BarSpot::Power)
+                } else if bar
+                    .app_tiles
+                    .iter()
+                    .any(|(r, app)| r.contains(x, y) && !app.windows.is_empty())
+                {
+                    Some(BarSpot::App)
+                } else if bar.folder_tiles.iter().any(|(r, _)| r.contains(x, y)) {
+                    Some(BarSpot::Folder)
+                } else {
+                    None
+                }
+            });
+            let free_for = |own: BarSpot| spot.is_none_or(|s| s == own);
+            // The keyboard languages stay while the pointer is over them (or
+            // their indicator), and a moment longer.
+            if screen.keyboard.wanted {
+                let button = screen.bar_state.keyboard;
+                let over = pointer.is_some_and(|(x, y)| {
+                    p.keyboard.content.contains(x, y) || button.is_some_and(|r| r.contains(x, y))
+                });
+                if over {
+                    let until = now + KEYBOARD_LEFT;
+                    if screen.keyboard_until.is_none_or(|at| at < until) {
+                        screen.keyboard_until = Some(until);
+                    }
+                    wanted_keyboard = true;
+                } else if screen.keyboard_until.is_none_or(|at| now >= at) {
+                    screen.keyboard.set(false, scale, now);
+                    screen.keyboard_until = None;
+                    screen.dirty = true;
+                }
+            }
             // Background apps bubble: over the tray button or the bubble.
             {
                 let button = screen.bar_state.tray;
                 let bubble = p.tray.content;
                 let over_button =
                     button.is_some_and(|r| pointer.is_some_and(|(x, y)| r.contains(x, y)));
-                let over_bubble =
-                    screen.tray.wanted && bubble_reached(pointer, bubble, button, bar_edge);
+                let over_bubble = screen.tray.wanted
+                    && free_for(BarSpot::Tray)
+                    && bubble_reached(pointer, bubble, button, bar_edge);
                 // Not over a panel that is open (Wi-Fi, Bluetooth, battery,
                 // the launcher): it would cover it, and the pointer moving
                 // over the panel would keep it out.
                 let panel_open = screen.wifi.wanted
                     || screen.bluetooth.wanted
                     || screen.battery.wanted
+                    || screen.keyboard.wanted
                     || screen.launcher.wanted;
-                let want = (over_button || over_bubble) && !panel_open;
+                let want = (over_button || over_bubble) && !panel_open && !carrying;
                 if want != screen.tray.wanted {
                     screen.tray.set(want, scale, now);
                     screen.dirty = true;
@@ -5928,12 +6520,14 @@ impl App {
                     .power
                     .is_some_and(|r| pointer.is_some_and(|(x, y)| r.contains(x, y)));
                 let over_bubble = screen.session.wanted
+                    && free_for(BarSpot::Power)
                     && bubble_reached(pointer, bubble, screen.bar_state.power, bar_edge);
                 // Not over another open panel (Wi-Fi, Bluetooth, the mixer,
                 // the launcher): the two would draw over each other.
                 let busy = screen.wifi.wanted
                     || screen.bluetooth.wanted
                     || screen.mixer.wanted
+                    || screen.keyboard.wanted
                     || screen.launcher.wanted;
                 let want = !busy && (over_button || over_bubble);
                 if want != screen.session.wanted {
@@ -5941,6 +6535,11 @@ impl App {
                     screen.dirty = true;
                 }
             }
+            // The panels a click opens beside the bar: nothing covers them.
+            let panel_open = screen.wifi.wanted
+                || screen.bluetooth.wanted
+                || screen.battery.wanted
+                || screen.keyboard.wanted;
             // Windows panel: over an app tile (which one it lists follows
             // the pointer), or over the panel itself.
             {
@@ -5955,6 +6554,7 @@ impl App {
                 });
                 let panel = p.windows.content;
                 let over_panel = screen.windows.wanted
+                    && free_for(BarSpot::App)
                     && bubble_reached(
                         pointer,
                         panel,
@@ -5972,7 +6572,7 @@ impl App {
                         wanted_previews = Some(app.windows.clone());
                     }
                 }
-                let want = tile.is_some() || over_panel;
+                let want = (tile.is_some() || over_panel) && !panel_open && !carrying;
                 if want != screen.windows.wanted {
                     screen.windows.set(want, scale, now);
                     screen.dirty = true;
@@ -6005,6 +6605,7 @@ impl App {
                         .map(|(r, _)| *r)
                 });
                 let over_bubble = screen.folder.wanted
+                    && free_for(BarSpot::Folder)
                     && bubble_reached(pointer, p.folder.content, anchor, bar_edge);
                 if let Some((_, k)) = tile
                     && screen.bar_state.folder_open != Some(k)
@@ -6012,11 +6613,26 @@ impl App {
                     screen.bar_state.folder_open = Some(k);
                     screen.dirty = true;
                 }
-                let want = (tile.is_some() || over_bubble) && !screen.launcher.wanted;
+                let want =
+                    (tile.is_some() || over_bubble) && !panel_open && !screen.launcher.wanted;
                 if want != screen.folder.wanted {
                     screen.folder.set(want, scale, now);
                     screen.dirty = true;
                 }
+            }
+            // From one bubble to the next: the old one gives way at once.
+            if crate::modules::hand_over(
+                &mut [
+                    &mut screen.tray,
+                    &mut screen.session,
+                    &mut screen.windows,
+                    &mut screen.folder,
+                ],
+                panel_open,
+                scale,
+                now,
+            ) {
+                screen.dirty = true;
             }
             // A non-persistent bar slides out on hover.
             if !config.bar.persistent && config.bar.show_on_hover {
@@ -6038,6 +6654,20 @@ impl App {
                     screen.bar_hovered = hovered;
                     screen.dirty = true;
                 }
+            }
+        }
+        if wanted_keyboard {
+            self.keyboard_timer(KEYBOARD_LEFT);
+        }
+        if wanted_dwell {
+            // SAFETY: One-shot timer on our window.
+            unsafe {
+                SetTimer(
+                    Some(self.control),
+                    TIMER_DWELL,
+                    EDGE_DWELL.as_millis() as u32 + 20,
+                    None,
+                );
             }
         }
         if let Some(windows) = wanted_previews {
@@ -6099,7 +6729,7 @@ impl App {
         let mut animating = false;
         for screen in &mut self.screens {
             let moving = screen.animating(now);
-            if !(screen.dirty || moving) {
+            if !(screen.dirty || screen.tick || moving) {
                 continue;
             }
             let tokens = Tokens::for_scale(&self.config, screen.scale);
@@ -6264,7 +6894,10 @@ impl App {
 
     pub fn wants_frame(&self) -> bool {
         let now = Instant::now();
-        self.screens.iter().any(|s| s.dirty || s.animating(now)) || self.desk_wants_frame()
+        self.screens
+            .iter()
+            .any(|s| s.dirty || s.tick || s.animating(now))
+            || self.desk_wants_frame()
     }
 }
 

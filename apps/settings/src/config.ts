@@ -21,7 +21,7 @@ export type DesktopIconSize = typeof DESKTOP_ICON_SIZES[number];
 export interface DeskWidget {
   kind: string; style: string; color: string; background: string; screen: number;
   x: number; y: number; width: number; height: number;
-  text: string; parts: string[]; font: string; tilt: number; tiltY?: number; drip?: string; note?: number;
+  text: string; parts: string[]; font: string; tilt: number; tiltY?: number; depth?: boolean; dateFree?: boolean; dateX?: number; dateY?: number; dateSize?: number; drip?: string; note?: number;
 }
 /** An arrangement of the desktop saved as a theme. */
 export interface DeskTheme {
@@ -50,7 +50,15 @@ export interface Config {
     performance?: "max" | "balanced" | "visual";
     transparency: { enabled: boolean; base: number; layers: number };
   };
-  theme: { source: SchemeSource; sourceColor: string; mode: Mode; variant: string };
+  theme: {
+    source: SchemeSource; sourceColor: string; mode: Mode; variant: string;
+    /** The whole shell as clear glass, and how much it is tinted (0-1). */
+    liquidGlass?: boolean; glassTint?: number;
+    /** The glass around the windows: blurred, only its edge, or with the bar as a pane like the menus. */
+    glassFrame?: "soft" | "clear" | "pane";
+    /** How much shows through the bar and the frame (0-1). */
+    frameTransparency?: number;
+  };
   general: {
     language: Language;
     replaceTaskbar: boolean;
@@ -86,8 +94,6 @@ export interface Config {
     mediaStyle?: "front" | "classic";
     /** Arrangement of the Performance page gauges. */
     performanceStyle?: "rings" | "tiles" | "caelestia";
-    /** Local GIF/image path or an HTTPS URL for the Dashboard mascot. */
-    mascot?: string;
   };
   launcher: {
     enabled: boolean; showOnHover: boolean; dragThreshold: number; maxShown: number;
@@ -119,6 +125,8 @@ export interface Config {
     customIconSize?: number;
     /** Draw the wallpaper behind the desktop (off shows the real one). */
     wallpaper?: boolean;
+    /** A moving wallpaper of Norbanner's own; empty for a still one. */
+    liveWallpaper?: string;
     /** Read the colours from the screen itself instead of the wallpaper file. */
     sampleScreen?: boolean;
     /** What an icon does under the pointer. */

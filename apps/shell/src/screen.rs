@@ -56,7 +56,7 @@ use crate::{
         session::{self, SessionState},
         tray, update, wifi, window_list,
     },
-    render::{BlobScene, Gpu, Surface},
+    render::{BlobScene, Gpu, Liquid, Picture, Surface},
     state::SystemState,
     tokens::Tokens,
     ui::{Ctx, Hit, HitKind, Ui},
@@ -202,6 +202,26 @@ pub struct Drag {
     pub horizontal: bool,
 }
 
+/// Where something dragged over the bar lands when let go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarDrop {
+    /// Beside the pinned apps.
+    Pins,
+    /// In the app folder at this place.
+    Folder(usize),
+}
+
+/// The screen edge the volume and brightness sliders use: the right one, or
+/// the left one when the bar is on the right, so they never share a side.
+#[must_use]
+pub fn indicator_edge(bar: Side) -> Edge {
+    if bar == Side::Right {
+        Edge::Left
+    } else {
+        Edge::Right
+    }
+}
+
 /// An app being dragged from the launcher, to be dropped on the bar.
 #[derive(Clone, Debug)]
 pub struct LaunchDrag {
@@ -211,6 +231,14 @@ pub struct LaunchDrag {
     pub at: (f32, f32),
     /// Past the threshold: a drag, not a click.
     pub moving: bool,
+}
+
+/// A file pressed on the dashboard's shelf: moved a little, it is dragged
+/// out of Norbanner.
+#[derive(Clone, Debug)]
+pub struct ShelfDrag {
+    pub path: std::path::PathBuf,
+    pub from: (f32, f32),
 }
 
 /// A pinned app being dragged along the bar to a new place.
@@ -232,6 +260,8 @@ pub struct Screen {
     /// Physical pixels per logical pixel.
     pub scale: f32,
     surface: Surface,
+    /// What was behind the window when a panel opened, for liquid glass.
+    behind: Option<Picture>,
     pub dashboard: Drawer,
     pub launcher: Drawer,
     pub session: Drawer,
@@ -250,8 +280,15 @@ pub struct Screen {
     pub bluetooth: Drawer,
     /// The battery panel beside the bar's battery icon.
     pub battery: Drawer,
+<<<<<<< HEAD
     /// The input-language picker beside the keyboard layout indicator.
     pub language: Drawer,
+=======
+    /// The keyboard languages beside the bar's indicator.
+    pub keyboard: Drawer,
+    /// Until when that bubble stays with the pointer elsewhere.
+    pub keyboard_until: Option<Instant>,
+>>>>>>> upstream/main
     /// The panel listing an app's windows, beside its tile.
     pub windows: Drawer,
     /// Which app that panel lists, and the height it opens at.
@@ -270,8 +307,11 @@ pub struct Screen {
     pub dash_state: DashState,
     pub osd_state: OsdState,
     /// Another monitor continues past this edge: the pointer crosses it on
-    /// its way there, so hovering it must not open anything.
+    /// its way there, so only resting on it opens something.
     pub right_shared: bool,
+    pub left_shared: bool,
+    /// Since when the pointer rests on the shared edge the sliders use.
+    pub osd_dwell: Option<Instant>,
     pub top_shared: bool,
     /// The bar's width while it slides in and out (non-persistent bar).
     bar_width: Anim,
@@ -290,9 +330,17 @@ pub struct Screen {
     pub drag: Option<Drag>,
     pub pin_drag: Option<PinDrag>,
     pub launch_drag: Option<LaunchDrag>,
-    /// Something pinnable is held over the bar: it lights up.
-    pub bar_drop: bool,
+    /// A file pressed on the shelf.
+    pub shelf_drag: Option<ShelfDrag>,
+    /// Something is held over the bar or a folder, which lights up.
+    pub bar_drop: Option<BarDrop>,
+    /// The desktop item held over the bar, and the pointer: it is drawn
+    /// here, as the desktop itself is behind the bar.
+    pub desk_ghost: Option<(String, (f32, f32))>,
     pub dirty: bool,
+    /// Only what follows the music (the neon frame, the bar) has to be
+    /// drawn again.
+    pub tick: bool,
     transparent: bool,
     activatable: bool,
     hidden: bool,
@@ -311,7 +359,11 @@ pub struct Placements {
     pub wifi: Placement,
     pub bluetooth: Placement,
     pub battery: Placement,
+<<<<<<< HEAD
     pub language: Placement,
+=======
+    pub keyboard: Placement,
+>>>>>>> upstream/main
     pub windows: Placement,
     pub folder: Placement,
     /// Where each drawer would be fully open (for hover triggers).
@@ -336,6 +388,24 @@ impl Screen {
             norbanner_config::Side::Top => y < depth,
             norbanner_config::Side::Bottom => y > h - depth,
         }
+    }
+
+    /// Where something let go at a logical point lands: a folder when over
+    /// its tile or its open gallery, else the bar's pins.
+    pub fn drop_at(&self, x: f32, y: f32, side: Side) -> Option<BarDrop> {
+        let tile = self
+            .bar_state
+            .folder_tiles
+            .iter()
+            .find(|(r, _)| r.inset(-4.0).contains(x, y))
+            .map(|(_, k)| *k);
+        let gallery = self
+            .bar_state
+            .folder_open
+            .filter(|_| self.folder.wanted && self.placements.folder.clip.contains(x, y));
+        tile.or(gallery)
+            .map(BarDrop::Folder)
+            .or_else(|| self.over_bar(x, y, side).then_some(BarDrop::Pins))
     }
 
     pub fn new(gpu: &Gpu, monitor: isize, rect: RECT, scale: f32) -> Result<Self> {
@@ -378,6 +448,7 @@ impl Screen {
             hwnd
         };
         let surface = gpu.surface(hwnd, width as u32, height as u32)?;
+        crate::dragdrop::register(hwnd);
         // SAFETY: Shows the window without taking the focus.
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -388,6 +459,7 @@ impl Screen {
             rect,
             scale,
             surface,
+            behind: None,
             dashboard: Drawer::default(),
             launcher: Drawer::default(),
             session: Drawer::default(),
@@ -396,7 +468,12 @@ impl Screen {
             wifi: Drawer::default(),
             bluetooth: Drawer::default(),
             battery: Drawer::default(),
+<<<<<<< HEAD
             language: Drawer::default(),
+=======
+            keyboard: Drawer::default(),
+            keyboard_until: None,
+>>>>>>> upstream/main
             lyrics: Drawer::default(),
             tray: Drawer::default(),
             update: Drawer::default(),
@@ -410,6 +487,8 @@ impl Screen {
             dash_state: DashState::default(),
             osd_state: OsdState::default(),
             right_shared: false,
+            left_shared: false,
+            osd_dwell: None,
             top_shared: false,
             bar_width: Anim::new(-1.0),
             bar_hovered: false,
@@ -424,8 +503,11 @@ impl Screen {
             drag: None,
             pin_drag: None,
             launch_drag: None,
-            bar_drop: false,
+            shelf_drag: None,
+            bar_drop: None,
+            desk_ghost: None,
             dirty: true,
+            tick: false,
             transparent: true,
             activatable: false,
             hidden: false,
@@ -493,6 +575,8 @@ impl Screen {
             self.wifi.set(false, anim_scale, now);
             self.bluetooth.set(false, anim_scale, now);
             self.battery.set(false, anim_scale, now);
+            self.keyboard.set(false, anim_scale, now);
+            self.keyboard_until = None;
             self.windows.set(false, anim_scale, now);
             self.folder.set(false, anim_scale, now);
         } else if self.hidden {
@@ -517,7 +601,11 @@ impl Screen {
             || self.wifi.animating(now)
             || self.bluetooth.animating(now)
             || self.battery.animating(now)
+<<<<<<< HEAD
             || self.language.animating(now)
+=======
+            || self.keyboard.animating(now)
+>>>>>>> upstream/main
             || self.windows.animating(now)
             || self.folder.animating(now)
             || self.dash_state.animating(now)
@@ -665,8 +753,9 @@ impl Screen {
         let center_y = inner.y + inner.h / 2.0;
         let session_p = self.session.progress(now);
         // The session bubble comes out beside the power button; without one
-        // in the bar, on the right edge.
-        let (session_place, session_right) = match self.bar_state.power {
+        // in the bar, on the edge the sliders use.
+        let side_edge = indicator_edge(config.bar.side);
+        let (session_place, session_apart) = match self.bar_state.power {
             Some(button) => {
                 let along = hug(button, across(sh, sw));
                 (
@@ -678,21 +767,31 @@ impl Screen {
                 )
             }
             None => (
-                place(inner, Edge::Right, center_y, sw, sh, session_p, radius, k),
+                place(inner, side_edge, center_y, sw, sh, session_p, radius, k),
                 true,
             ),
         };
-        // The OSD sits beside a session menu on the right when both are open.
-        let session_room = if session_right {
+        // The OSD sits beside a session menu on that edge when both are open.
+        let session_room = if session_apart {
             sw * session_p.clamp(0.0, 1.0)
         } else {
             0.0
         };
-        let osd_inner = Rect::new(inner.x, inner.y, inner.w - session_room, inner.h);
+        let on_left = side_edge == Edge::Left;
+        let osd_inner = Rect::new(
+            if on_left {
+                inner.x + session_room
+            } else {
+                inner.x
+            },
+            inner.y,
+            inner.w - session_room,
+            inner.h,
+        );
         // The OSD, then the mixer out of its side toward the middle.
         let osd_place = place(
             osd_inner,
-            Edge::Right,
+            side_edge,
             center_y,
             ow,
             oh,
@@ -701,20 +800,24 @@ impl Screen {
             k,
         );
         let (mw, mh) = mixer::size(ctx);
-        let osd_left = if osd_place.blob.is_some() {
-            osd_place.clip.x
+        let osd_shown = if osd_place.blob.is_some() {
+            osd_place.clip.w
         } else {
-            osd_inner.right()
+            0.0
         };
         let mixer_inner = Rect::new(
-            osd_inner.x,
+            if on_left {
+                osd_inner.x + osd_shown
+            } else {
+                osd_inner.x
+            },
             osd_inner.y,
-            (osd_left - osd_inner.x).max(0.0),
+            (osd_inner.w - osd_shown).max(0.0),
             osd_inner.h,
         );
         let mixer_place = place(
             mixer_inner,
-            Edge::Right,
+            side_edge,
             center_y,
             mw,
             mh,
@@ -860,6 +963,26 @@ impl Screen {
                     inner,
                 )
             },
+            keyboard: {
+                let (kw, kh) = crate::modules::keyboard::size(ctx);
+                let along = hug_along(
+                    self.bar_state.keyboard.map_or(center_along, along_of),
+                    across(kh, kw),
+                );
+                melt_into_frame(
+                    place(
+                        inner,
+                        bar_edge,
+                        along,
+                        kw,
+                        kh,
+                        self.keyboard.progress(now),
+                        radius,
+                        k,
+                    ),
+                    inner,
+                )
+            },
             update: {
                 let (uw, uh) = update::size(ctx);
                 // At the bar's far end, clear of the frame's corner.
@@ -961,8 +1084,22 @@ impl Screen {
                 Edge::Left => Rect::new(inner.x, center_y - dh / 2.0, dw, dh),
                 Edge::Right => Rect::new(inner.right() - dw, center_y - dh / 2.0, dw, dh),
             },
-            osd_open: Rect::new(inner.right() - ow, center_y - oh / 2.0, ow, oh),
-            mixer_open: Rect::new(inner.right() - ow - mw, center_y - mh / 2.0, mw, mh),
+            osd_open: Rect::new(
+                if on_left { inner.x } else { inner.right() - ow },
+                center_y - oh / 2.0,
+                ow,
+                oh,
+            ),
+            mixer_open: Rect::new(
+                if on_left {
+                    inner.x + ow
+                } else {
+                    inner.right() - ow - mw
+                },
+                center_y - mh / 2.0,
+                mw,
+                mh,
+            ),
             bar_width: bar_w,
             border,
             size: (w, h),
@@ -978,7 +1115,12 @@ impl Screen {
             self.placements.update,
             self.placements.wifi,
             self.placements.bluetooth,
+<<<<<<< HEAD
             self.placements.language,
+=======
+            self.placements.battery,
+            self.placements.keyboard,
+>>>>>>> upstream/main
             self.placements.windows,
             self.placements.folder,
         ]
@@ -1013,7 +1155,23 @@ impl Screen {
             state,
         };
         self.layout(&ctx, launcher_state, now);
+        let fresh = self.dirty;
         self.dirty = false;
+        self.tick = false;
+        // Files can be let go anywhere on the open dashboard.
+        let zone = self.placements.dashboard.clip.scale(self.scale);
+        let (left, top) = (self.rect.left, self.rect.top);
+        crate::dragdrop::set_zone(
+            self.hwnd,
+            (self.dashboard.wanted && zone.w > 1.0 && zone.h > 1.0).then(|| {
+                [
+                    left + zone.x as i32,
+                    top + zone.y as i32,
+                    left + zone.right() as i32,
+                    top + zone.bottom() as i32,
+                ]
+            }),
+        );
 
         let fs = self.fullscreen.value(now);
         if self.is_fullscreen && fs >= 0.999 && !self.animating(now) {
@@ -1035,13 +1193,23 @@ impl Screen {
             1.0
         };
         let surface = palette.surface.with_alpha(surface_alpha);
-        let layer = if state.backdrop.is_some() {
+        let mut glass = crate::ui::glass(config, palette);
+        self.look_behind(gpu, glass.is_some());
+        if let Some((look, _)) = &mut glass
+            && crate::ui::still_wallpaper(config, state)
+        {
+            look.wallpaper =
+                gpu.wallpaper_picture(&state.wallpaper, self.surface.width, self.surface.height);
+        }
+        let layer = if glass.is_some() {
+            palette.surface_container_high
+        } else if state.backdrop.is_some() {
             // Cards over the glass let it through.
-            palette.surface_container_highest.with_alpha(0.45)
+            palette.surface_container_highest.fade(0.45)
         } else if transparency.enabled {
             palette
                 .surface_container
-                .with_alpha(transparency.layers.max(surface_alpha * 0.6))
+                .fade(transparency.layers.max(surface_alpha * 0.6))
         } else {
             palette.surface_container
         };
@@ -1077,14 +1245,21 @@ impl Screen {
             // A dark surface melts into dark windows and wallpapers: its edge
             // gets a thin line (light themes stand out on their own).
             outline: if is_dark(palette) {
-                palette.outline_variant.with_alpha(1.0 - fs)
+                palette.outline_variant.fade(1.0 - fs)
             } else {
-                palette.outline_variant.with_alpha(0.0)
+                palette.outline_variant.fade(0.0)
             },
             outline_width: (1.5 * s).max(1.0),
             neon: norbanner_theme::Color::rgba(0.0, 0.0, 0.0, 0.0),
             neon_width: 0.0,
             neon_reach: 0.0,
+            liquid: glass.as_ref().map(|(look, _)| Liquid {
+                behind: self.behind.clone(),
+                bezel: look.bezel * s,
+                depth: look.depth * s,
+                blur: look.blur * s,
+                ..look.clone()
+            }),
         };
         // The neon frame along the whole edge, bubbles included; not where
         // there is no frame around the windows.
@@ -1096,6 +1271,8 @@ impl Screen {
             blob_scene.neon_width = (light.width * s).max(1.0);
             blob_scene.neon_reach = light.reach * s;
         }
+        let parts = self.music_parts(config, state, &blob_scene, now);
+        let in_parts = self.surface.in_parts(fresh, &parts);
         let placements = self.placements;
         // The main monitor sits at the virtual screen's origin.
         let primary = self.rect.left == 0 && self.rect.top == 0;
@@ -1118,8 +1295,11 @@ impl Screen {
             .launch_drag
             .as_ref()
             .filter(|d| d.moving)
-            .map(|d| (d.app_id.clone(), d.at));
-        gpu.frame(&mut self.surface, &blob_scene, 96.0 * s, |p| {
+            .map(|d| (d.app_id.clone(), d.at))
+            .or_else(|| self.desk_ghost.clone());
+        let only = in_parts.then_some(parts.as_slice());
+        gpu.frame(&mut self.surface, &blob_scene, 96.0 * s, only, |p| {
+            p.glass = glass;
             let mut ui = Ui {
                 p,
                 pal: palette,
@@ -1162,7 +1342,7 @@ impl Screen {
                 ui.p.unclip();
             }
             // An app held over the bar: the bar lights up where it lands.
-            if drop_hint {
+            if drop_hint == Some(BarDrop::Pins) {
                 let lit = bar_rect.inset(3.0);
                 let radius = lit.w.min(lit.h) / 2.0;
                 ui.p.glow(lit, radius, palette.primary.with_alpha(0.55), 14.0);
@@ -1205,8 +1385,13 @@ impl Screen {
             drawer(&mut ui, &placements.battery, battery::draw);
             drawer(
                 &mut ui,
+<<<<<<< HEAD
                 &placements.language,
                 crate::modules::language::draw,
+=======
+                &placements.keyboard,
+                crate::modules::keyboard::draw,
+>>>>>>> upstream/main
             );
             let window_app = window_app.as_ref().map(|(_, app)| app);
             drawer(&mut ui, &placements.windows, |ui, r| {
@@ -1215,6 +1400,20 @@ impl Screen {
             drawer(&mut ui, &placements.folder, |ui, r| {
                 crate::modules::folder::draw(ui, r, open_folder.as_ref());
             });
+            // Held over a folder: its tile and its gallery light up.
+            if let Some(BarDrop::Folder(k)) = drop_hint {
+                if let Some((tile, _)) = bar_state.folder_tiles.iter().find(|(_, n)| *n == k) {
+                    let radius = tile.w * 0.24;
+                    ui.p.glow(*tile, radius, palette.primary.with_alpha(0.7), 10.0);
+                    ui.p.outline(*tile, radius, 2.0, palette.primary);
+                }
+                if bar_state.folder_open == Some(k) {
+                    let area = placements.folder.clip.inset(5.0);
+                    let radius = tokens.rounding.large;
+                    ui.p.rect(area, radius, palette.primary.with_alpha(0.12));
+                    ui.p.outline(area, radius, 1.5, palette.primary.with_alpha(0.8));
+                }
+            }
             // The charger's notice, in the lower right corner of the main
             // screen.
             if primary {
@@ -1238,6 +1437,110 @@ impl Screen {
         })?;
         self.hits = hits;
         Ok(())
+    }
+
+    /// The parts of the screen that follow the music, in physical pixels:
+    /// the bar, and the frame's edge when its neon light is on. None while
+    /// anything else shows or moves: then the whole screen is drawn.
+    fn music_parts(
+        &self,
+        config: &Config,
+        state: &SystemState,
+        scene: &BlobScene,
+        now: Instant,
+    ) -> Vec<RECT> {
+        let p = &self.placements;
+        let busy = !self.scene.blobs.is_empty()
+            || self.animating(now)
+            || self.fullscreen.value(now) > 0.0
+            || self.bar_drop.is_some()
+            || self.desk_ghost.is_some()
+            || self.launch_drag.is_some()
+            || state.overlay.is_some()
+            || state
+                .plug
+                .is_some_and(|(_, at)| at.elapsed() < battery::PLUG_SHOWN * 2)
+            || p.bar_width <= config.border.thickness + 1.0;
+        if busy {
+            return Vec::new();
+        }
+        let (w, h) = p.size;
+        let (wide, tall) = (self.surface.width as i32, self.surface.height as i32);
+        let s = self.scale;
+        // How far from the hole's edge the light reaches, to both sides.
+        let clear = scene.liquid.as_ref().is_some_and(|l| l.clear);
+        let light = if scene.neon.a <= 0.0 {
+            None
+        } else if clear {
+            Some(scene.neon_width / s + 2.0)
+        } else {
+            // Falls off as e^-x: nothing is left of it there.
+            Some(
+                (6.0 + 10.0 * config.appearance.neon_expand.clamp(0.0, 3.0))
+                    * config.appearance.neon_height.clamp(0.25, 4.0)
+                    * 5.5,
+            )
+        };
+        let inner = self.scene.inner;
+        let bar = p.bar_width.ceil();
+        let side = config.bar.side;
+        // Each edge's strip, the round corners included.
+        let deep = |outer: f32, edge: Side| {
+            let lit = light.map_or(0.0, |l| outer + l + self.scene.inner_radius * 0.3 + 1.0);
+            lit.max(if side == edge { bar } else { 0.0 })
+        };
+        let left = deep(inner.x, Side::Left);
+        let top = deep(inner.y, Side::Top);
+        let right = deep(w - inner.right(), Side::Right);
+        let bottom = deep(h - inner.bottom(), Side::Bottom);
+        let px = |v: f32| (v * s).ceil() as i32;
+        let (l, t) = (px(left).min(wide), px(top).min(tall));
+        let (r, b) = ((wide - px(right)).max(l), (tall - px(bottom)).max(t));
+        let rect = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        [
+            rect(0, 0, wide, t),
+            rect(0, b, wide, tall),
+            rect(0, t, l, b),
+            rect(r, t, wide, b),
+        ]
+        .into_iter()
+        .filter(|r| r.right > r.left && r.bottom > r.top)
+        .collect()
+    }
+
+    /// Takes a picture of what is behind the window as a panel starts to
+    /// open, before any of it shows, and drops it once all are closed. The
+    /// lyrics and the update bubble stay for long: they are clear glass
+    /// instead of an old picture.
+    fn look_behind(&mut self, gpu: &Gpu, liquid: bool) {
+        let p = &self.placements;
+        let panel = [
+            &p.dashboard,
+            &p.launcher,
+            &p.session,
+            &p.osd,
+            &p.mixer,
+            &p.tray,
+            &p.wifi,
+            &p.bluetooth,
+            &p.battery,
+            &p.windows,
+            &p.folder,
+            &p.keyboard,
+        ]
+        .iter()
+        .any(|p| p.blob.is_some());
+        if !liquid || !panel || self.is_fullscreen {
+            self.behind = None;
+        } else if self.behind.is_none() {
+            self.behind = norbanner_shell::wallpaper::snapshot(self.rect)
+                .and_then(|image| gpu.picture(&image, image.width, image.height));
+        }
     }
 
     /// The topmost hit region under the pointer.
@@ -1318,6 +1621,7 @@ fn drawer(ui: &mut Ui, placement: &Placement, f: impl FnOnce(&mut Ui, Rect)) {
 
 impl Drop for Screen {
     fn drop(&mut self) {
+        crate::dragdrop::unregister(self.hwnd);
         // SAFETY: Destroys our own window.
         unsafe {
             let _ = DestroyWindow(self.hwnd);
@@ -1329,6 +1633,12 @@ impl Drop for Screen {
 pub fn monitor_key(monitor: HMONITOR) -> isize {
     monitor.0 as isize
 }
+
+#[cfg(test)]
+mod perf;
+
+#[cfg(test)]
+mod preview;
 
 #[cfg(test)]
 mod tests {

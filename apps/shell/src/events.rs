@@ -56,6 +56,8 @@ pub enum Event {
     SuperTap,
     /// Win+digit: switch to this workspace (0-based).
     Workspace(usize),
+    /// Win+Space: the next keyboard language (+1), or the previous (−1).
+    LanguageKey(i32),
     /// A volume key the shell took from Windows: +1, −1, or 0 for mute.
     VolumeKey(i32),
     Hotkey(i32),
@@ -63,6 +65,10 @@ pub enum Event {
     /// The mouse moved somewhere on the screen (raw input): time to look
     /// where the pointer is.
     PointerMoved,
+    /// Files dragged from another program are over the dashboard, or left.
+    FilesOver(bool),
+    /// Files were let go on the dashboard.
+    FilesDropped(Vec<std::path::PathBuf>),
     WindowsChanged,
     TaskbarCreated,
     Quit,

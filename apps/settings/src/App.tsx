@@ -13,36 +13,15 @@ import { UpdateBanner } from "./UpdateBanner";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { DesktopThemes } from "./DesktopThemes";
 import { FONTS_CHANGED, GoogleFonts } from "./GoogleFonts";
+import { Plugins } from "./Plugins";
+import { startLens, type Lens, type Look } from "./lens";
 import norbannerLogo from "./assets/norbanner-logo.png";
 
-export type Section = "style" | "bar" | "panels" | "look" | "performance" | "general" | "about";
+export type Section = "style" | "bar" | "panels" | "look" | "performance" | "plugins" | "general" | "about";
 /** Quick choices for the system's main colour (`theme.sourceColor`). */
 const MAIN_COLOURS = ["#d32f2f", "#f57c00", "#fbc02d", "#388e3c", "#00897b", "#1e88e5", "#5e35b1", "#d81b60"];
 
-function DashboardMascotSource({ value, label, hint, browse, reset, onSave }: {
-  value: string; label: string; hint: string; browse: string; reset: string; onSave: (value: string) => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return <Row label={label} hint={hint} stacked>
-    <div className="mascot-source">
-      <input className="text-input wide" value={draft} aria-label={label}
-        placeholder="https://… or local file path" onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => { if (draft !== value) onSave(draft); }}
-        onKeyDown={(e) => { if (e.key === "Enter") { onSave(draft); e.currentTarget.blur(); } }} />
-      <div className="mascot-source-actions">
-        <button type="button" className="tonal-button" onClick={() => {
-          void pickLogo(browse).then((path) => {
-            if (path) { setDraft(path); onSave(path); }
-          });
-        }}>{browse}</button>
-        <button type="button" className="text-link" onClick={() => { setDraft(""); onSave(""); }}>{reset}</button>
-      </div>
-    </div>
-  </Row>;
-}
-
-const SECTIONS: readonly Section[] = ["style", "bar", "panels", "look", "performance", "general", "about"];
+const SECTIONS: readonly Section[] = ["style", "bar", "panels", "look", "performance", "plugins", "general", "about"];
 
 type GlyphName = "search" | "moon" | "sun" | "bolt" | "sparkles" | "speed" | "balance" | "eye";
 
@@ -146,6 +125,7 @@ function NavIcon({ section }: { section: Section }) {
     panels: <><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><path d="M8 3.5v4.5a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V3.5M9 20.5V17a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v3.5" /></>,
     look: <><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>,
     performance: <><path d="M4 17a8 8 0 1 1 16 0" /><path d="m12 13 4-4" /><circle cx="12" cy="13" r="1.5" /></>,
+    plugins: <><path d="M9 4.5v4M15 4.5v4M6.5 8.5h11v3.5a5.5 5.5 0 0 1-11 0z" /><path d="M12 17.5v3" /></>,
     general: <><circle cx="12" cy="12" r="3" /><path d="M12 3.5v2.5M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6" /></>,
     about: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5" /><circle cx="12" cy="8" r=".8" /></>,
   };
@@ -155,7 +135,7 @@ function NavIcon({ section }: { section: Section }) {
 function sectionLabel(t: Texts, section: Section): string {
   return {
     style: t.navStyle, bar: t.navBar, panels: t.navPanels, look: t.navLook, performance: t.performance,
-    general: t.navGeneral, about: t.navAbout,
+    plugins: t.navPlugins, general: t.navGeneral, about: t.navAbout,
   }[section];
 }
 
@@ -237,6 +217,13 @@ export function App() {
     return () => stop?.();
   }, []);
 
+  // The window's own material (acrylic) is dark or light by Windows' mode:
+  // it follows the shell's instead, or dark glass would look grey.
+  const lightScheme = isLightPalette(palette);
+  useEffect(() => {
+    if (palette) getCurrentWindow().setTheme(lightScheme ? "light" : "dark").catch(() => {});
+  }, [palette, lightScheme]);
+
   // A preview of the logo the bar shows, when it is the user's own image.
   const logoPath = config?.bar.logo ?? "";
   useEffect(() => {
@@ -254,6 +241,34 @@ export function App() {
     schemePreview(theme).then((p) => { if (alive) setPalette(p); }).catch(() => {});
     return () => { alive = false; };
   }, [theme?.source, theme?.sourceColor, theme?.mode, theme?.variant, wallpaper]);
+
+  // Liquid glass: the wallpaper bent through every pane.
+  const app = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const lens = useRef<Lens | null>(null);
+  const [lensed, setLensed] = useState(false);
+  const liquid = Boolean(config?.theme.liquidGlass);
+  const still = !config?.desktop.liveWallpaper;
+  const look: Look = { surface: palette?.surface ?? "#101418", dark: !lightScheme, tint: config?.theme.glassTint ?? 0.22 };
+  const latestLook = useRef(look);
+  latestLook.current = look;
+  useEffect(() => {
+    if (!liquid || !still || !canvas.current || !app.current) return;
+    let alive = true;
+    startLens(canvas.current, app.current, latestLook.current).then((made) => {
+      if (!alive) { made?.stop(); return; }
+      lens.current = made;
+      made?.look(latestLook.current);
+      setLensed(made !== null);
+    }).catch(() => {});
+    return () => {
+      alive = false;
+      lens.current?.stop();
+      lens.current = null;
+      setLensed(false);
+    };
+  }, [liquid, still, wallpaper]);
+  useEffect(() => { lens.current?.look(latestLook.current); }, [look.surface, look.dark, look.tint]);
 
   const checkForUpdate = useCallback(() => {
     setChecking("checking");
@@ -378,6 +393,9 @@ export function App() {
     { section: "style", label: t.quickActions, target: "quick-actions", keywords: "quick actions accesos rapidos atajos" },
     { section: "style", label: t.colourSource, hint: t.colourSourceHint, target: "theme-colour", keywords: "theme colour color palette tema color principal" },
     { section: "style", label: t.mode, target: "theme-colour", keywords: "dark light system oscuro claro sistema" },
+    { section: "style", label: t.liquidGlass, hint: t.liquidGlassHint, target: "liquid-glass", keywords: "liquid glass cristal liquido vidrio transparente apple ios" },
+    { section: "style", label: t.glassFrame, target: "liquid-glass", keywords: "glass frame edge border clear borde marco fondo barra transparente borroso" },
+    { section: "style", label: t.frameTransparency, target: "liquid-glass", keywords: "bar frame background transparency opacity fondo barra marco transparencia opacidad" },
     { section: "style", label: t.variant, target: "theme-colour", keywords: "variant variante esquema scheme" },
     { section: "style", label: t.wallpaperGalleryTitle, target: "wallpaper", keywords: "wallpaper background fondo pantalla imagen" },
     { section: "style", label: t.transparency, hint: t.transparencyHint, target: "transparency", keywords: "transparency blur glass transparencia cristal" },
@@ -392,6 +410,7 @@ export function App() {
     { section: "bar", label: t.workspaces, target: "bar-workspaces", keywords: "workspaces escritorios spaces" },
     { section: "bar", label: t.clock, target: "bar-clock", keywords: "clock reloj hora time" },
     { section: "bar", label: t.statusIcons, target: "bar-status", keywords: "status icons estado iconos wifi bluetooth bateria" },
+    { section: "bar", label: t.keyboardLanguage, hint: t.keyboardLanguageHint, target: "bar-status", keywords: "keyboard language layout teclado idioma distribucion español ingles win espacio space" },
     { section: "bar", label: t.scroll, target: "bar-scroll", keywords: "scroll rueda barra" },
     { section: "bar", label: t.clockIcon, target: "bar-clock", keywords: "clock icon reloj icono" },
     { section: "bar", label: t.clockDate, target: "bar-clock", keywords: "clock date fecha reloj" },
@@ -455,6 +474,8 @@ export function App() {
     { section: "performance", label: t.galleryAnimation, target: "performance-gallery", keywords: "gallery galeria animacion" },
     { section: "performance", label: t.desktop, target: "performance-desktop", keywords: "desktop escritorio rendimiento" },
     { section: "performance", label: t.performanceDisableEffects, target: "performance-quick", keywords: "heavy effects pesados desactivar" },
+    { section: "plugins", label: t.pluginsAdd, hint: t.pluginsHint, target: "plugins-add", keywords: "plugins github repository repositorio aplicacion extension" },
+    { section: "plugins", label: t.pluginsMine, target: "plugins-list", keywords: "plugins installed instalados" },
     { section: "general", label: t.language, target: "general", keywords: "language idioma idiomas" },
     { section: "general", label: t.autostart, target: "general", keywords: "autostart inicio windows" },
     { section: "general", label: t.replaceTaskbar, target: "general", keywords: "taskbar barra tareas windows" },
@@ -549,6 +570,27 @@ export function App() {
             ]}
             onChange={(mode) => change({ theme: { mode } })} />
         </Row>
+        <Row id="liquid-glass" label={t.liquidGlass} hint={t.liquidGlassHint}>
+          <Toggle label={t.liquidGlass} checked={config.theme.liquidGlass ?? false}
+            onChange={(liquidGlass) => change({ theme: { liquidGlass } })} />
+        </Row>
+        <SubRow open={config.theme.liquidGlass ?? false} label={t.glassTint}>
+          <Slider label={t.glassTint} unit="%" min={0} max={100} value={Math.round((config.theme.glassTint ?? 0.22) * 100)}
+            onChange={(v) => change({ theme: { glassTint: v / 100 } })} />
+        </SubRow>
+        <SubRow open={config.theme.liquidGlass ?? false} label={t.glassFrame}>
+          <Segmented<"soft" | "clear" | "pane"> label={t.glassFrame} value={config.theme.glassFrame ?? "soft"}
+            options={[
+              { value: "pane", label: t.glassFramePane },
+              { value: "clear", label: t.glassFrameClear },
+              { value: "soft", label: t.glassFrameSoft },
+            ]}
+            onChange={(glassFrame) => change({ theme: { glassFrame } })} />
+        </SubRow>
+        <SubRow open={config.theme.liquidGlass ?? false} label={t.frameTransparency}>
+          <Slider label={t.frameTransparency} unit="%" min={0} max={100} value={Math.round((config.theme.frameTransparency ?? 1) * 100)}
+            onChange={(v) => change({ theme: { frameTransparency: v / 100 } })} />
+        </SubRow>
         <Row label={t.variant} stacked>
           <div className="chips" role="radiogroup" aria-label={t.variant}>
             {VARIANTS.map((variant, i) => (
@@ -666,6 +708,13 @@ export function App() {
         </Row>
       </Card>
       <Card id="bar-status" title={t.statusIcons}>
+        <Row label={t.keyboardLanguage} hint={t.keyboardLanguageHint}>
+          <Toggle label={t.keyboardLanguage}
+            checked={config.bar.statusIcons.some((e) => e.id === "kbLayout" && e.enabled)}
+            onChange={(enabled) => change({ bar: {
+              statusIcons: config.bar.statusIcons.map((e) => e.id === "kbLayout" ? { ...e, enabled } : e),
+            } })} />
+        </Row>
         <ListEditor items={config.bar.statusIcons} names={statusNames} upLabel={t.moveUp} downLabel={t.moveDown}
           onChange={(statusIcons) => change({ bar: { statusIcons } })} />
       </Card>
@@ -803,9 +852,6 @@ export function App() {
             ]}
             onChange={(performanceStyle) => change({ dashboard: { performanceStyle: performanceStyle as "rings" | "tiles" | "caelestia" } })} />
         </Row>
-        <DashboardMascotSource value={config.dashboard.mascot ?? ""}
-          label={t.dashboardMascot} hint={t.dashboardMascotHint} browse={t.dashboardMascotBrowse}
-          reset={t.dashboardMascotReset} onSave={(mascot) => change({ dashboard: { mascot } })} />
       </Card>
       <Card id="launcher" title={t.launcher}>
         <Row label={t.enabled} hint={t.launcherHint}>
@@ -1076,6 +1122,7 @@ export function App() {
         <button type="button" className="text-button" onClick={reset}>{t.reset}</button>
       </div>
     </>,
+    plugins: <Plugins t={t} />,
     about: <>
       <Card id="about">
         <div className="about">
@@ -1097,8 +1144,10 @@ export function App() {
   };
 
   return (
-    <div className="app" style={paletteStyle(palette)} data-mode={config.theme.mode}
-      data-scheme={isLightPalette(palette) ? "light" : "dark"}>
+    <div className="app" ref={app} style={paletteStyle(palette)} data-mode={config.theme.mode}
+      data-scheme={isLightPalette(palette) ? "light" : "dark"}
+      data-glass={liquid ? "liquid" : undefined} data-lens={lensed || undefined}>
+      {liquid ? <canvas key={wallpaper} ref={canvas} className="lens" aria-hidden="true" /> : null}
       <nav className="nav" data-tauri-drag-region>
         <div className="nav-header" data-tauri-drag-region>
           <img className="nav-logo brand-logo" src={norbannerLogo} alt="" />
