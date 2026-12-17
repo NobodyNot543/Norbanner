@@ -908,8 +908,8 @@ impl Screen {
                     inner,
                 )
             },
-            language: {
-                let (lw, lh) = crate::modules::language::size(ctx);
+            keyboard: {
+                let (lw, lh) = crate::modules::keyboard::size(ctx);
                 let along = hug_along(
                     self.bar_state
                         .keyboard_layout
@@ -923,7 +923,7 @@ impl Screen {
                         along,
                         lw,
                         lh,
-                        self.language.progress(now),
+                        self.keyboard.progress(now),
                         radius,
                         k,
                     ),
