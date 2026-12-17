@@ -109,6 +109,10 @@ fn auto_location() -> Result<Location, String> {
             "ipinfo.io",
             ipinfo_location as fn(Value) -> Result<Location, String>,
         ),
+        (
+            "ipwho.is",
+            ipwho_location as fn(Value) -> Result<Location, String>,
+        ),
     ] {
         let tx = tx.clone();
         let _ = std::thread::Builder::new()
@@ -185,6 +189,34 @@ fn ipinfo_location(json: Value) -> Result<Location, String> {
         name: location,
         latitude,
         longitude,
+    })
+}
+
+fn ipwho_location(json: Value) -> Result<Location, String> {
+    let object = json
+        .as_object()
+        .ok_or("weather location is not an object")?;
+    if object.get("success").and_then(Value::as_bool) == Some(false) {
+        return Err(object
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("IP geolocation provider rejected the request")
+            .to_string());
+    }
+    let name = json
+        .get("city")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .ok_or("weather location has no city")?;
+    let country = json
+        .get("country")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty());
+    let location = country.map_or_else(|| name.to_string(), |country| format!("{name}, {country}"));
+    Ok(Location {
+        name: location,
+        latitude: coordinate(object, "latitude")?,
+        longitude: coordinate(object, "longitude")?,
     })
 }
 
@@ -349,9 +381,11 @@ fn hourly(json: &Value, now: &str) -> Vec<Hour> {
 }
 
 fn get_json(host: &str, path: &str) -> Result<Value, String> {
-    let bytes = crate::lyrics::get_with_timeout(host, path, 5000)
-        .map_err(|_| format!("could not reach {host}"))?
-        .ok_or_else(|| format!("{host} returned no weather data"))?;
+    let (status, bytes) = crate::lyrics::get_with_status(host, path, 5000)
+        .map_err(|_| format!("could not reach {host}"))?;
+    if status != 200 {
+        return Err(format!("{host} returned HTTP {status}"));
+    }
     serde_json::from_slice(&bytes).map_err(|error| format!("invalid weather response: {error}"))
 }
 
@@ -457,6 +491,31 @@ mod tests {
     fn dates_and_location_queries_parse() {
         assert_eq!(date_parts("2026-12-13").ok(), Some((2026, 12, 13)));
         assert_eq!(percent_encode("New York"), "New%20York");
+    }
+
+    #[test]
+    fn fallback_location_parses_ipwho_coordinates() {
+        let location = ipwho_location(serde_json::json!({
+            "success": true,
+            "city": "Tashkent",
+            "country": "Uzbekistan",
+            "latitude": 41.3111,
+            "longitude": 69.2797
+        }))
+        .expect("ipwho location should parse");
+        assert_eq!(location.name, "Tashkent, Uzbekistan");
+        assert_eq!(location.latitude, 41.3111);
+        assert_eq!(location.longitude, 69.2797);
+    }
+
+    #[test]
+    fn ipwho_provider_errors_are_reported() {
+        let error = ipwho_location(serde_json::json!({
+            "success": false,
+            "message": "invalid query"
+        }))
+        .expect_err("provider error should be returned");
+        assert_eq!(error, "invalid query");
     }
 
     #[test]
