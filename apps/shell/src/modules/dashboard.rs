@@ -1951,13 +1951,14 @@ fn resources_card(ui: &mut Ui, rect: Rect, dash: &DashState) {
 /// Expanded system telemetry; the dashboard keeps only the three quick gauges.
 fn performance_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let t = *ui.t;
+    let pal = *ui.pal;
     let gap = t.spacing.medium;
     let heading_h = t.font.normal * 2.4;
     ui.p.text(
         word("tab_performance"),
         Rect::new(area.x, area.y, area.w, heading_h),
         TextStyle::new(t.font.large).weight(650.0),
-        ui.pal.on_surface,
+        pal.on_surface,
     );
 
     let body_y = area.y + heading_h + gap;
