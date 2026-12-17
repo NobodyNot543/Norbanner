@@ -668,7 +668,6 @@ struct CoverVisualizer<'a> {
     muted: norbanner_theme::Color,
     bands: &'a [f32],
     playing: bool,
-    progress: Option<f32>,
 }
 
 fn draw_cover_visualizer(
@@ -682,34 +681,23 @@ fn draw_cover_visualizer(
         muted,
         bands,
         playing,
-        progress,
     } = visualizer;
     let (cx, cy) = center;
-    let orbit_radius = cover_side * 0.82;
-    let orbit_width = (cover_side * 0.016).max(1.6);
+
+    // One restrained circular outline frames a single audio-reactive ring.
+    // Playback progress remains on the seek bar, avoiding a second orbit.
+    let outline_radius = cover_side * 0.78;
     ui.p.arc(
         cx,
         cy,
-        orbit_radius,
+        outline_radius,
         0.0,
         std::f32::consts::TAU,
-        orbit_width,
-        muted.with_alpha(0.18),
+        (cover_side * 0.012).max(1.2),
+        muted.with_alpha(0.24),
     );
-    if let Some(progress) = progress.filter(|value| *value > 0.001) {
-        ui.p.arc(
-            cx,
-            cy,
-            orbit_radius,
-            -std::f32::consts::FRAC_PI_2,
-            -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * progress.clamp(0.0, 1.0),
-            orbit_width * 1.25,
-            accent.with_alpha(0.94),
-        );
-    }
 
-    // A bold inner spectrum follows the live audio bands. Resampling
-    // the available bands gives a dense, even ring on any device.
+    // The single spectrum ring is sampled from the live audio bands.
     let count = 80;
     for index in 0..count {
         let angle =
@@ -721,33 +709,18 @@ fn draw_cover_visualizer(
         };
         let level = if playing { sample } else { 0.025 };
         let inner = cover_side * 0.55;
-        let outer = inner + cover_side * (0.035 + level * 0.15);
-        let width = (cover_side * 0.014).max(1.35);
+        let outer = inner + cover_side * (0.035 + level * 0.14);
+        let width = (cover_side * 0.013).max(1.2);
         let colour = accent.with_alpha(if playing && level > 0.06 {
-            0.62 + level * 0.36
+            0.66 + level * 0.30
         } else {
-            0.24
+            0.22
         });
         ui.p.line(
             (cx + angle.cos() * inner, cy + angle.sin() * inner),
             (cx + angle.cos() * outer, cy + angle.sin() * outer),
             width,
             colour,
-        );
-
-        // A second, wider orbit amplifies peaks at the outside edge instead
-        // of leaving the artwork surrounded by a thin static tick mark.
-        let edge_inner = cover_side * 0.75;
-        let edge_outer = edge_inner + cover_side * (0.012 + level * 0.075);
-        ui.p.line(
-            (cx + angle.cos() * edge_inner, cy + angle.sin() * edge_inner),
-            (cx + angle.cos() * edge_outer, cy + angle.sin() * edge_outer),
-            (cover_side * 0.009).max(1.0),
-            accent.with_alpha(if playing && level > 0.08 {
-                0.42 + level * 0.42
-            } else {
-                0.16
-            }),
         );
     }
 }
@@ -834,7 +807,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
     // Cover visualiser: artwork stays the visual anchor while the outer
     // sound-reactive ticks frame the cover without duplicating the seek line.
     let (cx, cy) = cover_area.center();
-    let cover_side = (cover_area.w * 0.76).min(cover_area.h * 0.54).max(1.0);
+    let cover_side = (cover_area.w * 0.56).min(cover_area.h * 0.40).max(1.0);
     let cover_rect = Rect::new(
         cx - cover_side * 0.5,
         cy - cover_side * 0.5,
@@ -842,14 +815,6 @@ fn media_page(ui: &mut Ui, area: Rect) {
         cover_side,
     );
     let bands = &ui.state.spectrum.bands;
-    let media_progress = track.and_then(|track| track.timeline).map(|timeline| {
-        let duration = timeline.duration.as_secs_f32();
-        if duration > 0.0 {
-            (timeline.position_at(ui.now).as_secs_f32() / duration).clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    });
     draw_cover_visualizer(
         ui,
         (cx, cy),
@@ -859,7 +824,6 @@ fn media_page(ui: &mut Ui, area: Rect) {
             muted: pal.on_surface,
             bands,
             playing: track.is_some_and(|track| track.playing),
-            progress: media_progress,
         },
     );
     if let Some(art) = track.and_then(|track| track.artwork.as_ref()) {
@@ -1375,21 +1339,13 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
     let area = rect.inset(t.padding.large);
     let track = ui.state.media.as_ref();
     let accent = ui.state.cover_color.unwrap_or(pal.primary);
-    let cover = (area.w * 0.72)
-        .min(area.h * 0.42)
-        .min(t.dash_cover * 1.35)
+    let cover = (area.w * 0.55)
+        .min(area.h * 0.34)
+        .min(t.dash_cover * 1.10)
         .max(1.0);
     let cx = area.center().0;
-    let cover_y = area.y + cover * 0.64;
+    let cover_y = area.y + cover * 0.84;
     let cover_rect = Rect::new(cx - cover / 2.0, cover_y - cover / 2.0, cover, cover);
-    let timeline_progress = track.and_then(|track| track.timeline).map(|timeline| {
-        let duration = timeline.duration.as_secs_f32();
-        if duration > 0.0 {
-            (timeline.position_at(ui.now).as_secs_f32() / duration).clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    });
     draw_cover_visualizer(
         ui,
         (cx, cover_y),
@@ -1399,7 +1355,6 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
             muted: pal.on_surface,
             bands: &ui.state.spectrum.bands,
             playing: track.is_some_and(|track| track.playing),
-            progress: timeline_progress,
         },
     );
     if let Some(artwork) = track.and_then(|track| track.artwork.as_ref()) {
@@ -1427,7 +1382,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
     }
 
     let text_w = (area.w - t.padding.small * 2.0).max(1.0);
-    let title_y = cover_rect.bottom() + t.spacing.medium;
+    let title_y = cover_y + cover * 0.80 + t.spacing.medium;
     let title_h = t.font.normal * 1.45;
     let metadata_h = t.font.smaller * 1.25;
     let title = track.map_or_else(
