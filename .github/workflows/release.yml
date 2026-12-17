@@ -89,7 +89,7 @@ jobs:
       # configured tags require production. Two requests,
       # approved by hand in SignPath: first the two programs, then the
       # installer rebuilt around them. The installer must be signed before the
-      # updater signature (.sig) is made, or the updater rejects it.
+      # upstream updater signature (.sig) is made, or the updater rejects it.
       - name: Collect the programs to sign
         if: steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production'
         shell: pwsh
@@ -206,7 +206,7 @@ jobs:
         if: always() && (steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production')
         uses: actions/upload-artifact@v7
         with:
-          name: signpath-${{ env.SIGNING_MODE }}-${{ steps.signing-lane.outputs.version }}
+          name: signpath-${{ steps.signing-lane.outputs.mode }}-${{ steps.signing-lane.outputs.version }}
           path: |
             sign/binaries-signed/
             sign/installer-signed/
