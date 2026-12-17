@@ -498,14 +498,17 @@ mod tests {
 
     #[test]
     fn fallback_location_parses_ipwho_coordinates() {
-        let location = ipwho_location(serde_json::json!({
+        let result = ipwho_location(serde_json::json!({
             "success": true,
             "city": "Tashkent",
             "country": "Uzbekistan",
             "latitude": 41.3111,
             "longitude": 69.2797
-        }))
-        .expect("ipwho location should parse");
+        }));
+        assert!(result.is_ok(), "ipwho location should parse: {result:?}");
+        let Some(location) = result.ok() else {
+            return;
+        };
         assert_eq!(location.name, "Tashkent, Uzbekistan");
         assert_eq!(location.latitude, 41.3111);
         assert_eq!(location.longitude, 69.2797);
@@ -513,11 +516,14 @@ mod tests {
 
     #[test]
     fn ipwho_provider_errors_are_reported() {
-        let error = ipwho_location(serde_json::json!({
+        let result = ipwho_location(serde_json::json!({
             "success": false,
             "message": "invalid query"
-        }))
-        .expect_err("provider error should be returned");
+        }));
+        assert!(result.is_err(), "provider error should be returned");
+        let Some(error) = result.err() else {
+            return;
+        };
         assert_eq!(error, "invalid query");
     }
 
