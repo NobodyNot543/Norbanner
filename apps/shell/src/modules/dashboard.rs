@@ -24,7 +24,7 @@ use crate::{
 };
 use norbanner_core::{calendar, geom::Rect};
 use std::{
-    sync::{Arc, Mutex, OnceLock},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -1447,70 +1447,13 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
     }
 
     let button = (t.icon.medium + t.padding.small * 1.6).min(area.w * 0.22);
-    let cat = dashboard_cat_frame(ui.now, &ui.state.dashboard_mascot);
-    let cat_height = cat.map_or(0.0, |_| {
-        let spare = (area.bottom() - content_bottom - button - t.spacing.small * 2.0).max(0.0);
-        (area.w * 0.42).min(spare * 0.84)
-    });
     let controls = Rect::new(
         area.x + t.padding.small,
-        area.bottom() - cat_height - t.spacing.small - button,
+        area.bottom() - t.spacing.small - button,
         (area.w - t.padding.small * 2.0).max(1.0),
         button,
     );
     dashboard_transport(ui, controls, accent);
-
-    if let Some((frame, cat)) = cat.filter(|_| cat_height > 1.0) {
-        let cat_h = cat_height;
-        let cat_w = cat_h * cat.width as f32 / cat.height as f32;
-        let cat_rect = Rect::new(
-            area.center().0 - cat_w * 0.5,
-            area.bottom() - cat_h,
-            cat_w,
-            cat_h,
-        );
-        ui.p.image(
-            state::image_key(&format!(
-                "dashboard-bongo-cat:{}:{frame}",
-                ui.state.dashboard_mascot_version
-            )),
-            cat,
-            cat_rect,
-            0.0,
-        );
-    }
-}
-
-fn dashboard_cat_frame(
-    now: Instant,
-    selected: &[Arc<norbanner_shell::icons::IconImage>],
-) -> Option<(usize, &norbanner_shell::icons::IconImage)> {
-    static EPOCH: OnceLock<Instant> = OnceLock::new();
-    let epoch = *EPOCH.get_or_init(|| now);
-    if !selected.is_empty() {
-        let frame = (now.saturating_duration_since(epoch).as_millis() / 100
-            % selected.len() as u128) as usize;
-        return Some((frame, selected[frame].as_ref()));
-    }
-    static FRAMES: OnceLock<Option<([norbanner_shell::icons::IconImage; 2], Instant)>> =
-        OnceLock::new();
-    let (frames, fallback_epoch) = FRAMES
-        .get_or_init(|| {
-            let first = norbanner_shell::imagery::decode(
-                include_bytes!("../../assets/bongocat-frame-0.png"),
-                200,
-                200 * 126,
-            )?;
-            let second = norbanner_shell::imagery::decode(
-                include_bytes!("../../assets/bongocat-frame-1.png"),
-                200,
-                200 * 126,
-            )?;
-            Some(([first, second], now))
-        })
-        .as_ref()?;
-    let frame = (now.saturating_duration_since(*fallback_epoch).as_millis() / 100 % 2) as usize;
-    Some((frame, &frames[frame]))
 }
 
 fn workspaces_page(ui: &mut Ui, area: Rect) {
