@@ -3,19 +3,13 @@
 //! playing, all in one view.
 //!
 //! ```text
-<<<<<<< HEAD
-//! ┌────────────────────────────┬───────────┬─────────┐
-//! │ user · uptime              │  weather  │         │
-//! ├────────┬───────────────────┼───────────┤  media  │
-//! │ clock  │    calendar       │ resources │         │
-=======
 //! ┌─────────────────────────────┬───────────┬─────────┐
 //! │ user · uptime               │  weather  │         │
 //! ├────────┬────────────────────┼───────────┤  media  │
 //! │ clock  │    calendar        │  meters   │         │
 //! ├──────────────────────────────────────────────────┤
 //! │ shelf: files kept at hand                        │
->>>>>>> upstream/main
+
 //! └──────────────────────────────────────────────────┘
 //! ```
 
@@ -2312,7 +2306,6 @@ fn resources_rings(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let mut x = area.x;
 
     for index in 0..3 {
-<<<<<<< HEAD
         let featured = index == 1;
         let column = Rect::new(x, area.y, widths[index], area.h);
         x += widths[index] + gap;
@@ -2320,60 +2313,7 @@ fn resources_rings(ui: &mut Ui, rect: Rect, dash: &DashState) {
             (column.w * 0.78).min(area.h * 0.68)
         } else {
             (column.w * 0.78).min(area.h * 0.62)
-=======
-        let tile = Rect::new(
-            area.x + index as f32 * (column_w + gap),
-            area.y,
-            column_w,
-            area.h,
-        );
-        ui.p.rect(
-            tile,
-            t.rounding.large,
-            pal.surface_container_high.fade(theme::TILE_ALPHA),
-        );
-        let accent = accents[index];
-        let cx = tile.center().0;
-        let label_y = tile.y + t.padding.medium;
-        let label_h = t.font.small * 1.35;
-        ui.p.icon(
-            glyphs[index],
-            cx,
-            label_y + label_h / 2.0,
-            t.icon.small,
-            0.0,
-            pal.on_surface_variant,
-        );
 
-        let value = values[index];
-        let percent = value.map_or_else(|| "—".to_string(), |v| format!("{:.0}%", v * 100.0));
-        let pct_y = label_y + label_h + t.spacing.extra_small;
-        let pct_h = t.font.normal * 1.75;
-        // The number in the text colour (the accent stays on the bar), as
-        // big as the column lets "100%" fit whole.
-        let room = tile.w - t.padding.small * 2.0;
-        let mut size = t.font.normal * 1.45;
-        let widest =
-            ui.p.measure("100%", TextStyle::new(size).weight(800.0))
-                .0
-                .max(1.0);
-        if widest > room {
-            size *= room / widest;
-        }
-        ui.p.text(
-            &percent,
-            Rect::new(tile.x + 1.0, pct_y, tile.w - 2.0, pct_h),
-            TextStyle::new(size).weight(800.0).center(),
-            pal.on_surface,
-        );
-        // How much, under the share: memory and disk in use, in GB.
-        let detail_y = pct_y + pct_h;
-        let detail_h = t.font.small * 1.2;
-        let used = match index {
-            1 => (usage.memory_total > 0).then_some(usage.memory_used),
-            2 => (usage.disk_total > 0).then_some(usage.disk_used),
-            _ => None,
->>>>>>> upstream/main
         };
         let stroke = (diameter * 0.064).max(4.0);
         let radius = (diameter - stroke) / 2.0;
