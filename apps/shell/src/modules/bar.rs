@@ -1436,7 +1436,6 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
                 // The languages come out beside it.
                 state.keyboard = Some(cell);
                 ui.click(cell, Action::ToggleKeyboard);
-
             }
             Status::Network => {
                 let online = !matches!(ui.state.network, Some(Network::Offline) | None);
