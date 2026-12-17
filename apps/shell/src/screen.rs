@@ -280,15 +280,11 @@ pub struct Screen {
     pub bluetooth: Drawer,
     /// The battery panel beside the bar's battery icon.
     pub battery: Drawer,
-<<<<<<< HEAD
-    /// The input-language picker beside the keyboard layout indicator.
-    pub language: Drawer,
-=======
     /// The keyboard languages beside the bar's indicator.
     pub keyboard: Drawer,
     /// Until when that bubble stays with the pointer elsewhere.
     pub keyboard_until: Option<Instant>,
->>>>>>> upstream/main
+
     /// The panel listing an app's windows, beside its tile.
     pub windows: Drawer,
     /// Which app that panel lists, and the height it opens at.
@@ -359,11 +355,8 @@ pub struct Placements {
     pub wifi: Placement,
     pub bluetooth: Placement,
     pub battery: Placement,
-<<<<<<< HEAD
-    pub language: Placement,
-=======
     pub keyboard: Placement,
->>>>>>> upstream/main
+
     pub windows: Placement,
     pub folder: Placement,
     /// Where each drawer would be fully open (for hover triggers).
@@ -468,12 +461,9 @@ impl Screen {
             wifi: Drawer::default(),
             bluetooth: Drawer::default(),
             battery: Drawer::default(),
-<<<<<<< HEAD
-            language: Drawer::default(),
-=======
             keyboard: Drawer::default(),
             keyboard_until: None,
->>>>>>> upstream/main
+
             lyrics: Drawer::default(),
             tray: Drawer::default(),
             update: Drawer::default(),
@@ -601,11 +591,8 @@ impl Screen {
             || self.wifi.animating(now)
             || self.bluetooth.animating(now)
             || self.battery.animating(now)
-<<<<<<< HEAD
-            || self.language.animating(now)
-=======
             || self.keyboard.animating(now)
->>>>>>> upstream/main
+
             || self.windows.animating(now)
             || self.folder.animating(now)
             || self.dash_state.animating(now)
@@ -1115,12 +1102,9 @@ impl Screen {
             self.placements.update,
             self.placements.wifi,
             self.placements.bluetooth,
-<<<<<<< HEAD
-            self.placements.language,
-=======
             self.placements.battery,
             self.placements.keyboard,
->>>>>>> upstream/main
+
             self.placements.windows,
             self.placements.folder,
         ]
@@ -1385,13 +1369,9 @@ impl Screen {
             drawer(&mut ui, &placements.battery, battery::draw);
             drawer(
                 &mut ui,
-<<<<<<< HEAD
-                &placements.language,
-                crate::modules::language::draw,
-=======
                 &placements.keyboard,
                 crate::modules::keyboard::draw,
->>>>>>> upstream/main
+
             );
             let window_app = window_app.as_ref().map(|(_, app)| app);
             drawer(&mut ui, &placements.windows, |ui, r| {
