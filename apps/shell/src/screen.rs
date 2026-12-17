@@ -62,6 +62,26 @@ use crate::{
     ui::{Ctx, Hit, HitKind, Ui},
 };
 
+/// Builds dashboard-specific tokens and caps their effective density to
+/// the available monitor area. Layout and painting call the same helper so
+/// measured geometry always matches the typography and spacing being drawn.
+fn dashboard_tokens(config: &Config, screen_scale: f32, available: Rect, state: &SystemState) -> Tokens {
+    let requested = Tokens::for_dashboard(config, screen_scale);
+    let requested_ctx = Ctx {
+        t: &requested,
+        config,
+        state,
+    };
+    let (width, height) = dashboard::size(&requested_ctx);
+    let fit = (available.w * 0.96 / width.max(1.0))
+        .min(available.h * 0.90 / height.max(1.0))
+        .min(1.0);
+    Tokens::with_density(
+        config,
+        crate::tokens::density(screen_scale) * config.dashboard.scale * fit,
+    )
+}
+
 pub(crate) const CLASS: windows::core::PCWSTR = w!("NorbannerShellSurface");
 /// Not in `WindowsAndMessaging` (it lives with the common controls).
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -724,8 +744,10 @@ impl Screen {
             Edge::Top | Edge::Bottom => horizontal,
         };
 
-        // The dashboard has its own size (Settings → Panels).
-        let dash_tokens = Tokens::for_dashboard(config, self.scale);
+        // The dashboard has its own density. Fit that density to the monitor
+        // before measuring so the 70–150% Settings control never creates an
+        // off-screen drawer on smaller displays.
+        let dash_tokens = dashboard_tokens(config, self.scale, inner, ctx.state);
         let dash_ctx = Ctx {
             t: &dash_tokens,
             ..*ctx
@@ -1274,7 +1296,7 @@ impl Screen {
         let primary = self.rect.left == 0 && self.rect.top == 0;
         // The area inside the frame, in logical pixels.
         let scene_inner = self.scene.inner;
-        let dash_tokens = Tokens::for_dashboard(config, self.scale);
+        let dash_tokens = dashboard_tokens(config, self.scale, scene_inner, state);
         let pointer = self.pointer;
         let pressed = self.pressed.is_some() || self.drag.is_some();
         let mut hits = Vec::new();
