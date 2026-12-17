@@ -1378,8 +1378,10 @@ mod tests {
 
     #[test]
     fn version_five_compacts_only_the_previous_default_dashboard_sections() {
-        let mut config = Config::default();
-        config.version = 4;
+        let mut config = Config {
+            version: 4,
+            ..Config::default()
+        };
         config.dashboard.sections = ["dashboard", "media", "performance", "weather", "workspaces"]
             .into_iter()
             .map(str::to_string)
@@ -1393,8 +1395,10 @@ mod tests {
 
     #[test]
     fn version_five_preserves_custom_dashboard_section_selection() {
-        let mut config = Config::default();
-        config.version = 4;
+        let mut config = Config {
+            version: 4,
+            ..Config::default()
+        };
         config.dashboard.sections = ["dashboard", "media", "weather"]
             .into_iter()
             .map(str::to_string)
