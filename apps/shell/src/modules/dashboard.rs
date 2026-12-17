@@ -1657,11 +1657,22 @@ fn user_card(ui: &mut Ui, rect: Rect) {
         rect.h - t.padding.medium * 2.0,
     );
     if chip_w > 0.0 {
-        ui.p.rect(
-            chip,
-            t.rounding.medium,
-            pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
-        );
+        if !ui.config.theme.liquid_glass {
+            ui.p.rect(
+                chip,
+                t.rounding.medium,
+                pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
+            );
+        } else {
+            // Keep the OS information inside the profile glass surface
+            // instead of drawing a bright nested tile.
+            ui.p.line(
+                (chip.x, chip.y + t.padding.small),
+                (chip.x, chip.bottom() - t.padding.small),
+                1.0,
+                pal.outline_variant.with_alpha(0.18),
+            );
+        }
         ui.p.icon(
             icons::SETTINGS,
             chip.x + t.padding.medium + t.icon.small / 2.0,
