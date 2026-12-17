@@ -708,8 +708,8 @@ fn draw_cover_visualizer(
         );
     }
 
-    // A bold inner spectrum follows the live audio bands. Interpolating
-    // the available samples gives a dense, even ring on any device.
+    // A bold inner spectrum follows the live audio bands. Resampling
+    // the available bands gives a dense, even ring on any device.
     let count = 80;
     for index in 0..count {
         let angle =
