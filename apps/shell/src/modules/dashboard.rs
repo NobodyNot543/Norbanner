@@ -691,8 +691,7 @@ fn draw_cover_visualizer(
             cy,
             orbit_radius,
             -std::f32::consts::FRAC_PI_2,
-            -std::f32::consts::FRAC_PI_2
-                + std::f32::consts::TAU * progress.clamp(0.0, 1.0),
+            -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * progress.clamp(0.0, 1.0),
             orbit_width * 1.25,
             accent.with_alpha(0.94),
         );
@@ -700,8 +699,8 @@ fn draw_cover_visualizer(
 
     let count = 64;
     for index in 0..count {
-        let angle = std::f32::consts::TAU * index as f32 / count as f32
-            - std::f32::consts::FRAC_PI_2;
+        let angle =
+            std::f32::consts::TAU * index as f32 / count as f32 - std::f32::consts::FRAC_PI_2;
         let sample = if bands.is_empty() {
             0.0
         } else {
@@ -959,11 +958,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
         content.w,
         (t.dash_progress * 0.62).max(3.0),
     );
-    ui.p.rect(
-        seek,
-        seek.h / 2.0,
-        pal.on_surface_variant.with_alpha(0.22),
-    );
+    ui.p.rect(seek, seek.h / 2.0, pal.on_surface_variant.with_alpha(0.22));
     if progress > 0.0 {
         ui.p.rect(
             Rect::new(seek.x, seek.y, (seek.w * progress).max(seek.h), seek.h),
