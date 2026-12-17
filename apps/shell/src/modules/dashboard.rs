@@ -2051,7 +2051,9 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
         (word("network_tx"), rate(usage.network_tx_per_second)),
         (
             word("logical_threads"),
-            usage.cpu_threads.map_or_else(|| "—".to_string(), |n| n.to_string()),
+            usage
+                .cpu_threads
+                .map_or_else(|| "—".to_string(), |n| n.to_string()),
         ),
         (word("system_uptime"), uptime),
     ];
