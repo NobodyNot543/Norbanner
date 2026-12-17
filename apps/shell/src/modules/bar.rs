@@ -1424,19 +1424,6 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
                 ui.click(cell, Action::OpenSoundSettings);
             }
             Status::KbLayout => {
-<<<<<<< HEAD
-                let layout = ui.state.kb_layout.clone().unwrap_or_default();
-                let short: String = layout.chars().take(2).collect::<String>().to_uppercase();
-                ui.p.text(
-                    &short,
-                    cell,
-                    TextStyle::new(t.font.smaller).weight(700.0).center().mono(),
-                    a,
-                );
-                // Opens the dedicated input-language picker.
-                state.keyboard_layout = Some(cell);
-                ui.click(cell, Action::ToggleLanguagePicker);
-=======
                 let code = ui.state.keyboard.code().unwrap_or_default();
                 // Three letters fit the same place as two.
                 let size = if code.len() > 2 {
@@ -1449,7 +1436,7 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
                 // The languages come out beside it.
                 state.keyboard = Some(cell);
                 ui.click(cell, Action::ToggleKeyboard);
->>>>>>> upstream/main
+
             }
             Status::Network => {
                 let online = !matches!(ui.state.network, Some(Network::Offline) | None);
