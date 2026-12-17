@@ -1,9 +1,8 @@
 name: Release
 
-# Push a tag matching the workspace version (for example v0.1.0) to build the
-# installer and publish it as a release once the checks and the antivirus
-# analysis pass: the website download link and the in-app updater get it at
-# once. (Signing through SignPath, when configured, still waits for approval.)
+# Push a version tag to build and publish an installer. The upstream repository
+# also publishes updater metadata; forks publish installer assets only and keep
+# receiving in-app updates from the official upstream repository.
 on:
   push:
     tags: ['v*']
@@ -36,6 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Select signing lane and validate release configuration
+        id: signing-lane
         shell: pwsh
         env:
           SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -55,7 +55,13 @@ jobs:
           "VERSION=$($lane.Version)" >> $env:GITHUB_ENV
           "SIGNING_MODE=$($lane.Mode)" >> $env:GITHUB_ENV
           "SIGNING_POLICY=$($lane.Policy)" >> $env:GITHUB_ENV
-          Write-Host "Signing lane: $($lane.Mode)"
+          $isForkRelease = $env:GITHUB_REPOSITORY -cne 'NobodyNot543/Norbanner'
+          "IS_FORK_RELEASE=$($isForkRelease.ToString().ToLowerInvariant())" >> $env:GITHUB_ENV
+          "version=$($lane.Version)" >> $env:GITHUB_OUTPUT
+          "mode=$($lane.Mode)" >> $env:GITHUB_OUTPUT
+          "policy=$($lane.Policy)" >> $env:GITHUB_OUTPUT
+          "is_fork_release=$($isForkRelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          Write-Host "Signing lane: $($lane.Mode); fork release: $isForkRelease"
 
       - name: Install settings dependencies
         working-directory: apps/settings
@@ -64,16 +70,16 @@ jobs:
       - name: Build installer
         shell: pwsh
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ (env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned') && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ (env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned') && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ (steps.signing-lane.outputs.is_fork_release != 'true' && (steps.signing-lane.outputs.mode == 'Production' || steps.signing-lane.outputs.mode == 'Unsigned')) && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ (steps.signing-lane.outputs.is_fork_release != 'true' && (steps.signing-lane.outputs.mode == 'Production' || steps.signing-lane.outputs.mode == 'Unsigned')) && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: ./scripts/build-installer.ps1
 
       - name: Upload unsigned test installer
-        if: env.SIGNING_MODE == 'UnsignedTest'
+        if: steps.signing-lane.outputs.mode == 'UnsignedTest'
         uses: actions/upload-artifact@v7
         with:
-          name: norbanner-unsigned-test-${{ env.VERSION }}
-          path: target/release/bundle/nsis/Norbanner_${{ env.VERSION }}_x64-setup.exe
+          name: norbanner-unsigned-test-${{ steps.signing-lane.outputs.version }}
+          path: target/release/bundle/nsis/Norbanner_${{ steps.signing-lane.outputs.version }}_x64-setup.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -83,9 +89,9 @@ jobs:
       # configured tags require production. Two requests,
       # approved by hand in SignPath: first the two programs, then the
       # installer rebuilt around them. The installer must be signed before the
-      # updater signature (.sig) is made, or the updater rejects it.
+      # upstream updater signature (.sig) is made, or the updater rejects it.
       - name: Collect the programs to sign
-        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
+        if: steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force sign/binaries | Out-Null
@@ -93,7 +99,7 @@ jobs:
           Copy-Item apps/settings/src-tauri/binaries/norbanner-x86_64-pc-windows-msvc.exe sign/binaries/norbanner.exe
 
       - name: Upload the programs to sign
-        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
+        if: steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production'
         id: unsigned-binaries
         uses: actions/upload-artifact@v7
         with:
@@ -101,7 +107,7 @@ jobs:
           path: sign/binaries
 
       - name: Sign the programs
-        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
+        if: steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -116,7 +122,7 @@ jobs:
           output-artifact-directory: sign/binaries-signed
 
       - name: Verify both signed programs
-        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
+        if: steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production'
         timeout-minutes: 5
         shell: pwsh
         env:
@@ -130,7 +136,7 @@ jobs:
       # from the first build, so bundling again keeps the signature intact
       # (checked locally with a test certificate).
       - name: Rebuild the installer around the signed programs
-        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
+        if: steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production'
         timeout-minutes: 10
         shell: pwsh
         env:
@@ -150,7 +156,7 @@ jobs:
           Copy-Item "target/release/bundle/nsis/Norbanner_${env:VERSION}_x64-setup.exe" sign/installer/Norbanner-Setup.exe
 
       - name: Upload the installer to sign
-        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
+        if: steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production'
         id: unsigned-installer
         uses: actions/upload-artifact@v7
         with:
@@ -158,7 +164,7 @@ jobs:
           path: sign/installer
 
       - name: Sign the installer
-        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
+        if: steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -172,7 +178,7 @@ jobs:
           output-artifact-directory: sign/installer-signed
 
       - name: Verify and use the signed installer
-        if: env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production'
+        if: steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production'
         timeout-minutes: 5
         shell: pwsh
         env:
@@ -184,7 +190,7 @@ jobs:
             -ProductionThumbprint $env:PRODUCTION_THUMBPRINT -ReportDirectory sign/verification-installer -Path $setup
 
       - name: Sign the final production installer for the updater
-        if: env.SIGNING_MODE == 'Production'
+        if: steps.signing-lane.outputs.mode == 'Production' && steps.signing-lane.outputs.is_fork_release != 'true'
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -197,10 +203,10 @@ jobs:
           Pop-Location
 
       - name: Keep signing artifacts and diagnostics
-        if: always() && (env.SIGNING_MODE == 'Test' || env.SIGNING_MODE == 'Production')
+        if: always() && (steps.signing-lane.outputs.mode == 'Test' || steps.signing-lane.outputs.mode == 'Production')
         uses: actions/upload-artifact@v7
         with:
-          name: signpath-${{ env.SIGNING_MODE }}-${{ env.VERSION }}
+          name: signpath-${{ steps.signing-lane.outputs.mode }}-${{ steps.signing-lane.outputs.version }}
           path: |
             sign/binaries-signed/
             sign/installer-signed/
@@ -209,7 +215,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Explain the test result
-        if: always() && env.SIGNING_MODE == 'Test'
+        if: always() && steps.signing-lane.outputs.mode == 'Test'
         shell: pwsh
         run: |
           @'
@@ -219,7 +225,7 @@ jobs:
           '@ >> $env:GITHUB_STEP_SUMMARY
 
       - name: Explain the unsigned test build
-        if: always() && env.SIGNING_MODE == 'UnsignedTest'
+        if: always() && steps.signing-lane.outputs.mode == 'UnsignedTest'
         shell: pwsh
         run: |
           @'
@@ -229,7 +235,7 @@ jobs:
           '@ >> $env:GITHUB_STEP_SUMMARY
 
       - name: Update Defender definitions for release analysis
-        if: env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned'
+        if: steps.signing-lane.outputs.mode == 'Production' || steps.signing-lane.outputs.mode == 'Unsigned'
         timeout-minutes: 5
         shell: pwsh
         continue-on-error: true
@@ -241,7 +247,7 @@ jobs:
           }
 
       - name: Analyze the final release files with Microsoft Defender
-        if: env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned'
+        if: steps.signing-lane.outputs.mode == 'Production' || steps.signing-lane.outputs.mode == 'Unsigned'
         # Waits up to 5 minutes for Defender to finish starting on the runner.
         timeout-minutes: 20
         shell: pwsh
@@ -250,18 +256,18 @@ jobs:
             target/release/norbanner-settings.exe,apps/settings/src-tauri/binaries/norbanner-x86_64-pc-windows-msvc.exe,"target/release/bundle/nsis/Norbanner_${env:VERSION}_x64-setup.exe"
 
       - name: Keep antivirus verification evidence
-        if: always() && (env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned')
+        if: always() && (steps.signing-lane.outputs.mode == 'Production' || steps.signing-lane.outputs.mode == 'Unsigned')
         uses: actions/upload-artifact@v7
         with:
-          name: antivirus-${{ env.VERSION }}
+          name: antivirus-${{ steps.signing-lane.outputs.version }}
           path: antivirus-report/
           if-no-files-found: warn
           retention-days: 14
 
-      # latest.json is what the in-app updater reads; Norbanner-Setup.exe is a
-      # stable name for the website's "latest" download link.
+      # Upstream publishes latest.json and .sig for the in-app updater. Fork
+      # releases publish installer assets only and continue updating from upstream.
       - name: Prepare release files
-        if: env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned'
+        if: steps.signing-lane.outputs.mode == 'Production' || steps.signing-lane.outputs.mode == 'Unsigned'
         shell: pwsh
         run: |
           $nsis = 'target/release/bundle/nsis'
@@ -270,16 +276,18 @@ jobs:
           Copy-Item "$nsis/$setup" upload/
           Copy-Item "$nsis/$setup" upload/Norbanner-Setup.exe
 
-          # The updater's signature (.sig) comes from the Tauri key, not from
-          # Windows code signing, so unsigned releases have it too: publish
-          # latest.json whenever it was made, or installed copies never see
-          # the new version.
-          if (Test-Path "$nsis/$setup.sig") {
+          if ($env:IS_FORK_RELEASE -eq 'true') {
+            if (Test-Path "$nsis/$setup.sig") {
+              throw 'A fork release must not publish an updater signature made with a non-upstream key.'
+            }
+            Write-Host 'Fork release: skipping latest.json and updater signature; clients update from NobodyNot543/Norbanner.'
+          } else {
+            # Only the upstream repository may publish updater metadata.
+            if (-not (Test-Path "$nsis/$setup.sig")) {
+              throw 'No updater signature (.sig) was produced: configure the upstream Tauri signing secrets.'
+            }
             $signature = Get-Content "$nsis/$setup.sig" -Raw
             $repo = "https://github.com/$env:GITHUB_REPOSITORY"
-            # Installed copies look for updates where tauri.conf.json says and
-            # trust only its public key: both must be this repository's, or
-            # they would never see this release (or would trust another).
             $updater = (Get-Content apps/settings/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).plugins.updater
             $endpoint = "$repo/releases/latest/download/latest.json"
             if (@($updater.endpoints) -notcontains $endpoint) {
@@ -304,8 +312,6 @@ jobs:
             }
             $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM upload/latest.json
             Copy-Item "$nsis/$setup.sig" upload/
-          } else {
-            throw 'No updater signature (.sig) was produced: set the TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD repository secrets.'
           }
 
           # The release text is this version's section of CHANGELOG.md (English
@@ -319,7 +325,7 @@ jobs:
           $section | Set-Content -Encoding utf8NoBOM notes.md
 
       - name: Publish release
-        if: env.SIGNING_MODE == 'Production' || env.SIGNING_MODE == 'Unsigned'
+        if: steps.signing-lane.outputs.mode == 'Production' || steps.signing-lane.outputs.mode == 'Unsigned'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
