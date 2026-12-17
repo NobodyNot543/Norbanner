@@ -908,28 +908,6 @@ impl Screen {
                     inner,
                 )
             },
-            keyboard: {
-                let (lw, lh) = crate::modules::keyboard::size(ctx);
-                let along = hug_along(
-                    self.bar_state
-                        .keyboard_layout
-                        .map_or(center_along, along_of),
-                    across(lh, lw),
-                );
-                melt_into_frame(
-                    place(
-                        inner,
-                        bar_edge,
-                        along,
-                        lw,
-                        lh,
-                        self.keyboard.progress(now),
-                        radius,
-                        k,
-                    ),
-                    inner,
-                )
-            },
             battery: {
                 let (bw, bh) = battery::size(ctx);
                 let along = hug_along(
