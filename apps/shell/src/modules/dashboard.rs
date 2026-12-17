@@ -2254,7 +2254,6 @@ fn resources_rings(ui: &mut Ui, rect: Rect, dash: &DashState) {
             (column.w * 0.78).min(area.h * 0.68)
         } else {
             (column.w * 0.78).min(area.h * 0.62)
-
         };
         let stroke = (diameter * 0.064).max(4.0);
         let radius = (diameter - stroke) / 2.0;
