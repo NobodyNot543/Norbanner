@@ -1388,7 +1388,7 @@ mod tests {
 
         let config = config.sanitized();
 
-        assert_eq!(config.version, 4);
+        assert_eq!(config.version, CURRENT_VERSION);
         assert_eq!(config.dashboard.sections, ["dashboard", "weather"]);
     }
 
