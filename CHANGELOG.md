@@ -6,6 +6,96 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.2.7]
+
+### English
+
+- **Windows follow the frame's rounded corners**: a maximized window's square corners, and the red of its close button, no longer show past the curve of Norbanner's frame with liquid glass. It holds with the bar on any side.
+
+### Español
+
+- **Las ventanas siguen las esquinas redondeadas del marco**: las esquinas cuadradas de una ventana maximizada, y el rojo de su botón de cerrar, ya no se asoman por fuera de la curva del marco de Norbanner con el cristal líquido. Funciona con la barra en cualquier lado.
+
+## [0.2.6]
+
+### English
+
+- **A settings panel with glow**: Settings is now made of dark glass panes. The accent colour glows on the selected page, the switches, the sliders, the chosen options and the colour orbs.
+- **A new Star Play**: the start screen keeps its black, now with red and white touches, a frame like a game's HUD, a countdown in its own box and clearer YES and NO buttons. When it goes, it switches off like an old TV: the picture shrinks to a line and then to a dot.
+- **Windows Settings opens again**: on some PCs, opening Windows Settings from Norbanner said "Class not registered". It now opens the way Windows itself does (#37).
+- **No more doubled desktop icons**: while Norbanner shows its own icons on the desktop, Windows' icons are hidden. They come back when Norbanner closes, even if it closes unexpectedly.
+- **Switching windows insists**: if Windows refuses to bring an app to the front, for example over another maximized window, Norbanner asks again and then switches as Alt+Tab does.
+- **Round corners with liquid glass**: with liquid glass and a see-through frame, the square corners of a maximized window no longer show inside the frame's round ones.
+
+### Español
+
+- **Un panel de configuración con brillo**: Configuración está hecha ahora de paneles de vidrio oscuro. El color de acento brilla en la página elegida, los interruptores, los deslizadores, las opciones marcadas y las esferas de color.
+- **Un Star Play nuevo**: la pantalla de inicio conserva su negro, ahora con toques rojos y blancos, un marco como el HUD de un juego, la cuenta atrás en su propia caja y botones SÍ y NO más claros. Al irse, se apaga como un televisor antiguo: la imagen se encoge a una línea y luego a un punto.
+- **Configuración de Windows vuelve a abrir**: en algunos equipos, al abrir Configuración de Windows desde Norbanner salía «Clase no registrada». Ahora se abre como lo hace el propio Windows (#37).
+- **Se acabaron los iconos dobles en el escritorio**: mientras Norbanner muestra sus propios iconos en el escritorio, los de Windows se ocultan. Vuelven al cerrar Norbanner, aunque se cierre de golpe.
+- **El cambio de ventana insiste**: si Windows se niega a traer una app al frente, por ejemplo sobre otra ventana maximizada, Norbanner lo pide otra vez y luego cambia como lo hace Alt+Tab.
+- **Esquinas redondas con vidrio líquido**: con vidrio líquido y el marco transparente, las esquinas cuadradas de una ventana maximizada ya no asoman dentro de las redondas del marco.
+
+## [0.2.5]
+
+### English
+
+- **The control centre closes when the pointer leaves**: resting on your picture or its bubble opens it, and moving away closes it at once, however the pointer leaves. Only a click on your picture keeps it open, and another click on the picture hides it again (it doesn't reopen while the pointer is still there).
+
+### Español
+
+- **El centro de control se cierra al quitar el ratón**: al dejar el ratón sobre tu foto o su burbuja se abre, y al quitarlo se cierra enseguida, salga como salga. Solo un clic en tu foto lo deja abierto, y otro clic en la foto lo vuelve a ocultar (no se reabre mientras el ratón siga ahí).
+
+## [0.2.4]
+
+### English
+
+- **No more freezes with Win+1…9**: apps, files and Task Manager now open without making the shell wait, so pressing several numbers quickly no longer leaves Norbanner "not responding". An app that is still opening is not started a second time.
+- **The corner closes windows**: clicking the very top-right corner of the screen now presses the close button of a maximized window, and clicks on the frame's edge reach the window beside it (the browser's tabs at the top, for example).
+- **Edge sliders that don't get in the way**: the volume and brightness sliders on the right edge open after a short rest, and never while a mouse button is held, such as when dragging a browser's scrollbar. In Settings → Sound & brightness you can place them at the top, center or bottom.
+- **The Windows key no longer flashes Start**: tapping it opens only Norbanner's launcher, in Microsoft apps too. Apps running as administrator may still show Start for a moment.
+
+### Español
+
+- **Se acabaron los cuelgues con Win+1…9**: las apps, los archivos y el Administrador de tareas se abren ahora sin hacer esperar al shell, así que pulsar varios números seguidos rápido ya no deja a Norbanner «sin responder». Una app que aún se está abriendo no se vuelve a abrir.
+- **La esquina cierra ventanas**: un clic justo en la esquina superior derecha de la pantalla pulsa ahora el botón de cerrar de una ventana maximizada, y los clics en el borde del marco llegan a la ventana de al lado (las pestañas del navegador arriba, por ejemplo).
+- **Controles del borde que no estorban**: los controles de volumen y brillo del borde derecho se abren tras un breve reposo, y nunca con un botón del ratón pulsado, como al arrastrar la barra de desplazamiento del navegador. En Configuración → Sonido y brillo puedes ponerlos arriba, en el centro o abajo.
+- **La tecla Windows ya no muestra el Inicio**: al tocarla se abre solo el lanzador de Norbanner, también en las apps de Microsoft. En las apps abiertas como administrador el Inicio puede asomarse un instante.
+
+## [0.2.3]
+
+### English
+
+- **Lyrics word by word, for real**: LRCLIB, Unison and Better Lyrics are now asked at once, and the one that knows when each word is sung wins, as long as it fits the same recording. Before, the words were nearly always estimated from the line.
+- **Lyrics for more YouTube videos**: titles such as "Artist - Song (Lyrics)" are understood whoever uploaded them, and so are channels such as "ArtistVEVO".
+- **Choose where the lyrics come from**: right-click the lyrics → Lyrics source. It lists the services that have that song and how each is timed, and looks it up again if you ask. Your choice is kept for that song; the others stay automatic.
+- **What is sent**: with the lyrics on, the song's title, artist, album and length now always go to the three services, not only to LRCLIB first.
+
+### Español
+
+- **Letras palabra por palabra, de verdad**: ahora se pregunta a la vez a LRCLIB, Unison y Better Lyrics, y gana el que sabe cuándo se canta cada palabra, siempre que cuadre con la misma grabación. Antes las palabras casi siempre se calculaban a partir de la línea.
+- **Letras en más vídeos de YouTube**: entiende títulos como «Artista - Canción (Letra)» los suba quien los suba, y canales como «ArtistaVEVO».
+- **Elige de dónde sale la letra**: clic derecho sobre la letra → Servidor de la letra. Muestra los servicios que tienen esa canción y cómo la sincroniza cada uno, y la busca otra vez si se lo pides. Tu elección se guarda para esa canción; las demás siguen en automático.
+- **Qué se envía**: con las letras activadas, el título, el artista, el álbum y la duración de la canción van ahora siempre a los tres servicios, no solo primero a LRCLIB.
+
+## [0.2.2]
+
+### English
+
+- **Win + 1 … 9 switch apps**, in the order of the bar. Once more brings the next window of that app, or minimizes it if it has only one; with Shift it opens another window. Hold Win and each icon shows its number.
+- **Workspaces moved to Ctrl + Win + number**: Win + number used to switch them.
+- **How many windows each app has**: a small counter on its icon when there is more than one.
+- **Clearer bar icons**: open apps stand out with their own background and a dot on the edge, closed ones are dimmed, and icons grow a little under the pointer.
+- **Panels no longer pile up**: with the control centre open, moving over the bar doesn't open the background apps or the window previews on top of it. Clicking the background apps, the battery or the keyboard language closes it and opens theirs.
+
+### Español
+
+- **Win + 1 … 9 cambian de aplicación**, en el orden de la barra. Si lo repites pasa a la siguiente ventana de esa app, o la minimiza si solo tiene una; con Shift abre otra ventana. Mantén Win y cada icono muestra su número.
+- **Los espacios de trabajo pasan a Ctrl + Win + número**: antes se cambiaban con Win + número.
+- **Cuántas ventanas tiene cada app**: un contador pequeño en su icono cuando hay más de una.
+- **Iconos de la barra más claros**: las apps abiertas destacan con su propio fondo y un punto en el borde, las cerradas se ven más tenues, y los iconos crecen un poco bajo el ratón.
+- **Los paneles ya no se montan**: con el panel de control abierto, pasar el ratón por la barra no abre encima las aplicaciones en segundo plano ni las vistas de las ventanas. Un clic en las aplicaciones en segundo plano, la batería o el idioma del teclado lo cierra y abre el suyo.
+
 ## [0.2.1]
 
 ### English

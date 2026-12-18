@@ -77,6 +77,7 @@ impl App {
     /// while the desktop is turned off).
     pub(super) fn sync_desks(&mut self) {
         if !self.config.desktop.enabled {
+            crate::desktop::hide_windows_icons(false);
             self.desks.clear();
             self.desk_editing = false;
             self.desk_note = None;
@@ -114,6 +115,8 @@ impl App {
         if self.state.wallpaper.is_none() {
             self.load_backdrop(self.wallpaper_generation);
         }
+        // Norbanner's icons in place of Windows' ones, never both.
+        crate::desktop::hide_windows_icons(!self.desks.is_empty() && self.config.desktop.icons);
         self.request_desk_items();
     }
 
@@ -676,6 +679,8 @@ impl App {
         if self.desks.is_empty() {
             return;
         }
+        // Explorer, restarted, shows its icons again.
+        crate::desktop::hide_windows_icons(self.config.desktop.icons);
         for desk in &mut self.desks {
             desk.check_covered();
         }
@@ -1544,6 +1549,18 @@ impl App {
                 fonts,
             ));
         }
+        // Where the playing song's lyrics come from.
+        let playing = self.state.media.as_ref().and_then(super::song_of);
+        if (widget.kind == "lyrics" || (widget.kind == "music" && widget.shows("lyrics")))
+            && let Some(song) = &playing
+            && let Some(sources) = self.lyrics_entries(song)
+        {
+            entries.push(Entry::SubIcon(
+                word("lyrics_source").into(),
+                crate::icons::CHAT,
+                sources,
+            ));
+        }
         let drip = widget.kind == "music" && widget.style == "drip";
         if drip {
             entries.push(Entry::SubIcon(
@@ -1628,6 +1645,11 @@ impl App {
             4 => self.perform(Action::Desk(Desk::NotesFolder)),
             5 => self.perform(Action::Desk(Desk::ToggleDepth(index))),
             6 => self.perform(Action::Desk(Desk::ToggleDate(index))),
+            n if n >= super::LYRICS_MENU => {
+                if let Some(song) = playing {
+                    self.lyrics_chosen(&song, n);
+                }
+            }
             n => {
                 let Some(w) = self.config.desktop.widgets.get_mut(index) else {
                     return;

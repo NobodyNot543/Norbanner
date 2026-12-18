@@ -367,7 +367,7 @@ section!(
         /// Refresh interval of the resource meters, in milliseconds.
         resource_update_interval: u32 = 1000,
         /// A small island at the top shows the playing song's synced lyrics.
-        /// Off by default: it looks the song up on lrclib.net, then on
+        /// Off by default: it looks the song up on lrclib.net and on
         /// Better Lyrics (Unison and its API).
         lyrics: bool = false,
         /// How the lyrics move: `sweep` (colour fills word by word), `word`
@@ -420,6 +420,9 @@ section!(
         enable_microphone: bool = false,
         /// Each app's volume beside the main one, as Windows' mixer.
         enable_mixer: bool = true,
+        /// Where along the edge they come out, and so where resting the
+        /// pointer opens them: `top`, `center` or `bottom`.
+        position: String = "center".into(),
     }
 );
 
@@ -1072,6 +1075,9 @@ impl Config {
             "beautiful" | "sweep" | "word" | "line" | "fade"
         ) {
             self.dashboard.lyrics_animation = "sweep".into();
+        }
+        if !matches!(self.osd.position.as_str(), "top" | "center" | "bottom") {
+            self.osd.position = "center".into();
         }
         if !matches!(self.dashboard.media_style.as_str(), "front" | "classic") {
             self.dashboard.media_style = "front".into();
