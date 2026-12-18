@@ -52,10 +52,40 @@ function Wait-ReleaseDefender([int]$Attempts, [int]$DelaySeconds) {
 
 # Definitions too old (or unknown) once Defender is up: the earlier update
 # step may have run before the service was ready, so try once more.
-function Update-ReleaseDefenderDefinitions($Status) {
-    if ($null -ne $Status.AntivirusSignatureAge -and $Status.AntivirusSignatureAge -le 1) { return $Status }
-    try { Update-MpSignature -ErrorAction Stop } catch { Write-Host "Could not update Defender definitions: $($_.Exception.Message)" }
-    try { Get-MpComputerStatus -ErrorAction Stop } catch { $Status }
+function Update-ReleaseDefenderDefinitions($Status, [int]$Attempts = 3, [int]$DelaySeconds = 15) {
+    # The update cmdlet can fail transiently on hosted runners. Retry only the
+    # signature update; freshness is re-read after every attempt and remains a
+    # hard gate before scanning or publishing.
+    $current = $Status
+    for ($attempt = 1; $attempt -le [Math]::Max(1, $Attempts); $attempt++) {
+        if ($null -ne $current.AntivirusSignatureAge -and $current.AntivirusSignatureAge -le 1) {
+            return $current
+        }
+
+        try {
+            Update-MpSignature -ErrorAction Stop
+        } catch {
+            Write-Warning "Defender signature update attempt $attempt of $Attempts failed: $($_.Exception.Message)"
+        }
+
+        try {
+            $current = Get-MpComputerStatus -ErrorAction Stop
+        } catch {
+            Write-Warning "Could not read Defender status after update attempt $attempt: $($_.Exception.Message)"
+        }
+
+        if ($null -ne $current.AntivirusSignatureAge -and $current.AntivirusSignatureAge -le 1) {
+            return $current
+        }
+
+        if ($attempt -lt $Attempts -and $DelaySeconds -gt 0) {
+            Start-Sleep -Seconds $DelaySeconds
+        }
+    }
+
+    $age = if ($null -eq $current.AntivirusSignatureAge) { 'unknown' } else { [string]$current.AntivirusSignatureAge }
+    Write-Warning "Defender definitions are still stale after $Attempts update attempts (signature age: $age day(s))."
+    return $current
 }
 
 function Invoke-ReleaseDefenderScan([string]$Scanner, [string]$File) {
