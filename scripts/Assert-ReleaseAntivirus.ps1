@@ -71,7 +71,7 @@ function Update-ReleaseDefenderDefinitions($Status, [int]$Attempts = 3, [int]$De
         try {
             $current = Get-MpComputerStatus -ErrorAction Stop
         } catch {
-            Write-Warning "Could not read Defender status after update attempt $attempt: $($_.Exception.Message)"
+            Write-Warning "Could not read Defender status after update attempt ${attempt}: $($_.Exception.Message)"
         }
 
         if ($null -ne $current.AntivirusSignatureAge -and $current.AntivirusSignatureAge -le 1) {
