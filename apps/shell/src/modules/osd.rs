@@ -92,18 +92,20 @@ fn slider(ui: &mut Ui, column: Rect, value: f32, glyph: char, target: Slider, sc
         t.osd_slider_height,
     );
     ui.p.rect(track, w / 2.0, pal.surface_container_highest);
+    ui.p.outline(track, w / 2.0, 1.0, pal.outline_variant);
     let filled = (track.h * value).max(w);
     let fill = Rect::new(track.x, track.bottom() - filled, w, filled);
     ui.p.rect_gradient(fill, w / 2.0, b, a);
     let knob_y = fill.y + w / 2.0;
     let hovered = ui.hovered(column);
     let knob = w * if hovered { 0.62 } else { 0.5 };
-    ui.p.circle(cx, knob_y, knob, pal.on_primary);
-    ui.p.circle(cx, knob_y, knob * 0.45, a);
+    ui.p.circle(cx, knob_y, knob, pal.surface_bright);
+    ui.p.circle(cx, knob_y, knob, pal.outline.with_alpha(if hovered { 0.72 } else { 0.42 }));
+    ui.p.circle(cx, knob_y, knob * 0.55, a);
 
-    // The icon underneath.
+    // Keep the control glyph readable without competing with the level fill.
     let icon_y = track.bottom() + t.spacing.small + t.icon.small / 2.0;
-    ui.p.icon(glyph, cx, icon_y, t.icon.small, 1.0, a);
+    ui.p.icon(glyph, cx, icon_y, t.icon.small, 1.0, pal.on_surface_variant);
 
     // Grab anywhere in the column's track height; scroll over the column.
     ui.slider(Rect::new(column.x, track.y, column.w, track.h), target);
@@ -122,13 +124,19 @@ fn mixer_button(ui: &mut Ui, rect: Rect, open: bool) {
     let fill = if open {
         pal.primary
     } else if over {
-        pal.on_surface.with_alpha(0.12)
+        pal.surface_container_highest
     } else {
-        pal.on_surface.with_alpha(0.06)
+        pal.surface_container_low
     };
     ui.p.rect(b, side / 2.0, fill);
+    ui.p.outline(
+        b,
+        side / 2.0,
+        1.0,
+        pal.outline_variant.with_alpha(if over { 0.9 } else { 0.65 }),
+    );
     ui.click(b, Action::ToggleMixer);
-    let ink = if open { pal.on_primary } else { pal.primary };
+    let ink = if open { pal.on_primary } else { pal.on_surface_variant };
     let (bx, by) = b.center();
     mixer::tune_glyph(ui, bx, by, t.icon.small * 0.95, ink);
 }
