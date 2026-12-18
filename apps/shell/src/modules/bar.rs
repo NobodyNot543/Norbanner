@@ -445,26 +445,11 @@ fn glass_island(ui: &mut Ui, r: Rect) {
     ui.p.glow(r, radius, pal.shadow.with_alpha(0.25), 12.0);
     let light = 0.2126 * pal.surface.r + 0.7152 * pal.surface.g + 0.0722 * pal.surface.b >= 0.5;
     let (tint, top, bottom, rim) = if light {
-        (
-            pal.surface,
-            0.28,
-            0.18,
-            pal.outline.with_alpha(0.22),
-        )
+        (pal.surface, 0.28, 0.18, pal.outline.with_alpha(0.22))
     } else {
-        (
-            pal.on_surface,
-            0.10,
-            0.04,
-            Color::rgba(1.0, 1.0, 1.0, 0.14),
-        )
+        (pal.on_surface, 0.10, 0.04, Color::rgba(1.0, 1.0, 1.0, 0.14))
     };
-    ui.p.rect_vgradient(
-        r,
-        radius,
-        tint.with_alpha(top),
-        tint.with_alpha(bottom),
-    );
+    ui.p.rect_vgradient(r, radius, tint.with_alpha(top), tint.with_alpha(bottom));
     ui.p.outline(r, radius, 1.0, rim);
 }
 
