@@ -1801,7 +1801,7 @@ fn user_card(ui: &mut Ui, rect: Rect) {
         0.0
     };
     let group_h = name_h
-        + t.spacing.extra_small
+        + t.spacing.small
         + uptime_h
         + if active_h > 0.0 {
             t.spacing.extra_small + active_h
@@ -1845,15 +1845,17 @@ fn user_card(ui: &mut Ui, rect: Rect) {
             0.0,
             pal.tertiary,
         );
+        let title_x = line.x + t.icon.small + t.spacing.small;
+        let title_w = (line.w - t.icon.small - t.spacing.small).max(1.0);
+        let mut title_style = TextStyle::new(t.font.smaller * 0.9);
+        let measured_title = ui.p.measure(title, title_style).0;
+        if measured_title > title_w {
+            title_style.size *= (title_w / measured_title).clamp(0.68, 1.0);
+        }
         ui.p.text(
             title,
-            Rect::new(
-                line.x + t.icon.small + t.spacing.small,
-                active_y,
-                (line.w - t.icon.small - t.spacing.small).max(1.0),
-                active_h,
-            ),
-            TextStyle::new(t.font.smaller * 0.9),
+            Rect::new(title_x, active_y, title_w, active_h),
+            title_style,
             pal.on_surface_variant,
         );
     }
