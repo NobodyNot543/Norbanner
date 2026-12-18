@@ -1073,7 +1073,13 @@ fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
     let active = ui.state.active.clone();
     let t = *ui.t;
     let (a, b) = accents(ui);
-    // Just the app's name, reading along the bar in the accent gradient.
+    let light_theme = 0.2126 * ui.pal.surface.r
+        + 0.7152 * ui.pal.surface.g
+        + 0.0722 * ui.pal.surface.b
+        >= 0.5;
+    // Accent gradients suit dark surfaces; semantic ink stays legible on
+    // pale wallpapers and frosted light-mode panes.
+    let label_ink = ui.pal.on_surface;
     let label = active_label(ui);
     let style = TextStyle::new(t.font.normal).weight(600.0);
     let (text_w, _) = ui.p.measure(&label, style);
@@ -1096,7 +1102,11 @@ fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
             let cy = rect.center().1;
             let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
             ui.p.rotated(90.0, cx, cy, |p| {
-                p.text_gradient(&label, text_rect, style, a, b);
+                if light_theme {
+                    p.text(&label, text_rect, style, label_ink);
+                } else {
+                    p.text_gradient(&label, text_rect, style, a, b);
+                }
             });
         }
         Along::Horizontal => {
@@ -1109,7 +1119,11 @@ fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
             }
             let cx = rect.center().0;
             let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
-            ui.p.text_gradient(&label, text_rect, style, a, b);
+            if light_theme {
+                ui.p.text(&label, text_rect, style, label_ink);
+            } else {
+                ui.p.text_gradient(&label, text_rect, style, a, b);
+            }
         }
     }
 }
