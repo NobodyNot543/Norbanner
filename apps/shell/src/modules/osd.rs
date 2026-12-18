@@ -100,7 +100,12 @@ fn slider(ui: &mut Ui, column: Rect, value: f32, glyph: char, target: Slider, sc
     let hovered = ui.hovered(column);
     let knob = w * if hovered { 0.62 } else { 0.5 };
     ui.p.circle(cx, knob_y, knob, pal.surface_bright);
-    ui.p.circle(cx, knob_y, knob, pal.outline.with_alpha(if hovered { 0.72 } else { 0.42 }));
+    ui.p.circle(
+        cx,
+        knob_y,
+        knob,
+        pal.outline.with_alpha(if hovered { 0.72 } else { 0.42 }),
+    );
     ui.p.circle(cx, knob_y, knob * 0.55, a);
 
     // Keep the control glyph readable without competing with the level fill.
@@ -133,10 +138,15 @@ fn mixer_button(ui: &mut Ui, rect: Rect, open: bool) {
         b,
         side / 2.0,
         1.0,
-        pal.outline_variant.with_alpha(if over { 0.9 } else { 0.65 }),
+        pal.outline_variant
+            .with_alpha(if over { 0.9 } else { 0.65 }),
     );
     ui.click(b, Action::ToggleMixer);
-    let ink = if open { pal.on_primary } else { pal.on_surface_variant };
+    let ink = if open {
+        pal.on_primary
+    } else {
+        pal.on_surface_variant
+    };
     let (bx, by) = b.center();
     mixer::tune_glyph(ui, bx, by, t.icon.small * 0.95, ink);
 }

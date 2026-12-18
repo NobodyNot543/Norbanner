@@ -1073,10 +1073,8 @@ fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
     let active = ui.state.active.clone();
     let t = *ui.t;
     let (a, b) = accents(ui);
-    let light_theme = 0.2126 * ui.pal.surface.r
-        + 0.7152 * ui.pal.surface.g
-        + 0.0722 * ui.pal.surface.b
-        >= 0.5;
+    let light_theme =
+        0.2126 * ui.pal.surface.r + 0.7152 * ui.pal.surface.g + 0.0722 * ui.pal.surface.b >= 0.5;
     // Accent gradients suit dark surfaces; semantic ink stays legible on
     // pale wallpapers and frosted light-mode panes.
     let label_ink = ui.pal.on_surface;

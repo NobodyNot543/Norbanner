@@ -1011,9 +1011,8 @@ pub(super) fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
     }
     let white = |a: f32| Color::rgba(1.0, 1.0, 1.0, a);
     let black = |a: f32| Color::rgba(0.0, 0.0, 0.0, a);
-    let surface_luma = 0.2126 * ui.pal.surface.r
-        + 0.7152 * ui.pal.surface.g
-        + 0.0722 * ui.pal.surface.b;
+    let surface_luma =
+        0.2126 * ui.pal.surface.r + 0.7152 * ui.pal.surface.g + 0.0722 * ui.pal.surface.b;
     let light_theme = surface_luma >= 0.5;
     let top_sheen = if light_theme { 0.12 } else { 0.22 };
     let lower_shade = if light_theme { 0.055 } else { 0.14 };
@@ -1089,18 +1088,8 @@ pub(super) fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
     );
     // The rim, split like a prism: warm outside, cool inside, with a darker
     // line under them for thickness.
-    ui.p.outline(
-        r.inset(0.5),
-        radius,
-        1.3,
-        rim,
-    );
-    ui.p.outline(
-        r.inset(1.6),
-        radius - 1.1,
-        0.9,
-        inner_rim,
-    );
+    ui.p.outline(r.inset(0.5), radius, 1.3, rim);
+    ui.p.outline(r.inset(1.6), radius - 1.1, 0.9, inner_rim);
     ui.p.outline(
         r.inset(2.6),
         radius - 2.0,
