@@ -1514,17 +1514,20 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
     dashboard_transport(ui, controls, accent);
 }
 
+fn visible_workspaces(desktops: &[Vec<state::DesktopApp>], current: usize) -> Vec<usize> {
+    desktops
+        .iter()
+        .enumerate()
+        .filter_map(|(index, apps)| (index == current || !apps.is_empty()).then_some(index))
+        .collect()
+}
+
 fn workspaces_page(ui: &mut Ui, area: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
     ui.card(area, t.rounding.extra_large);
-    let visible: Vec<usize> = ui
-        .state
-        .desktop_apps
-        .iter()
-        .enumerate()
-        .filter_map(|(i, apps)| (!apps.is_empty()).then_some(i))
-        .collect();
+    let current = ui.state.desktops.current;
+    let visible = visible_workspaces(&ui.state.desktop_apps, current);
     if visible.is_empty() {
         ui.p.text(
             word("workspaces_empty"),
@@ -1541,12 +1544,6 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
         .filter_map(|index| ui.state.desktop_apps.get(*index))
         .map(Vec::len)
         .sum();
-    let total_windows: usize = visible
-        .iter()
-        .filter_map(|index| ui.state.desktop_apps.get(*index))
-        .flat_map(|apps| apps.iter())
-        .map(|app| app.windows.len())
-        .sum();
     let heading_h = t.font.normal * 2.0;
     let heading = Rect::new(area.x, area.y, area.w, heading_h);
     ui.p.text(
@@ -1555,12 +1552,9 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
         TextStyle::new(t.font.large).weight(650.0),
         pal.on_surface,
     );
-    let summary = format!(
-        "{}  ·  {}  ·  {}",
-        visible.len(),
-        total_apps,
-        total_windows
-    );
+    let workspace_summary = format!("{} {}", visible.len(), word("workspace"));
+    let app_summary = word("apps_count").replace("{}", &total_apps.to_string());
+    let summary = format!("{workspace_summary}  ·  {app_summary}");
     let summary_style = TextStyle::new(t.font.smaller * 0.9);
     let summary_w = ui.p.measure(&summary, summary_style).0.min(area.w * 0.42);
     ui.p.text(
@@ -1577,7 +1571,6 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     let cards_y = heading.bottom() + t.spacing.small;
     let cards_h = (area.bottom() - cards_y).max(1.0);
     let card_w = (area.w - gap * (count - 1) as f32) / count as f32;
-    let current = ui.state.desktops.current;
     for (column, index) in visible.into_iter().take(count).enumerate() {
         let card = Rect::new(
             area.x + column as f32 * (card_w + gap),
@@ -2726,6 +2719,13 @@ mod tests {
         assert_eq!(visible_pages(&config), [Page::Weather, Page::Terminal]);
         config.dashboard.sections.clear();
         assert_eq!(visible_pages(&config), [Page::Dashboard]);
+    }
+
+    #[test]
+    fn workspace_overview_keeps_the_active_empty_desktop_visible() {
+        let desktops = vec![Vec::new(), Vec::new(), vec![state::DesktopApp::default()]];
+        assert_eq!(visible_workspaces(&desktops, 1), [1, 2]);
+        assert_eq!(visible_workspaces(&desktops, 0), [0, 2]);
     }
 
     #[test]
