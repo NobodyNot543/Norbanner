@@ -611,25 +611,38 @@ fn terminal_page(ui: &mut Ui, area: Rect) {
         ("terminal_cmd", "cmd.exe"),
     ];
     let gap = t.spacing.medium;
-    let button_h = (t.font.normal * 3.0).min(inner.h * 0.15).max(t.font.normal * 2.2);
+    let button_h = (t.font.normal * 3.0)
+        .min(inner.h * 0.15)
+        .max(t.font.normal * 2.2);
     let button_w = ((inner.w - gap * 2.0) / 3.0).max(1.0);
     let total_w = button_w * 3.0 + gap * 2.0;
     let start_x = inner.center().0 - total_w / 2.0;
     let y = inner.bottom() - button_h - t.padding.large;
     for (index, (label, command)) in commands.into_iter().enumerate() {
-        let button = Rect::new(start_x + index as f32 * (button_w + gap), y, button_w, button_h);
+        let button = Rect::new(
+            start_x + index as f32 * (button_w + gap),
+            y,
+            button_w,
+            button_h,
+        );
         let colour = if index == 0 {
             pal.primary
         } else {
             pal.surface_container_high
         };
-        let ink = if index == 0 { pal.on_primary } else { pal.on_surface };
+        let ink = if index == 0 {
+            pal.on_primary
+        } else {
+            pal.on_surface
+        };
         ui.p.rect(button, button.h / 2.0, colour);
         ui.button(button, button.h / 2.0, ink, Action::Launch(command.into()));
         ui.p.text(
             word(label),
             button.inset(t.padding.small),
-            TextStyle::new(t.font.smaller.max(t.font.small)).weight(650.0).center(),
+            TextStyle::new(t.font.smaller.max(t.font.small))
+                .weight(650.0)
+                .center(),
             ink,
         );
     }
