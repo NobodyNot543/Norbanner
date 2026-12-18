@@ -623,6 +623,14 @@ fn terminal_page(ui: &mut Ui, area: Rect) {
     );
 }
 
+/// Keep the weather summary proportional without allowing an inverted
+/// clamp range when the dashboard is compressed by DPI or user scaling.
+fn weather_summary_width(main_width: f32, date_width: f32) -> f32 {
+    let maximum = (main_width * 0.35).max(1.0);
+    let minimum = (date_width * 1.15).min(maximum);
+    (main_width * 0.27).clamp(minimum, maximum)
+}
+
 fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let t = *ui.t;
     let l = layout(&ui.ctx());
@@ -634,7 +642,7 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let main_w = media_x - gap - area.x;
     // The reference puts a small weather summary beside the profile instead
     // of stretching one profile card across the whole dashboard.
-    let weather_w = (main_w * 0.27).clamp(l.date_w * 1.15, main_w * 0.35);
+    let weather_w = weather_summary_width(main_w, l.date_w);
     let weather = Rect::new(area.x, area.y, weather_w, l.user_h);
     let user_x = weather.right() + gap;
     let user = Rect::new(user_x, area.y, (media_x - gap - user_x).max(1.0), l.user_h);
@@ -2716,6 +2724,17 @@ mod tests {
         assert_eq!(visible_pages(&config), [Page::Weather, Page::Terminal]);
         config.dashboard.sections.clear();
         assert_eq!(visible_pages(&config), [Page::Dashboard]);
+    }
+
+    #[test]
+    fn weather_summary_width_handles_compressed_dashboard_geometry() {
+        let width = weather_summary_width(120.0, 180.0);
+        assert!(width.is_finite());
+        assert!(width >= 1.0);
+        assert!(width <= 42.0);
+
+        let normal = weather_summary_width(600.0, 120.0);
+        assert!((normal - 162.0).abs() < f32::EPSILON);
     }
 
     #[test]
