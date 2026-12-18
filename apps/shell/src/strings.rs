@@ -1731,6 +1731,7 @@ const WORDS: &[(&str, [&str; 4])] = &[
     ("tab_weather", ["Weather", "Tiempo", "Météo", "Tempo"]),
     ("tab_workspaces", ["Spaces", "Espacios", "Espaces", "Espaços"]),
     ("tab_terminal", ["Terminal", "Terminal", "Terminal", "Terminal"]),
+    ("tab_terminal_short", ["Term.", "Term.", "Term.", "Term."]),
     ("terminal_hint", [
         "Choose a shell to open",
         "Elige una terminal para abrir",
