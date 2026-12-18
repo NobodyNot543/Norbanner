@@ -7,7 +7,7 @@ $reportDir = Join-Path $root 'report'
 Set-Content -LiteralPath $fixture -Value 'test-owned inert bytes'
 $verifier = Join-Path $PSScriptRoot 'Assert-ReleaseAntivirus.ps1'
 . $verifier -Path $fixture -ReportDirectory $reportDir
-$state = @{ enabled = $true; age = 0; scan = 'clean'; calls = 0; offFor = 0; looks = 0; updates = 0 }
+$state = @{ enabled = $true; age = 0; scan = 'clean'; calls = 0; offFor = 0; looks = 0; updates = 0; updateFailures = 0; refreshOnUpdate = $false }
 function Get-MpComputerStatus {
     $state.looks++
     $on = $state.enabled -and $state.looks -gt $state.offFor
@@ -18,7 +18,14 @@ function Get-ReleaseDefenderScanner { 'test-only scanner' }
 function Get-Service { [pscustomobject]@{ Status = 'Running' } }
 function Start-Service { throw 'Offline tests never start services.' }
 function Start-Sleep { }
-function Update-MpSignature { $state.updates++ }
+function Update-MpSignature {
+    $state.updates++
+    if ($state.updateFailures -gt 0) {
+        $state.updateFailures--
+        throw 'Transient Defender update service error.'
+    }
+    if ($state.refreshOnUpdate) { $state.age = 0 }
+}
 function Invoke-ReleaseDefenderScan([string]$Scanner, [string]$File) {
     if ($Scanner -ne 'test-only scanner') { throw 'A real scanner must never run in offline tests.' }
     $state.calls++
@@ -74,6 +81,18 @@ try {
     $updates = $state.updates
     Assert-Rejected 'stale definitions cannot pass' { Assert-ReleaseAntivirus -Path $fixture -ReportDirectory $reportDir }
     if ($state.updates -le $updates) { throw 'Stale definitions were not updated before rejecting.' }
+    # A transient update-service failure must be retried; a later successful
+    # update is accepted only after Defender reports fresh definitions.
+    $state.age = 2
+    $state.updateFailures = 1
+    $state.refreshOnUpdate = $true
+    $updates = $state.updates
+    Assert-ReleaseAntivirus -Path $fixture -ReportDirectory $reportDir
+    if ($state.updates -ne ($updates + 2) -or -not (Read-Report).passed) {
+        throw 'Defender did not retry a transient signature-update failure.'
+    }
+    Write-Host 'PASS: retries transient signature-update failures and accepts fresh definitions'
+    $state.refreshOnUpdate = $false
     $state.age = $null
     Assert-Rejected 'unknown definitions cannot pass' { Assert-ReleaseAntivirus -Path $fixture -ReportDirectory $reportDir }
     $state.age = 0
