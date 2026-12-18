@@ -2,9 +2,11 @@
 //!
 //! Tapping the Windows key on its own toggles the launcher, as tapping
 //! Super does on Caelestia. A low-level keyboard hook sees the key go down
-//! and up with nothing in between; it then sends an unassigned key before
-//! the release reaches Explorer, so Explorer sees "Windows + something" and
-//! does not open Start. Every other Windows shortcut keeps working.
+//! and up with nothing in between; it then holds the release back and sends
+//! an unassigned key and only then the release, so Explorer sees "Windows +
+//! something" and does not open Start. Sent after the real release, the
+//! unassigned key came too late in some apps: Start showed for a moment.
+//! Every other Windows shortcut keeps working.
 //!
 //! Other shortcuts (`alt+space`, `ctrl+alt+end` …) use `RegisterHotKey`.
 //!
@@ -13,6 +15,9 @@
 //! when the window in front closes), with its Start button selected: Enter
 //! or Space then "pressed" that button and opened Start. Those two keys are
 //! kept from the hidden taskbar.
+//!
+//! Win+1 … Win+9 open the bar's apps, as Windows' taskbar would if it
+//! showed; Ctrl+Win+digit goes to a workspace.
 //!
 //! Win+Space goes to the shell while it shows the keyboard language, for its
 //! own switcher to answer instead of Windows'.
@@ -37,10 +42,11 @@ use windows::Win32::{
     UI::{
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
-            KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
-            RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY, VK_CAPITAL, VK_DOWN, VK_LEFT,
-            VK_LWIN, VK_NUMLOCK, VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_UP,
-            VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+            KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+            MOD_SHIFT, MOD_WIN, RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY,
+            VK_CAPITAL, VK_CONTROL, VK_DOWN, VK_LEFT, VK_LWIN, VK_MENU, VK_NUMLOCK, VK_RETURN,
+            VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE,
+            VK_VOLUME_UP,
         },
         WindowsAndMessaging::{
             CallNextHookEx, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW,
@@ -67,10 +73,12 @@ pub fn set_star_play(waiting: bool) {
 static VOLUME_KEYS: AtomicBool = AtomicBool::new(false);
 /// Win+Space changes the keyboard language through the shell.
 static LANGUAGE_KEY: AtomicBool = AtomicBool::new(false);
+/// See [`set_numbers_shown`].
+static NUMBERS_SHOWN: AtomicBool = AtomicBool::new(false);
 static WIN_DOWN: AtomicBool = AtomicBool::new(false);
 static TRACE_ARROW_DOWN: AtomicBool = AtomicBool::new(false);
 static WIN_ALONE: AtomicBool = AtomicBool::new(false);
-/// Workspace (1-based) asked for with Win+digit, switched to once Windows
+/// Workspace (1-based) asked for with Ctrl+Win+digit, switched to once Windows
 /// key is released (switching sends Ctrl+Win+arrows, which must not mix
 /// with the Win key still held). 0 = none.
 static PENDING_WORKSPACE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -101,6 +109,21 @@ pub fn language_key() -> bool {
 /// Whether the Windows key alone opens the shell's launcher.
 pub fn super_opens_launcher() -> bool {
     SUPER_TAP.load(Ordering::Relaxed)
+}
+
+/// The bar's apps show their numbers: the Windows key was held to see them,
+/// so letting go of it opens nothing.
+pub fn set_numbers_shown(shown: bool) {
+    NUMBERS_SHOWN.store(shown, Ordering::Relaxed);
+}
+
+/// Whether a Windows key is down: its real state, not what the hook
+/// remembers, as it can miss a release.
+pub fn win_held() -> bool {
+    // SAFETY: Reads key states.
+    [VK_LWIN, VK_RWIN]
+        .into_iter()
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
 }
 
 /// The volume step a key asks for: +1, −1, or 0 for mute.
@@ -135,6 +158,40 @@ fn send_mask() {
     unsafe {
         SendInput(&inputs, size_of::<INPUT>() as i32);
     }
+}
+
+/// Ends a Windows key press without opening Start: the unassigned key, then
+/// the release (`vk`, `scan`) held back from Explorer, in that order.
+/// `false` when that cannot be done and the real release must go on: input
+/// sent to a program running as administrator is dropped (UIPI), and the
+/// Windows key would stay down.
+fn release_masked(vk: VIRTUAL_KEY, scan: u32) -> bool {
+    static ELEVATED: OnceLock<bool> = OnceLock::new();
+    let elevated = *ELEVATED
+        .get_or_init(|| norbanner_shell::launcher::process_is_elevated(std::process::id()));
+    if !elevated && norbanner_shell::launcher::foreground_is_elevated() {
+        send_mask();
+        return false;
+    }
+    let key = |vk: VIRTUAL_KEY, scan: u32, flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan as u16,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    let inputs = [
+        key(MASK_KEY, 0, KEYBD_EVENT_FLAGS(0)),
+        key(MASK_KEY, 0, KEYEVENTF_KEYUP),
+        key(vk, scan, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY),
+    ];
+    // SAFETY: The array lives for the duration of the call.
+    let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+    sent == inputs.len() as u32
 }
 
 /// Whether the window in front is Windows' (hidden) taskbar.
@@ -353,19 +410,28 @@ unsafe fn keyboard_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> (LRESULT,
             if is_win && down {
                 if !WIN_DOWN.swap(true, Ordering::Relaxed) {
                     WIN_ALONE.store(true, Ordering::Relaxed);
+                    events::push(Event::WinKey(true));
                 }
             } else if is_win && up {
                 WIN_DOWN.store(false, Ordering::Relaxed);
+                events::push(Event::WinKey(false));
                 let workspace = PENDING_WORKSPACE.swap(0, Ordering::Relaxed);
-                if workspace > 0 {
-                    // Mask the release so Explorer does not open Start.
-                    send_mask();
+                let masked = if workspace > 0 {
                     events::push(Event::Workspace(workspace - 1));
+                    true
                 } else if WIN_ALONE.swap(false, Ordering::Relaxed)
                     && SUPER_TAP.load(Ordering::Relaxed)
                 {
-                    send_mask();
-                    events::push(Event::SuperTap);
+                    if !NUMBERS_SHOWN.load(Ordering::Relaxed) {
+                        events::push(Event::SuperTap);
+                    }
+                    true
+                } else {
+                    false
+                };
+                // Masked so Explorer does not open Start (see the top).
+                if masked && release_masked(vk, info.scanCode) {
+                    return (LRESULT(1), true);
                 }
             } else if down {
                 WIN_ALONE.store(false, Ordering::Relaxed);
@@ -374,7 +440,7 @@ unsafe fn keyboard_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> (LRESULT,
                     // release it missed must not eat the spaces typed later.
                     // SAFETY: Reads key states.
                     let held = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
-                    let win = held(VK_LWIN) || held(VK_RWIN);
+                    let win = win_held();
                     let repeat = SWALLOWED.load(Ordering::Relaxed) == vk.0;
                     // Held down it repeats: one step per press.
                     if win && !repeat {
@@ -389,12 +455,33 @@ unsafe fn keyboard_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> (LRESULT,
                         return (LRESULT(1), true);
                     }
                 }
-                // Win+1 … Win+9: workspaces, as Super+N on Hyprland, instead
-                // of Windows' "open the Nth taskbar app".
-                if WIN_DOWN.load(Ordering::Relaxed) && (0x31..=0x39).contains(&vk.0) {
-                    PENDING_WORKSPACE.store(usize::from(vk.0 - 0x30), Ordering::Relaxed);
-                    SWALLOWED.store(vk.0, Ordering::Relaxed);
-                    return (LRESULT(1), true);
+                // Win+1 … Win+9: the bar's apps, as on Windows' taskbar, which
+                // is hidden. With Ctrl, workspaces.
+                if (0x31..=0x39).contains(&vk.0) {
+                    let repeat = SWALLOWED.load(Ordering::Relaxed) == vk.0;
+                    // SAFETY: Reads key states.
+                    let held = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
+                    if win_held() && !held(VK_MENU) {
+                        if !repeat {
+                            let number = usize::from(vk.0 - 0x30);
+                            SWALLOWED.store(vk.0, Ordering::Relaxed);
+                            if held(VK_CONTROL) {
+                                PENDING_WORKSPACE.store(number, Ordering::Relaxed);
+                            } else {
+                                // Explorer never sees the digit: the release
+                                // would open Start.
+                                send_mask();
+                                events::push(Event::AppKey {
+                                    index: number - 1,
+                                    new: held(VK_SHIFT),
+                                });
+                            }
+                        }
+                        return (LRESULT(1), true);
+                    }
+                    if repeat {
+                        return (LRESULT(1), true);
+                    }
                 }
             } else if up && vk.0 != 0 && SWALLOWED.load(Ordering::Relaxed) == vk.0 {
                 SWALLOWED.store(0, Ordering::Relaxed);
