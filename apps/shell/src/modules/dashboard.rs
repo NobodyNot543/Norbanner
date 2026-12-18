@@ -94,7 +94,7 @@ impl Page {
             },
             Self::Terminal => Section {
                 id: "terminal",
-                title: "tab_terminal",
+                title: "tab_terminal_short",
                 icon: icons::TERMINAL,
                 draw: |ui, area, _| terminal_page(ui, area),
             },
