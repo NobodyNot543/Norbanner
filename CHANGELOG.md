@@ -1,5 +1,54 @@
 # Changelog / Cambios
 
+## [0.2.9]
+
+### English
+
+#### Added
+- Expanded the Dashboard profile with the active window and richer workspace context.
+- Improved the Dashboard terminal launch panel and workspace presentation.
+- Added clearer translations and labels for the updated Dashboard sections.
+
+#### Improved
+- Refined the bar's centered glass island and its light-theme appearance.
+- Improved OSD slider contours and visual feedback.
+- Refined desktop glass widgets and light-theme text contrast.
+- Tuned Liquid Glass blur, surface tint and light-theme palette for a more balanced appearance.
+- Improved Dashboard layout, spacing and component consistency.
+
+#### Fixed
+- Fixed Liquid Glass tint so a zero configured tint remains fully neutral.
+- Fixed Dashboard workspace layout and removed redundant workspace summary text.
+- Applied Rust formatting fixes across shell modules.
+
+#### Maintenance
+- Synchronized the tested development changes into the release branch.
+- Verified Rust formatting, Clippy, workspace tests, Settings tests and the production frontend build.
+
+### Español
+
+#### Añadido
+- Se amplió el perfil del Dashboard con la ventana activa y más información sobre los espacios de trabajo.
+- Se mejoró el panel de lanzamiento de terminales y la presentación de los espacios de trabajo.
+- Se añadieron etiquetas y traducciones más claras para las secciones actualizadas del Dashboard.
+
+#### Mejorado
+- Se perfeccionó la isla de cristal centrada de la barra y su apariencia en el tema claro.
+- Se mejoraron los contornos de los controles OSD y la respuesta visual.
+- Se refinaron los widgets de cristal del escritorio y el contraste del texto en el tema claro.
+- Se ajustaron el desenfoque, el tinte de superficie y la paleta clara de Liquid Glass para lograr una apariencia más equilibrada.
+- Se mejoraron la distribución, el espaciado y la coherencia de los componentes del Dashboard.
+
+#### Corregido
+- Se corrigió el tinte de Liquid Glass para que un valor configurado en cero permanezca completamente neutro.
+- Se corrigió la distribución de los espacios de trabajo y se eliminó el texto de resumen redundante.
+- Se aplicó el formato de Rust en los módulos del shell.
+
+#### Mantenimiento
+- Se sincronizaron los cambios de desarrollo verificados con la rama de publicación.
+- Se verificaron el formato de Rust, Clippy, las pruebas del workspace, las pruebas de Settings y la compilación de producción del frontend.
+
+
 Each release lists its changes in English and in Spanish. The release workflow
 copies the section of the version being published into the GitHub release.
 
