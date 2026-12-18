@@ -1559,12 +1559,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     let summary_w = ui.p.measure(&summary, summary_style).0.min(area.w * 0.42);
     ui.p.text(
         &summary,
-        Rect::new(
-            area.right() - summary_w,
-            heading.y,
-            summary_w,
-            heading.h,
-        ),
+        Rect::new(area.right() - summary_w, heading.y, summary_w, heading.h),
         summary_style,
         pal.on_surface_variant,
     );
