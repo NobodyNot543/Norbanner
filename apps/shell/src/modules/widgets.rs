@@ -1011,6 +1011,22 @@ pub(super) fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
     }
     let white = |a: f32| Color::rgba(1.0, 1.0, 1.0, a);
     let black = |a: f32| Color::rgba(0.0, 0.0, 0.0, a);
+    let surface_luma = 0.2126 * ui.pal.surface.r
+        + 0.7152 * ui.pal.surface.g
+        + 0.0722 * ui.pal.surface.b;
+    let light_theme = surface_luma >= 0.5;
+    let top_sheen = if light_theme { 0.12 } else { 0.22 };
+    let lower_shade = if light_theme { 0.055 } else { 0.14 };
+    let rim = if light_theme {
+        ui.pal.outline.with_alpha(0.34)
+    } else {
+        Color::rgba(1.0, 0.62, 0.45, 0.42)
+    };
+    let inner_rim = if light_theme {
+        Color::rgba(1.0, 1.0, 1.0, 0.5)
+    } else {
+        Color::rgba(0.55, 0.78, 1.0, 0.45)
+    };
     ui.p.glow(
         Rect::new(r.x + 6.0, r.y + 10.0, r.w - 12.0, r.h - 6.0),
         radius,
@@ -1062,14 +1078,14 @@ pub(super) fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
     ui.p.rect_vgradient(
         Rect::new(r.x, r.y, r.w, r.h * 0.45),
         radius,
-        white(0.22),
+        white(top_sheen),
         white(0.0),
     );
     ui.p.rect_vgradient(
         Rect::new(r.x, r.bottom() - r.h * 0.3, r.w, r.h * 0.3),
         radius,
         black(0.0),
-        black(0.14),
+        black(lower_shade),
     );
     // The rim, split like a prism: warm outside, cool inside, with a darker
     // line under them for thickness.
@@ -1077,15 +1093,20 @@ pub(super) fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
         r.inset(0.5),
         radius,
         1.3,
-        Color::rgba(1.0, 0.62, 0.45, 0.42),
+        rim,
     );
     ui.p.outline(
         r.inset(1.6),
         radius - 1.1,
         0.9,
-        Color::rgba(0.55, 0.78, 1.0, 0.45),
+        inner_rim,
     );
-    ui.p.outline(r.inset(2.6), radius - 2.0, 1.0, black(0.12));
+    ui.p.outline(
+        r.inset(2.6),
+        radius - 2.0,
+        1.0,
+        black(if light_theme { 0.07 } else { 0.12 }),
+    );
     // A sheen along the top-left edge, brightest at the corner.
     ui.p.rect_gradient(
         Rect::new(r.x + radius * 0.6, r.y + 2.0, r.w * 0.5, 2.0),
