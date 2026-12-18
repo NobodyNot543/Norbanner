@@ -127,7 +127,7 @@ mod theme {
     pub const TAB_SLIDE_SECONDS: f32 = 0.28;
     pub const CALENDAR_SLIDE_SECONDS: f32 = 0.26;
     pub const UPTIME_REFRESH: std::time::Duration = std::time::Duration::from_secs(60);
-    pub const PROFILE_AVATAR_HEIGHT: f32 = 64.0;
+    pub const PROFILE_AVATAR_HEIGHT: f32 = 76.0;
     pub const CALENDAR_WEEKDAY_WIDTH: f32 = 0.72;
     pub const CALENDAR_MUTED_ALPHA: f32 = 0.46;
     pub const CALENDAR_MONTH_HEADER_EM: f32 = 2.0;
@@ -1536,14 +1536,54 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     }
     let gap = t.spacing.medium;
     let count = visible.len().min(5);
+    let total_apps: usize = visible
+        .iter()
+        .filter_map(|index| ui.state.desktop_apps.get(*index))
+        .map(Vec::len)
+        .sum();
+    let total_windows: usize = visible
+        .iter()
+        .filter_map(|index| ui.state.desktop_apps.get(*index))
+        .flat_map(|apps| apps.iter())
+        .map(|app| app.windows.len())
+        .sum();
+    let heading_h = t.font.normal * 2.0;
+    let heading = Rect::new(area.x, area.y, area.w, heading_h);
+    ui.p.text(
+        word("tab_workspaces"),
+        heading,
+        TextStyle::new(t.font.large).weight(650.0),
+        pal.on_surface,
+    );
+    let summary = format!(
+        "{}  ·  {}  ·  {}",
+        visible.len(),
+        total_apps,
+        total_windows
+    );
+    let summary_style = TextStyle::new(t.font.smaller * 0.9);
+    let summary_w = ui.p.measure(&summary, summary_style).0.min(area.w * 0.42);
+    ui.p.text(
+        &summary,
+        Rect::new(
+            area.right() - summary_w,
+            heading.y,
+            summary_w,
+            heading.h,
+        ),
+        summary_style,
+        pal.on_surface_variant,
+    );
+    let cards_y = heading.bottom() + t.spacing.small;
+    let cards_h = (area.bottom() - cards_y).max(1.0);
     let card_w = (area.w - gap * (count - 1) as f32) / count as f32;
     let current = ui.state.desktops.current;
     for (column, index) in visible.into_iter().take(count).enumerate() {
         let card = Rect::new(
             area.x + column as f32 * (card_w + gap),
-            area.y,
+            cards_y,
             card_w,
-            area.h,
+            cards_h,
         );
         let selected = index == current;
         ui.p.rect(
@@ -1756,7 +1796,25 @@ fn user_card(ui: &mut Ui, rect: Rect) {
         uptime_font = (uptime_font * 0.9).max(t.font.small);
     }
     let uptime_h = uptime_font * 1.5;
-    let group_h = name_h + t.spacing.small + uptime_h;
+    let active_title = ui
+        .state
+        .active
+        .as_ref()
+        .map(|active| active.title.trim())
+        .filter(|title| !title.is_empty());
+    let active_h = if active_title.is_some() {
+        t.font.smaller * 1.25
+    } else {
+        0.0
+    };
+    let group_h = name_h
+        + t.spacing.extra_small
+        + uptime_h
+        + if active_h > 0.0 {
+            t.spacing.extra_small + active_h
+        } else {
+            0.0
+        };
     let group_y = rect.y + (rect.h - group_h) / 2.0;
     ui.p.text(
         &name,
@@ -1784,6 +1842,28 @@ fn user_card(ui: &mut Ui, rect: Rect) {
         TextStyle::new(uptime_font),
         pal.on_surface_variant,
     );
+    if let Some(title) = active_title {
+        let active_y = line.bottom() + t.spacing.extra_small;
+        ui.p.icon(
+            icons::APPS,
+            line.x + t.icon.small / 2.0,
+            active_y + active_h / 2.0,
+            t.icon.small * 0.78,
+            0.0,
+            pal.tertiary,
+        );
+        ui.p.text(
+            title,
+            Rect::new(
+                line.x + t.icon.small + t.spacing.small,
+                active_y,
+                (line.w - t.icon.small - t.spacing.small).max(1.0),
+                active_h,
+            ),
+            TextStyle::new(t.font.smaller * 0.9),
+            pal.on_surface_variant,
+        );
+    }
 }
 
 fn cached_uptime(now: Instant) -> Duration {
