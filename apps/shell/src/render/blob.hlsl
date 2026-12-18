@@ -171,8 +171,11 @@ float4 toned(float3 seen, float a, float clash, float carries, float bare, float
     // one keeps them readable; the bare frame carries none and stays clear.
     float needs = clash * lerp(liquidHas.z, 1.0, carries);
     float words = max(carries, liquidHas.z);
-    float tint = saturate((liquidTint.x * 0.6
-        + max(liquidTint.x, 0.22 * words) * 2.7 * needs) * (1.0 - bare));
+    // The configured tint is the upper-level control: zero must remain
+    // genuinely clear. Contrast may strengthen it, but must never introduce
+    // a tint when the user has disabled it.
+    float tint = saturate(saturate(liquidTint.x) * (0.30 + 1.20 * saturate(needs)))
+        * (1.0 - bare);
     a *= 1.0 - bare;
     float4 result = float4(seen * a, a);
     result = float4(ink * tint, tint) + result * (1.0 - tint);

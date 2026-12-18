@@ -333,9 +333,10 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     state.battery = None;
     state.keyboard_layout = None;
     state.power = None;
-    // With liquid glass the items sit in the frame's own glass, with no edge
-    // around them.
-    let island = centered && ui.p.glass.is_none();
+    // Keep the centred bar on one continuous glass island in both themes.
+    // A clear frame can expose a dark wallpaper underneath light-mode ink;
+    // the island gives every item a consistent surface and readable contrast.
+    let island = centered;
     if card {
         // One pane of the menus' glass under all of it, as long as the
         // frame's inside.
@@ -442,13 +443,14 @@ fn glass_island(ui: &mut Ui, r: Rect) {
         return;
     }
     ui.p.glow(r, radius, pal.shadow.with_alpha(0.25), 12.0);
-    ui.p.rect_vgradient(
-        r,
-        radius,
-        pal.on_surface.with_alpha(0.1),
-        pal.on_surface.with_alpha(0.04),
-    );
-    ui.p.outline(r, radius, 1.0, Color::rgba(1.0, 1.0, 1.0, 0.14));
+    let light = 0.2126 * pal.surface.r + 0.7152 * pal.surface.g + 0.0722 * pal.surface.b >= 0.5;
+    let (tint, top, bottom, rim) = if light {
+        (pal.surface, 0.28, 0.18, pal.outline.with_alpha(0.22))
+    } else {
+        (pal.on_surface, 0.10, 0.04, Color::rgba(1.0, 1.0, 1.0, 0.14))
+    };
+    ui.p.rect_vgradient(r, radius, tint.with_alpha(top), tint.with_alpha(bottom));
+    ui.p.outline(r, radius, 1.0, rim);
 }
 
 /// How long the music item is: its cover, words and button along a top or
@@ -1073,7 +1075,11 @@ fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
     let active = ui.state.active.clone();
     let t = *ui.t;
     let (a, b) = accents(ui);
-    // Just the app's name, reading along the bar in the accent gradient.
+    let light_theme =
+        0.2126 * ui.pal.surface.r + 0.7152 * ui.pal.surface.g + 0.0722 * ui.pal.surface.b >= 0.5;
+    // Accent gradients suit dark surfaces; semantic ink stays legible on
+    // pale wallpapers and frosted light-mode panes.
+    let label_ink = ui.pal.on_surface;
     let label = active_label(ui);
     let style = TextStyle::new(t.font.normal).weight(600.0);
     let (text_w, _) = ui.p.measure(&label, style);
@@ -1096,7 +1102,11 @@ fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
             let cy = rect.center().1;
             let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
             ui.p.rotated(90.0, cx, cy, |p| {
-                p.text_gradient(&label, text_rect, style, a, b);
+                if light_theme {
+                    p.text(&label, text_rect, style, label_ink);
+                } else {
+                    p.text_gradient(&label, text_rect, style, a, b);
+                }
             });
         }
         Along::Horizontal => {
@@ -1109,7 +1119,11 @@ fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
             }
             let cx = rect.center().0;
             let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
-            ui.p.text_gradient(&label, text_rect, style, a, b);
+            if light_theme {
+                ui.p.text(&label, text_rect, style, label_ink);
+            } else {
+                ui.p.text_gradient(&label, text_rect, style, a, b);
+            }
         }
     }
 }

@@ -94,7 +94,7 @@ impl Page {
             },
             Self::Terminal => Section {
                 id: "terminal",
-                title: "tab_terminal",
+                title: "tab_terminal_short",
                 icon: icons::TERMINAL,
                 draw: |ui, area, _| terminal_page(ui, area),
             },
@@ -127,7 +127,7 @@ mod theme {
     pub const TAB_SLIDE_SECONDS: f32 = 0.28;
     pub const CALENDAR_SLIDE_SECONDS: f32 = 0.26;
     pub const UPTIME_REFRESH: std::time::Duration = std::time::Duration::from_secs(60);
-    pub const PROFILE_AVATAR_HEIGHT: f32 = 64.0;
+    pub const PROFILE_AVATAR_HEIGHT: f32 = 76.0;
     pub const CALENDAR_WEEKDAY_WIDTH: f32 = 0.72;
     pub const CALENDAR_MUTED_ALPHA: f32 = 0.46;
     pub const CALENDAR_MONTH_HEADER_EM: f32 = 2.0;
@@ -580,8 +580,9 @@ fn terminal_page(ui: &mut Ui, area: Rect) {
         t.rounding.large,
         pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
     );
-    let icon = (t.icon.large * 1.5).min(inner.h * 0.2).max(t.icon.large);
-    let (cx, cy) = (inner.center().0, inner.y + inner.h * 0.34);
+
+    let icon = (t.icon.large * 1.5).min(inner.h * 0.18).max(t.icon.large);
+    let (cx, cy) = (inner.center().0, inner.y + inner.h * 0.25);
     ui.p.icon(icons::TERMINAL, cx, cy, icon, 0.0, pal.primary);
     ui.p.text(
         word("tab_terminal"),
@@ -600,27 +601,59 @@ fn terminal_page(ui: &mut Ui, area: Rect) {
         TextStyle::new(t.font.normal).center().wrap(),
         pal.on_surface_variant,
     );
-    let button_w = (t.font.normal * 18.0).min((inner.w - t.padding.large * 2.0).max(1.0));
-    let button_h = (t.font.normal * 2.8).min(inner.h * 0.13);
-    let button = Rect::new(
-        cx - button_w / 2.0,
-        inner.bottom() - button_h - t.padding.large,
-        button_w,
-        button_h,
-    );
-    ui.p.rect(button, button.h / 2.0, pal.primary);
-    ui.button(
-        button,
-        button.h / 2.0,
-        pal.on_primary,
-        Action::Launch("wt.exe".into()),
-    );
-    ui.p.text(
-        word("terminal_open"),
-        button,
-        TextStyle::new(t.font.normal).weight(650.0).center(),
-        pal.on_primary,
-    );
+
+    // Offer the shells commonly available on Windows instead of a single
+    // hard-coded Windows Terminal action. Each launch is handled by the
+    // existing shell process launcher and remains independent of WT settings.
+    let commands = [
+        ("terminal_windows", "wt.exe"),
+        ("terminal_powershell", "powershell.exe"),
+        ("terminal_cmd", "cmd.exe"),
+    ];
+    let gap = t.spacing.medium;
+    let button_h = (t.font.normal * 3.0)
+        .min(inner.h * 0.15)
+        .max(t.font.normal * 2.2);
+    let button_w = ((inner.w - gap * 2.0) / 3.0).max(1.0);
+    let total_w = button_w * 3.0 + gap * 2.0;
+    let start_x = inner.center().0 - total_w / 2.0;
+    let y = inner.bottom() - button_h - t.padding.large;
+    for (index, (label, command)) in commands.into_iter().enumerate() {
+        let button = Rect::new(
+            start_x + index as f32 * (button_w + gap),
+            y,
+            button_w,
+            button_h,
+        );
+        let colour = if index == 0 {
+            pal.primary
+        } else {
+            pal.surface_container_high
+        };
+        let ink = if index == 0 {
+            pal.on_primary
+        } else {
+            pal.on_surface
+        };
+        ui.p.rect(button, button.h / 2.0, colour);
+        ui.button(button, button.h / 2.0, ink, Action::Launch(command.into()));
+        ui.p.text(
+            word(label),
+            button.inset(t.padding.small),
+            TextStyle::new(t.font.smaller.max(t.font.small))
+                .weight(650.0)
+                .center(),
+            ink,
+        );
+    }
+}
+
+/// Keep the weather summary proportional without allowing an inverted
+/// clamp range when the dashboard is compressed by DPI or user scaling.
+fn weather_summary_width(main_width: f32, date_width: f32) -> f32 {
+    let maximum = (main_width * 0.35).max(1.0);
+    let minimum = (date_width * 1.15).min(maximum);
+    (main_width * 0.27).clamp(minimum, maximum)
 }
 
 fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
@@ -634,7 +667,7 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let main_w = media_x - gap - area.x;
     // The reference puts a small weather summary beside the profile instead
     // of stretching one profile card across the whole dashboard.
-    let weather_w = (main_w * 0.27).clamp(l.date_w * 1.15, main_w * 0.35);
+    let weather_w = weather_summary_width(main_w, l.date_w);
     let weather = Rect::new(area.x, area.y, weather_w, l.user_h);
     let user_x = weather.right() + gap;
     let user = Rect::new(user_x, area.y, (media_x - gap - user_x).max(1.0), l.user_h);
@@ -1514,17 +1547,20 @@ fn dashboard_media(ui: &mut Ui, rect: Rect) {
     dashboard_transport(ui, controls, accent);
 }
 
+fn visible_workspaces(desktops: &[Vec<state::DesktopApp>], current: usize) -> Vec<usize> {
+    desktops
+        .iter()
+        .enumerate()
+        .filter_map(|(index, apps)| (index == current || !apps.is_empty()).then_some(index))
+        .collect()
+}
+
 fn workspaces_page(ui: &mut Ui, area: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
     ui.card(area, t.rounding.extra_large);
-    let visible: Vec<usize> = ui
-        .state
-        .desktop_apps
-        .iter()
-        .enumerate()
-        .filter_map(|(i, apps)| (!apps.is_empty()).then_some(i))
-        .collect();
+    let current = ui.state.desktops.current;
+    let visible = visible_workspaces(&ui.state.desktop_apps, current);
     if visible.is_empty() {
         ui.p.text(
             word("workspaces_empty"),
@@ -1536,14 +1572,23 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     }
     let gap = t.spacing.medium;
     let count = visible.len().min(5);
+    let heading_h = t.font.normal * 2.0;
+    let heading = Rect::new(area.x, area.y, area.w, heading_h);
+    ui.p.text(
+        word("tab_workspaces"),
+        heading,
+        TextStyle::new(t.font.large).weight(650.0),
+        pal.on_surface,
+    );
+    let cards_y = heading.bottom() + t.spacing.small;
+    let cards_h = (area.bottom() - cards_y).max(1.0);
     let card_w = (area.w - gap * (count - 1) as f32) / count as f32;
-    let current = ui.state.desktops.current;
     for (column, index) in visible.into_iter().take(count).enumerate() {
         let card = Rect::new(
             area.x + column as f32 * (card_w + gap),
-            area.y,
+            cards_y,
             card_w,
-            area.h,
+            cards_h,
         );
         let selected = index == current;
         ui.p.rect(
@@ -1756,7 +1801,25 @@ fn user_card(ui: &mut Ui, rect: Rect) {
         uptime_font = (uptime_font * 0.9).max(t.font.small);
     }
     let uptime_h = uptime_font * 1.5;
-    let group_h = name_h + t.spacing.small + uptime_h;
+    let active_title = ui
+        .state
+        .active
+        .as_ref()
+        .map(|active| active.title.trim())
+        .filter(|title| !title.is_empty());
+    let active_h = if active_title.is_some() {
+        t.font.smaller * 1.25
+    } else {
+        0.0
+    };
+    let group_h = name_h
+        + t.spacing.small
+        + uptime_h
+        + if active_h > 0.0 {
+            t.spacing.extra_small + active_h
+        } else {
+            0.0
+        };
     let group_y = rect.y + (rect.h - group_h) / 2.0;
     ui.p.text(
         &name,
@@ -1784,6 +1847,30 @@ fn user_card(ui: &mut Ui, rect: Rect) {
         TextStyle::new(uptime_font),
         pal.on_surface_variant,
     );
+    if let Some(title) = active_title {
+        let active_y = line.bottom() + t.spacing.extra_small;
+        ui.p.icon(
+            icons::APPS,
+            line.x + t.icon.small / 2.0,
+            active_y + active_h / 2.0,
+            t.icon.small * 0.78,
+            0.0,
+            pal.tertiary,
+        );
+        let title_x = line.x + t.icon.small + t.spacing.small;
+        let title_w = (line.w - t.icon.small - t.spacing.small).max(1.0);
+        let mut title_style = TextStyle::new(t.font.smaller * 0.9);
+        let measured_title = ui.p.measure(title, title_style).0;
+        if measured_title > title_w {
+            title_style.size *= (title_w / measured_title).clamp(0.68, 1.0);
+        }
+        ui.p.text(
+            title,
+            Rect::new(title_x, active_y, title_w, active_h),
+            title_style,
+            pal.on_surface_variant,
+        );
+    }
 }
 
 fn cached_uptime(now: Instant) -> Duration {
@@ -2646,6 +2733,24 @@ mod tests {
         assert_eq!(visible_pages(&config), [Page::Weather, Page::Terminal]);
         config.dashboard.sections.clear();
         assert_eq!(visible_pages(&config), [Page::Dashboard]);
+    }
+
+    #[test]
+    fn weather_summary_width_handles_compressed_dashboard_geometry() {
+        let width = weather_summary_width(120.0, 180.0);
+        assert!(width.is_finite());
+        assert!(width >= 1.0);
+        assert!(width <= 42.0);
+
+        let normal = weather_summary_width(600.0, 120.0);
+        assert!((normal - 162.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn workspace_overview_keeps_the_active_empty_desktop_visible() {
+        let desktops = vec![Vec::new(), Vec::new(), vec![state::DesktopApp::default()]];
+        assert_eq!(visible_workspaces(&desktops, 1), [1, 2]);
+        assert_eq!(visible_workspaces(&desktops, 0), [0, 2]);
     }
 
     #[test]

@@ -1729,6 +1729,46 @@ const WORDS: &[(&str, [&str; 4])] = &[
     ),
     ("system_uptime", ["Uptime", "Activo", "Durée", "Ligado"]),
     ("tab_weather", ["Weather", "Tiempo", "Météo", "Tempo"]),
+    (
+        "tab_workspaces",
+        ["Spaces", "Espacios", "Espaces", "Espaços"],
+    ),
+    (
+        "tab_terminal",
+        ["Terminal", "Terminal", "Terminal", "Terminal"],
+    ),
+    ("tab_terminal_short", ["Term.", "Term.", "Term.", "Term."]),
+    (
+        "terminal_hint",
+        [
+            "Choose a shell to open",
+            "Elige una terminal para abrir",
+            "Choisissez un terminal à ouvrir",
+            "Escolha um terminal para abrir",
+        ],
+    ),
+    (
+        "terminal_windows",
+        [
+            "Windows Terminal",
+            "Windows Terminal",
+            "Windows Terminal",
+            "Windows Terminal",
+        ],
+    ),
+    (
+        "terminal_powershell",
+        ["PowerShell", "PowerShell", "PowerShell", "PowerShell"],
+    ),
+    (
+        "terminal_cmd",
+        [
+            "Command Prompt",
+            "Símbolo del sistema",
+            "Invite de commandes",
+            "Prompt de Comando",
+        ],
+    ),
     ("workspace", ["Workspace", "Espacio", "Espace", "Espaço"]),
     (
         "weather_loading",

@@ -88,7 +88,7 @@ pub fn liquid(tint: f32, colour: Color) -> Liquid {
         behind: None,
         bezel: 22.0,
         depth: 40.0,
-        blur: 5.0,
+        blur: 10.0,
         tint: tint.clamp(0.0, 1.0),
         frame: 1.0,
         clear: false,
