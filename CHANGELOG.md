@@ -6,6 +6,66 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.2.8]
+
+### English
+
+#### Added
+- Enhanced Dashboard experience with improved layout, navigation and visual consistency.
+- Added and refined Media Player dashboard integration.
+- Improved circular audio visualizer with adaptive scaling and smoother presentation.
+- Added Lyrics integration and improved lyrics presentation in the media interface.
+- Enhanced Launcher wallpaper gallery with improved carousel selection and visual feedback.
+- Improved dashboard telemetry and network activity visualization.
+- Added additional UI refinements across shell components.
+
+#### Improved
+- Synchronized the fork with upstream Norbanner v0.2.7.
+- Improved dashboard responsiveness and component spacing.
+- Refined glass-style dashboard components and visual hierarchy.
+- Improved media controls, player layout and interaction behavior.
+- Updated shell components for better consistency and maintainability.
+- Improved weather integration compatibility with the updated Lyrics implementation.
+
+#### Fixed
+- Fixed Weather module compatibility with the updated Lyrics HTTP helper.
+- Fixed UI layout and scaling inconsistencies across dashboard components.
+- Applied upstream compatibility fixes and synchronization updates.
+
+#### Maintenance
+- Updated workspace dependencies and project configuration from upstream.
+- Verified Rust formatting, workspace compilation and Clippy checks.
+- Verified Rust workspace tests and frontend tests/build.
+
+### Español
+
+#### Añadido
+- Mejoras en la experiencia del Dashboard, incluyendo diseño, navegación y consistencia visual.
+- Integración mejorada del reproductor multimedia en el Dashboard.
+- Visualizador de audio circular con escalado adaptativo y presentación más fluida.
+- Integración de letras de canciones y mejoras en su visualización.
+- Galería de fondos de pantalla del Launcher con selección mediante carrusel y mejores efectos visuales.
+- Mejoras en la visualización de telemetría y actividad de red.
+- Refinamientos adicionales de la interfaz en los componentes del shell.
+
+#### Mejorado
+- Sincronización del fork con Norbanner upstream v0.2.7.
+- Mejoras en la adaptabilidad del Dashboard y el espaciado de componentes.
+- Refinamiento de los componentes visuales de estilo glass.
+- Mejoras en los controles multimedia y la interacción del reproductor.
+- Actualización de componentes del shell para mejorar la consistencia y el mantenimiento.
+- Compatibilidad de la integración meteorológica con la implementación actualizada de Lyrics.
+
+#### Corregido
+- Compatibilidad del módulo Weather con el nuevo helper HTTP de Lyrics.
+- Inconsistencias de diseño y escalado en los componentes del Dashboard.
+- Correcciones de compatibilidad y sincronización procedentes de upstream.
+
+#### Mantenimiento
+- Actualización de dependencias y configuración del proyecto desde upstream.
+- Verificación del formato Rust, compilación del workspace y análisis Clippy.
+- Verificación de las pruebas de Rust y de la compilación y pruebas del frontend.
+
 ## [0.2.7]
 
 ### English
