@@ -1559,11 +1559,6 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     }
     let gap = t.spacing.medium;
     let count = visible.len().min(5);
-    let total_apps: usize = visible
-        .iter()
-        .filter_map(|index| ui.state.desktop_apps.get(*index))
-        .map(Vec::len)
-        .sum();
     let heading_h = t.font.normal * 2.0;
     let heading = Rect::new(area.x, area.y, area.w, heading_h);
     ui.p.text(
@@ -1571,17 +1566,6 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
         heading,
         TextStyle::new(t.font.large).weight(650.0),
         pal.on_surface,
-    );
-    let workspace_summary = format!("{} {}", visible.len(), word("workspace"));
-    let app_summary = word("apps_count").replace("{}", &total_apps.to_string());
-    let summary = format!("{workspace_summary}  ·  {app_summary}");
-    let summary_style = TextStyle::new(t.font.smaller * 0.9);
-    let summary_w = ui.p.measure(&summary, summary_style).0.min(area.w * 0.42);
-    ui.p.text(
-        &summary,
-        Rect::new(area.right() - summary_w, heading.y, summary_w, heading.h),
-        summary_style,
-        pal.on_surface_variant,
     );
     let cards_y = heading.bottom() + t.spacing.small;
     let cards_h = (area.bottom() - cards_y).max(1.0);
