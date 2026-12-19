@@ -49,6 +49,12 @@ pub enum Action {
     /// Opens a web search for this text.
     WebSearch(String),
     Session(session::Action),
+    /// Confirms the shut down or restart the confirmation modal asks about.
+    ConfirmPower,
+    /// Dismisses the shut down or restart confirmation without doing it.
+    CancelPower,
+    /// A hit that only absorbs a click inside a modal card.
+    IgnoreClick,
     /// Starts the control centre's timer for this many minutes.
     TimerStart(u32),
     /// Gives the running timer more minutes.
@@ -79,6 +85,10 @@ pub enum Action {
     MixerMute(u64),
     /// Opens or closes the volume mixer beside the volume slider.
     ToggleMixer,
+    /// The bar's volume icon when it is set to open the mixer: shows the
+    /// sliders on the pointer's screen and toggles the mixer beside them
+    /// (a second click closes it), as `ToggleMixer` with the OSD.
+    OpenVolumeMixer,
     /// Makes this sound device (an endpoint id) Windows' default.
     SetAudioDevice(String),
     /// Starts or stops listening to the microphone in the mixer.

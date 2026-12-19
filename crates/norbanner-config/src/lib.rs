@@ -24,6 +24,10 @@ use thiserror::Error;
 
 pub const CURRENT_VERSION: u32 = 4;
 
+/// What the bar's active-window item reads on the bare desktop unless the
+/// user picks another [`Bar::default_title`].
+pub const DEFAULT_BAR_TITLE: &str = "Norbanner";
+
 #[derive(Debug, Error)]
 pub enum ConfigError {
     #[error("could not access `{path}`")]
@@ -284,6 +288,81 @@ section!(BarPopouts {
     status_icons: bool = true,
 });
 
+/// Which monitors show the bar (`bar.monitors.mode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BarMonitorsMode {
+    /// Every connected monitor (the default).
+    #[default]
+    All,
+    /// Only Windows' main monitor.
+    Primary,
+    /// The monitors listed in `BarMonitors::selected`.
+    Selected,
+}
+
+section!(
+    /// Which monitors show the bar.
+    BarMonitors {
+        mode: BarMonitorsMode = BarMonitorsMode::All,
+        /// Stable monitor ids (device interface paths such as
+        /// `\\?\DISPLAY#…`, or `\\.\DISPLAY1` when Windows has none) that
+        /// show the bar in `selected` mode.
+        selected: Vec<String> = Vec::new(),
+    }
+);
+
+impl BarMonitors {
+    /// Which of `monitors` (stable id, whether it is Windows' primary one)
+    /// show the bar, in the same order.
+    ///
+    /// In `selected` mode, when none of the chosen monitors is connected
+    /// (or none was chosen), the primary one shows the bar so it never
+    /// disappears; likewise `primary` mode falls back to the first monitor
+    /// if Windows reports no primary flag.
+    #[must_use]
+    pub fn visible(&self, monitors: &[(&str, bool)]) -> Vec<bool> {
+        let primary = || {
+            let mut shown = vec![false; monitors.len()];
+            if let Some(at) = monitors
+                .iter()
+                .position(|&(_, is_primary)| is_primary)
+                .or_else(|| (!monitors.is_empty()).then_some(0))
+            {
+                shown[at] = true;
+            }
+            shown
+        };
+        match self.mode {
+            BarMonitorsMode::All => vec![true; monitors.len()],
+            BarMonitorsMode::Primary => primary(),
+            BarMonitorsMode::Selected => {
+                // Device paths are case-insensitive in Windows.
+                let shown: Vec<bool> = monitors
+                    .iter()
+                    .map(|&(id, _)| {
+                        self.selected
+                            .iter()
+                            .any(|chosen| chosen.eq_ignore_ascii_case(id))
+                    })
+                    .collect();
+                if shown.iter().any(|&on| on) {
+                    shown
+                } else {
+                    primary()
+                }
+            }
+        }
+    }
+
+    /// Whether `monitors` (stable id, primary flag) show the bar on the
+    /// monitor at `index`.
+    #[must_use]
+    pub fn shown_at(&self, monitors: &[(&str, bool)], index: usize) -> bool {
+        self.visible(monitors).get(index).copied().unwrap_or(false)
+    }
+}
+
 section!(
     /// The bar along one screen edge.
     Bar {
@@ -294,6 +373,12 @@ section!(
         centered: bool = false,
         /// Always shown and reserved; otherwise it slides out on hover.
         persistent: bool = true,
+        /// Which monitors show the bar: all (the default), only the main
+        /// one, or the chosen ones.
+        monitors: BarMonitors = BarMonitors::default(),
+        /// What the bar's active-window item reads when no window is open
+        /// (the bare desktop). Blank falls back to "Norbanner".
+        default_title: String = DEFAULT_BAR_TITLE.into(),
         /// An image file for the logo at the top (PNG with transparency
         /// works best); empty uses Norbanner's.
         logo: String = String::new(),
@@ -417,6 +502,10 @@ section!(
         enable_microphone: bool = false,
         /// Each app's volume beside the main one, as Windows' mixer.
         enable_mixer: bool = true,
+        /// Clicking the bar's volume icon opens the volume mixer instead of
+        /// muting. While the mixer is enabled this also turns the audio
+        /// status icon on in the bar.
+        volume_icon_opens_mixer: bool = false,
         /// Where along the edge they come out, and so where resting the
         /// pointer opens them: `top`, `center` or `bottom`.
         position: String = "center".into(),
@@ -431,6 +520,9 @@ section!(
         drag_threshold: f32 = 30.0,
         /// `ctrl+alt+delete`-free shortcut for the session menu.
         hotkey: String = "ctrl+alt+end".into(),
+        /// Ask for confirmation in Norbanner's own UI before shutting down or
+        /// restarting (not for lock, sleep, hibernate or sign out).
+        confirm_power: bool = true,
     }
 );
 
@@ -939,6 +1031,20 @@ impl Config {
         a.transparency.base = a.transparency.base.clamp(0.0, 1.0);
         a.transparency.layers = a.transparency.layers.clamp(0.0, 1.0);
         self.bar.workspaces.shown = self.bar.workspaces.shown.clamp(1, 20);
+        // The desktop title is trimmed; left blank, it goes back to Norbanner.
+        let title = self.bar.default_title.trim().to_string();
+        self.bar.default_title = if title.is_empty() {
+            DEFAULT_BAR_TITLE.to_string()
+        } else {
+            title
+        };
+        // Chosen monitors: trimmed, without blanks or repeats.
+        let mut seen = std::collections::BTreeSet::new();
+        self.bar.monitors.selected = std::mem::take(&mut self.bar.monitors.selected)
+            .into_iter()
+            .map(|id| id.trim().to_string())
+            .filter(|id| !id.is_empty() && seen.insert(id.clone()))
+            .collect();
         // Lists saved before an item existed lack it: it joins, switched off,
         // before the clock (or last), so Settings offers it.
         if !self.bar.entries.iter().any(|e| e.id == "weather") {
@@ -1014,6 +1120,45 @@ impl Config {
                     id: "power".to_string(),
                     enabled: true,
                 }),
+            }
+        }
+        // Opening the mixer from the bar's volume icon needs that icon on the
+        // bar (and the status icons item showing) for the click to reach it.
+        // Without the mixer nothing is forced.
+        if self.osd.volume_icon_opens_mixer && self.osd.enable_mixer {
+            match self.bar.status_icons.iter_mut().find(|e| e.id == "audio") {
+                Some(entry) => entry.enabled = true,
+                None => {
+                    let at = self
+                        .bar
+                        .status_icons
+                        .iter()
+                        .position(|e| e.id == "lockStatus")
+                        .map_or(0, |i| i + 1);
+                    self.bar.status_icons.insert(
+                        at,
+                        Entry {
+                            id: "audio".to_string(),
+                            enabled: true,
+                        },
+                    );
+                }
+            }
+            match self.bar.entries.iter_mut().find(|e| e.id == "statusIcons") {
+                Some(entry) => entry.enabled = true,
+                None => {
+                    let at = ["clock", "power"]
+                        .iter()
+                        .find_map(|id| self.bar.entries.iter().position(|e| e.id == *id))
+                        .unwrap_or(self.bar.entries.len());
+                    self.bar.entries.insert(
+                        at,
+                        Entry {
+                            id: "statusIcons".to_string(),
+                            enabled: true,
+                        },
+                    );
+                }
             }
         }
         // 0.1.96 had depth as a style of its own, always without a card and
@@ -1473,6 +1618,178 @@ mod tests {
     }
 
     #[test]
+    fn volume_icon_opens_mixer_is_off_by_default_and_round_trips() -> Result<(), serde_json::Error>
+    {
+        let config = Config::default();
+        assert!(!config.osd.volume_icon_opens_mixer);
+        assert!(!config.clone().sanitized().osd.volume_icon_opens_mixer);
+        let mut on = config;
+        on.osd.volume_icon_opens_mixer = true;
+        let saved = serde_json::to_value(&on)?;
+        assert_eq!(saved["osd"]["volumeIconOpensMixer"], true);
+        let loaded: Config = serde_json::from_value(saved)?;
+        assert_eq!(loaded.osd, on.osd);
+        Ok(())
+    }
+
+    #[test]
+    fn opening_the_mixer_from_the_volume_icon_turns_the_audio_icon_on() {
+        let mut config = Config::default();
+        config.osd.volume_icon_opens_mixer = true;
+        assert!(
+            !config
+                .bar
+                .status_icons
+                .iter()
+                .find(|e| e.id == "audio")
+                .is_some_and(|e| e.enabled)
+        );
+        let config = config.sanitized();
+        assert!(
+            config
+                .bar
+                .status_icons
+                .iter()
+                .any(|e| e.id == "audio" && e.enabled)
+        );
+        assert!(
+            config
+                .bar
+                .entries
+                .iter()
+                .any(|e| e.id == "statusIcons" && e.enabled)
+        );
+    }
+
+    #[test]
+    fn the_volume_icon_keeps_its_place_and_missing_ones_join() {
+        // Existing icon: turns on where it was, without reordering the rest.
+        let mut config = Config::default();
+        config.osd.volume_icon_opens_mixer = true;
+        let before: Vec<String> = config
+            .bar
+            .status_icons
+            .iter()
+            .map(|e| e.id.clone())
+            .collect();
+        let config = config.sanitized();
+        let after: Vec<String> = config
+            .bar
+            .status_icons
+            .iter()
+            .map(|e| e.id.clone())
+            .collect();
+        assert_eq!(before, after);
+        let Some(audio) = config.bar.status_icons.iter().position(|e| e.id == "audio") else {
+            panic!("the audio icon should still be listed");
+        };
+        assert!(config.bar.status_icons[audio].enabled);
+        let Some(lock) = config
+            .bar
+            .status_icons
+            .iter()
+            .position(|e| e.id == "lockStatus")
+        else {
+            panic!("the lock indicator should still be listed");
+        };
+        assert_eq!(audio, lock + 1);
+
+        // Missing icon and missing item: both join, on.
+        let mut config = Config::default();
+        config.osd.volume_icon_opens_mixer = true;
+        config.bar.status_icons.retain(|e| e.id != "audio");
+        config.bar.entries.retain(|e| e.id != "statusIcons");
+        let config = config.sanitized();
+        let Some(lock) = config
+            .bar
+            .status_icons
+            .iter()
+            .position(|e| e.id == "lockStatus")
+        else {
+            panic!("the lock indicator should be listed");
+        };
+        assert_eq!(config.bar.status_icons[lock + 1].id, "audio");
+        assert!(config.bar.status_icons[lock + 1].enabled);
+        let Some(statuses) = config
+            .bar
+            .entries
+            .iter()
+            .position(|e| e.id == "statusIcons")
+        else {
+            panic!("the status icons item should join the bar");
+        };
+        assert!(config.bar.entries[statuses].enabled);
+        // Before the clock, where the bar's items put it by default.
+        let Some(clock) = config.bar.entries.iter().position(|e| e.id == "clock") else {
+            panic!("the clock should be listed");
+        };
+        assert!(statuses < clock);
+
+        // No lock status: at the start.
+        let mut config = Config::default();
+        config.osd.volume_icon_opens_mixer = true;
+        config
+            .bar
+            .status_icons
+            .retain(|e| e.id != "audio" && e.id != "lockStatus");
+        let config = config.sanitized();
+        assert_eq!(config.bar.status_icons[0].id, "audio");
+        assert!(config.bar.status_icons[0].enabled);
+
+        // A status icons item the user had switched off comes back on.
+        let mut config = Config::default();
+        config.osd.volume_icon_opens_mixer = true;
+        for entry in &mut config.bar.entries {
+            if entry.id == "statusIcons" {
+                entry.enabled = false;
+            }
+        }
+        assert!(
+            config
+                .sanitized()
+                .bar
+                .entries
+                .iter()
+                .any(|e| e.id == "statusIcons" && e.enabled)
+        );
+    }
+
+    #[test]
+    fn the_volume_icon_option_leaves_the_bar_alone_when_off_or_without_mixer() {
+        let unchanged = |config: &Config| {
+            config
+                .bar
+                .status_icons
+                .iter()
+                .all(|e| e.id != "audio" || !e.enabled)
+                && config
+                    .bar
+                    .entries
+                    .iter()
+                    .all(|e| e.id != "statusIcons" || e.enabled)
+        };
+        let mut config = Config::default();
+        config.bar.entries.retain(|e| e.id != "statusIcons");
+        let off = config.clone().sanitized();
+        assert!(unchanged(&off));
+        assert!(off.bar.entries.iter().all(|e| e.id != "statusIcons"));
+
+        let mut without_mixer = config.clone();
+        without_mixer.osd.enable_mixer = false;
+        without_mixer.osd.volume_icon_opens_mixer = true;
+        let config = without_mixer.sanitized();
+        assert!(unchanged(&config));
+        assert!(config.bar.entries.iter().all(|e| e.id != "statusIcons"));
+        assert!(
+            config
+                .bar
+                .status_icons
+                .iter()
+                .all(|e| e.id != "audio" || !e.enabled)
+        );
+    }
+
+    #[test]
     fn patch_merges_nested_objects() -> Result<(), ConfigError> {
         let dir = env::temp_dir().join(format!("norbanner-config-test-{}", std::process::id()));
         let path = dir.join("shell.json");
@@ -1507,5 +1824,120 @@ mod tests {
     fn parses_hex() {
         assert_eq!(parse_hex("#9ccbfb"), Some(0x9ccbfb));
         assert_eq!(parse_hex("zz"), None);
+    }
+
+    #[test]
+    fn bar_monitors_default_to_every_monitor() {
+        let config = Config::default();
+        assert_eq!(config.bar.monitors.mode, BarMonitorsMode::All);
+        assert!(config.bar.monitors.selected.is_empty());
+        let monitors = [("a", true), ("b", false), ("c", false)];
+        assert_eq!(config.bar.monitors.visible(&monitors), [true, true, true]);
+    }
+
+    #[test]
+    fn bar_monitors_primary_mode_shows_only_the_primary() {
+        let monitors = [("a", false), ("b", true), ("c", false)];
+        let bar = BarMonitors {
+            mode: BarMonitorsMode::Primary,
+            selected: vec!["c".into()],
+        };
+        assert_eq!(bar.visible(&monitors), [false, true, false]);
+        // No primary reported: the first monitor stands in.
+        assert_eq!(bar.visible(&[("a", false), ("b", false)]), [true, false]);
+        assert!(bar.visible(&[]).is_empty());
+    }
+
+    #[test]
+    fn bar_monitors_selected_mode_shows_only_the_chosen_ones_present() {
+        let monitors = [("a", true), ("b", false), ("c", false)];
+        let bar = BarMonitors {
+            mode: BarMonitorsMode::Selected,
+            selected: vec!["B".into(), "c".into(), "gone".into()],
+        };
+        assert_eq!(bar.visible(&monitors), [false, true, true]);
+        // The primary is not forced on when another chosen monitor is here.
+        let only_secondary = BarMonitors {
+            mode: BarMonitorsMode::Selected,
+            selected: vec!["c".into()],
+        };
+        assert_eq!(only_secondary.visible(&monitors), [false, false, true]);
+    }
+
+    #[test]
+    fn bar_monitors_selected_mode_falls_back_to_the_primary() {
+        let monitors = [("a", false), ("b", true), ("c", false)];
+        // Empty list: the bar still shows on the primary.
+        let empty = BarMonitors {
+            mode: BarMonitorsMode::Selected,
+            selected: Vec::new(),
+        };
+        assert_eq!(empty.visible(&monitors), [false, true, false]);
+        // Chosen monitors are all disconnected.
+        let disconnected = BarMonitors {
+            mode: BarMonitorsMode::Selected,
+            selected: vec!["gone".into(), "also-gone".into()],
+        };
+        assert_eq!(disconnected.visible(&monitors), [false, true, false]);
+    }
+
+    #[test]
+    fn bar_monitors_round_trip_and_tidy_selected_ids() -> Result<(), serde_json::Error> {
+        let config: Config = serde_json::from_str(
+            r#"{"bar":{"monitors":{"mode":"selected","selected":[" b ","","b","a"]}}}"#,
+        )?;
+        assert_eq!(config.bar.monitors.mode, BarMonitorsMode::Selected);
+        let config = config.sanitized();
+        assert_eq!(config.bar.monitors.selected, ["b", "a"]);
+        let saved = serde_json::to_value(&config)?;
+        assert_eq!(saved["bar"]["monitors"]["mode"], "selected");
+        assert_eq!(
+            saved["bar"]["monitors"]["selected"],
+            serde_json::json!(["b", "a"])
+        );
+        let back: Config = serde_json::from_value(saved)?;
+        assert_eq!(back.bar.monitors, config.bar.monitors);
+        Ok(())
+    }
+
+    #[test]
+    fn bar_default_title_defaults_trims_and_falls_back() -> Result<(), serde_json::Error> {
+        // Default, and partial files that do not name it yet.
+        assert_eq!(Config::default().bar.default_title, DEFAULT_BAR_TITLE);
+        let legacy: Config = serde_json::from_str(r#"{"bar":{"persistent":false}}"#)?;
+        assert_eq!(legacy.bar.default_title, DEFAULT_BAR_TITLE);
+        // Surrounding spaces are dropped, and the trimmed value round-trips.
+        let parsed: Config = serde_json::from_str(r#"{"bar":{"defaultTitle":"  My PC  "}}"#)?;
+        let config = parsed.sanitized();
+        assert_eq!(config.bar.default_title, "My PC");
+        let saved = serde_json::to_value(&config)?;
+        assert_eq!(saved["bar"]["defaultTitle"], "My PC");
+        let back: Config = serde_json::from_value(saved)?;
+        assert_eq!(back.bar.default_title, "My PC");
+        // Empty or whitespace-only goes back to the project's name.
+        for blank in ["", "   ", "\t\n"] {
+            let mut config = Config::default();
+            config.bar.default_title = blank.into();
+            assert_eq!(config.sanitized().bar.default_title, DEFAULT_BAR_TITLE);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn confirm_power_defaults_to_on_and_survives_a_round_trip() -> Result<(), serde_json::Error> {
+        let config = Config::default();
+        assert!(config.session.confirm_power);
+        let saved = serde_json::to_value(&config)?;
+        assert_eq!(saved["session"]["confirmPower"], serde_json::json!(true));
+        let mut off = Config::default();
+        off.session.confirm_power = false;
+        let saved = serde_json::to_value(&off)?;
+        assert_eq!(saved["session"]["confirmPower"], serde_json::json!(false));
+        let back: Config = serde_json::from_value(saved)?;
+        assert_eq!(back.session, off.session);
+        // A file saved before the option exists takes the default.
+        let old: Config = serde_json::from_str(r#"{"session":{"enabled":true}}"#)?;
+        assert!(old.session.confirm_power);
+        Ok(())
     }
 }

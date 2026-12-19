@@ -22,7 +22,7 @@ use norbanner_config::{Config, Mode, SchemeSource, Side};
 use norbanner_shell::{
     desktops::{self, WindowDesktops},
     icons::IconImage,
-    launcher as shell_launcher, session as shell_session, shell_link,
+    launcher as shell_launcher, monitors as displays, session as shell_session, shell_link,
     status::{AudioWatch, NetworkWatch},
     sysinfo::Sampler,
     system, taskbar,
@@ -34,7 +34,7 @@ use norbanner_theme::{Theme, Variant};
 use windows::{
     Win32::{
         Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
+        Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO},
         System::{
             Com::{COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx},
             DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
@@ -45,7 +45,6 @@ use windows::{
         },
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
-            HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{
                 GetKeyState, SetFocus, VK_BACK, VK_CAPITAL, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME,
                 VK_LEFT, VK_NEXT, VK_NUMLOCK, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
@@ -510,44 +509,8 @@ fn numbered(monitors: impl Iterator<Item = isize>) -> Vec<(isize, u32)> {
     list
 }
 
-fn monitors() -> Vec<(isize, RECT, f32)> {
-    unsafe extern "system" fn each(
-        monitor: HMONITOR,
-        _: HDC,
-        _: *mut RECT,
-        data: LPARAM,
-    ) -> windows::core::BOOL {
-        // SAFETY: `data` is the Vec passed below, alive for the enumeration.
-        let list = unsafe { &mut *(data.0 as *mut Vec<(isize, RECT, f32)>) };
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: Read-only queries with valid out-pointers.
-        unsafe {
-            if GetMonitorInfoW(monitor, &mut info).as_bool() {
-                let (mut x, mut y) = (96u32, 96u32);
-                let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y);
-                list.push((
-                    screen::monitor_key(monitor),
-                    info.rcMonitor,
-                    x as f32 / 96.0,
-                ));
-            }
-        }
-        true.into()
-    }
-    let mut list: Vec<(isize, RECT, f32)> = Vec::new();
-    // SAFETY: The callback only writes into `list`.
-    unsafe {
-        let _ = EnumDisplayMonitors(
-            None,
-            None,
-            Some(each),
-            LPARAM(std::ptr::from_mut(&mut list) as isize),
-        );
-    }
-    list
+fn monitors() -> Vec<displays::Monitor> {
+    displays::list()
 }
 
 /// Gives `hwnd` the keyboard even though another app is in front: Windows
@@ -1831,17 +1794,22 @@ impl App {
     /// Creates, moves or removes screens to match the monitors.
     fn sync_screens(&mut self) -> Result<()> {
         let monitors = monitors();
-        let rects: Vec<RECT> = monitors.iter().map(|(_, rect, _)| *rect).collect();
+        let rects: Vec<RECT> = monitors.iter().map(displays::Monitor::rect).collect();
         self.screens
-            .retain(|s| monitors.iter().any(|(m, _, _)| *m == s.monitor));
-        for (monitor, rect, scale) in monitors {
-            if let Some(screen) = self.screens.iter_mut().find(|s| s.monitor == monitor) {
-                if screen.rect != rect || (screen.scale - scale).abs() > f32::EPSILON {
-                    screen.relocate(&self.gpu, rect, scale)?;
+            .retain(|s| monitors.iter().any(|m| m.key == s.monitor));
+        for monitor in monitors {
+            let rect = monitor.rect();
+            if let Some(screen) = self.screens.iter_mut().find(|s| s.monitor == monitor.key) {
+                screen.monitor_id.clone_from(&monitor.id);
+                screen.primary = monitor.primary;
+                if screen.rect != rect || (screen.scale - monitor.scale).abs() > f32::EPSILON {
+                    screen.relocate(&self.gpu, rect, monitor.scale)?;
                 }
             } else {
-                self.screens
-                    .push(Screen::new(&self.gpu, monitor, rect, scale)?);
+                let mut screen = Screen::new(&self.gpu, monitor.key, rect, monitor.scale)?;
+                screen.monitor_id = monitor.id;
+                screen.primary = monitor.primary;
+                self.screens.push(screen);
             }
         }
         // Which edges another monitor continues past.
@@ -1854,7 +1822,48 @@ impl App {
             screen.top_shared = rects.iter().any(|o| o.bottom == r.top && overlaps_h(o));
         }
         self.state.monitors = numbered(self.screens.iter().map(|s| s.monitor));
+        self.apply_bar_monitors();
         Ok(())
+    }
+
+    /// Applies `bar.monitors` to the screens: which ones draw, hit-test and
+    /// reserve the bar. Returns whether any screen changed.
+    fn apply_bar_monitors(&mut self) -> bool {
+        let monitors: Vec<(&str, bool)> = self
+            .screens
+            .iter()
+            .map(|s| (s.monitor_id.as_str(), s.primary))
+            .collect();
+        let shown = self.config.bar.monitors.visible(&monitors);
+        let mut changed = false;
+        for (screen, &show) in self.screens.iter_mut().zip(&shown) {
+            if screen.show_bar != show {
+                screen.show_bar = show;
+                screen.dirty = true;
+                changed = true;
+            }
+            if !show {
+                screen.bar_hovered = false;
+                screen.bar_state.clear();
+                if screen.bar_drop.is_some() || screen.desk_ghost.is_some() {
+                    screen.bar_drop = None;
+                    screen.desk_ghost = None;
+                    screen.dirty = true;
+                }
+            }
+        }
+        if changed {
+            self.mark_desks_dirty();
+        }
+        changed
+    }
+
+    /// Whether the screen at `monitor` shows the bar.
+    fn screen_shows_bar(&self, monitor: isize) -> bool {
+        self.screens
+            .iter()
+            .find(|s| s.monitor == monitor)
+            .is_some_and(|s| s.show_bar)
     }
 
     /// Keeps maximized windows inside the frame.
@@ -1869,11 +1878,21 @@ impl App {
         let border = self.config.border.thickness;
         for screen in &mut self.screens {
             let t = Tokens::for_scale(&self.config, screen.scale);
-            let bar = if self.config.bar.persistent {
+            let bar = if screen.show_bar && self.config.bar.persistent {
                 bar::width(t.bar_inner, border, t.padding.small)
             } else {
                 border
             };
+            // Only the strip under the bar itself stacks above another bar
+            // sharing the edge; the frame's other strips yield to it.
+            let bar_edge = (screen.show_bar && self.config.bar.persistent).then_some(
+                match self.config.bar.side {
+                    Side::Left => norbanner_shell::appbar::Edge::Left,
+                    Side::Right => norbanner_shell::appbar::Edge::Right,
+                    Side::Top => norbanner_shell::appbar::Edge::Top,
+                    Side::Bottom => norbanner_shell::appbar::Edge::Bottom,
+                },
+            );
             let s = screen.scale;
             let px = |v: f32| (v * s).round() as i32;
             let reserve = enabled.then(|| Reserve {
@@ -1894,7 +1913,7 @@ impl App {
                     _ => border,
                 }),
             });
-            screen.exclusive.set(screen.rect, reserve, force);
+            screen.exclusive.set(screen.rect, reserve, bar_edge, force);
         }
     }
 
@@ -1905,10 +1924,24 @@ impl App {
         // but a program that keeps resetting it gets its way for a minute
         // rather than a fight.
         let now = Instant::now();
-        if !self.config.general.reserve_space
-            || self
-                .reservation_repaired
-                .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+        if !self.config.general.reserve_space {
+            return;
+        }
+        // Strips another AppBar pushed inward go back to the edge once that
+        // bar's window is gone; while it still holds the edge this asks and
+        // does nothing.
+        let mut reseated = false;
+        for screen in &mut self.screens {
+            reseated |= screen.exclusive.reseat();
+        }
+        if reseated {
+            for desk in &mut self.desks {
+                desk.dirty = true;
+            }
+        }
+        if self
+            .reservation_repaired
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
             || self.reservation_paused.is_some_and(|until| now < until)
         {
             return;
@@ -2404,6 +2437,12 @@ impl App {
         };
         let wallpaper_changed = wallpaper(&config) != wallpaper(&self.config);
         self.config = config;
+        if !self.config.session.confirm_power && self.state.confirm_power.take().is_some() {
+            self.release_confirm_focus();
+        }
+        // Which screens show the bar may have changed; do it before the
+        // reservation below so a screen that lost its bar gets the space back.
+        self.apply_bar_monitors();
         if desktop_changed {
             self.desk_note = None;
             self.sync_desks();
@@ -3368,12 +3407,13 @@ impl App {
         let screen = &mut self.screens[i];
         let (w, h) = screen.placements.size;
         let bar = screen.placements.bar_width;
-        let on_bar = match self.config.bar.side {
-            Side::Left => lx < bar,
-            Side::Right => lx > w - bar,
-            Side::Top => ly < bar,
-            Side::Bottom => ly > h - bar,
-        };
+        let on_bar = screen.show_bar
+            && match self.config.bar.side {
+                Side::Left => lx < bar,
+                Side::Right => lx > w - bar,
+                Side::Top => ly < bar,
+                Side::Bottom => ly > h - bar,
+            };
         if on_bar || screen.is_fullscreen || !screen.scene_bare_frame(lx, ly) {
             return false;
         }
@@ -4435,8 +4475,103 @@ impl App {
 
     // ---- actions -------------------------------------------------------
 
+    /// A session action from the control centre, the launcher or IPC. Shut
+    /// down and restart ask first when `session.confirm_power` is on; once
+    /// confirmed (or when they do not ask) they run as they always did.
+    fn session_action(&mut self, action: shell_session::Action) {
+        // A request already waiting for its answer is not asked again, and no
+        // other session action runs behind the question.
+        if self.state.confirm_power.is_some() {
+            return;
+        }
+        self.perform(Action::CloseDrawers);
+        if self.config.session.confirm_power
+            && crate::modules::confirm::needs_confirmation(action)
+            && self.after_overlay.is_none()
+        {
+            self.state.confirm_power = Some(crate::modules::confirm::Confirm::new(action));
+            self.focus_confirm();
+            self.mark_all_dirty();
+            return;
+        }
+        self.run_session(action);
+    }
+
+    /// Gives the keyboard to the main screen (where the power confirmation's
+    /// card shows) so Esc and Enter reach it even when the control centre was
+    /// only hovered open; without a primary flag, the pointer's screen.
+    fn focus_confirm(&mut self) {
+        let Some(i) = self
+            .screens
+            .iter()
+            .position(|s| s.primary)
+            .or_else(|| self.pointer_screen())
+        else {
+            return;
+        };
+        let front = tracker::foreground_window();
+        if !self.screens.iter().any(|s| s.id() == front) {
+            self.previous_front = front;
+        }
+        let screen = &mut self.screens[i];
+        screen.set_activatable(true);
+        let (hwnd, id) = (screen.hwnd, screen.id());
+        self.keyboard = Some(id);
+        take_focus(hwnd);
+    }
+
+    /// Lets the keyboard go back to the app it came from when the
+    /// confirmation closes.
+    fn release_confirm_focus(&mut self) {
+        for screen in &mut self.screens {
+            screen.set_activatable(false);
+        }
+        self.keyboard = None;
+        self.return_focus();
+    }
+
+    /// Does a session action now: its Game Over screen first when the
+    /// shutdown animation is on, then Windows' own action.
+    fn run_session(&mut self, action: shell_session::Action) {
+        use crate::modules::overlay::{Farewell, Overlay};
+        let farewell = match action {
+            shell_session::Action::Shutdown => Some(Farewell::Shutdown),
+            shell_session::Action::Reboot => Some(Farewell::Restart),
+            shell_session::Action::Logout => Some(Farewell::Logout),
+            shell_session::Action::Sleep | shell_session::Action::Hibernate => {
+                Some(Farewell::Sleep)
+            }
+            shell_session::Action::Lock => None,
+        };
+        if let Some(farewell) = farewell
+            && self.config.appearance.shutdown_animation
+            && self.after_overlay.is_none()
+        {
+            self.after_overlay = Some(action);
+            self.state.overlay = Some(Overlay::Bye(Instant::now(), farewell));
+            self.mark_all_dirty();
+            return;
+        }
+        if let Err(error) = shell_session::run_with_window(action, self.control) {
+            norbanner_shell::log::line(&format!("session action failed: {error}"));
+        }
+    }
+
     pub fn perform(&mut self, action: Action) {
         let now = Instant::now();
+        // While the power confirmation shows, only its own answers act: clicks
+        // and shortcuts must not reach the UI behind it.
+        if self.state.confirm_power.is_some()
+            && !matches!(
+                action,
+                Action::ConfirmPower
+                    | Action::CancelPower
+                    | Action::IgnoreClick
+                    | Action::Session(_)
+            )
+        {
+            return;
+        }
         match action {
             Action::ToggleLauncher => self.toggle_launcher(),
             Action::ToggleSession => self.toggle_session(),
@@ -4591,33 +4726,21 @@ impl App {
                 self.launcher.selected = index.min(self.launcher.items.len().saturating_sub(1));
                 self.mark_all_dirty();
             }
-            Action::Session(action) => {
-                self.perform(Action::CloseDrawers);
-                // Ending the session: its Game Over screen first, then the
-                // action.
-                use crate::modules::overlay::{Farewell, Overlay};
-                let farewell = match action {
-                    shell_session::Action::Shutdown => Some(Farewell::Shutdown),
-                    shell_session::Action::Reboot => Some(Farewell::Restart),
-                    shell_session::Action::Logout => Some(Farewell::Logout),
-                    shell_session::Action::Sleep | shell_session::Action::Hibernate => {
-                        Some(Farewell::Sleep)
-                    }
-                    shell_session::Action::Lock => None,
-                };
-                if let Some(farewell) = farewell
-                    && self.config.appearance.shutdown_animation
-                    && self.after_overlay.is_none()
-                {
-                    self.after_overlay = Some(action);
-                    self.state.overlay = Some(Overlay::Bye(Instant::now(), farewell));
-                    self.mark_all_dirty();
+            Action::Session(action) => self.session_action(action),
+            Action::ConfirmPower => {
+                let Some(pending) = self.state.confirm_power.take() else {
                     return;
-                }
-                if let Err(error) = shell_session::run_with_window(action, self.control) {
-                    norbanner_shell::log::line(&format!("session action failed: {error}"));
+                };
+                self.release_confirm_focus();
+                self.run_session(pending.action);
+            }
+            Action::CancelPower => {
+                if self.state.confirm_power.take().is_some() {
+                    self.release_confirm_focus();
+                    self.mark_all_dirty();
                 }
             }
+            Action::IgnoreClick => {}
             Action::TimerStart(minutes) => {
                 let total = Duration::from_secs(u64::from(minutes) * 60);
                 self.state.timer = Some(crate::state::Countdown {
@@ -5029,6 +5152,27 @@ impl App {
                 }
                 // Fresh levels as it opens; its worker rebuilds the session
                 // cache when the default sound device has changed.
+                self.mixer_asked = None;
+                if opened {
+                    self.request_mixer_refresh(Instant::now());
+                }
+            }
+            Action::OpenVolumeMixer => {
+                // The bar's volume icon with its mixer option on: the sliders
+                // come out on the pointer's screen and the mixer toggles
+                // beside them (a second click closes it), as ToggleMixer with
+                // the OSD showing.
+                self.show_osd();
+                let (scale, now) = (self.config.appearance.anim(), Instant::now());
+                let mut opened = false;
+                if let Some(i) = self.pointer_screen() {
+                    let screen = &mut self.screens[i];
+                    let open = !screen.mixer.wanted;
+                    screen.mixer.set(open, scale, now);
+                    screen.dirty = true;
+                    opened = open;
+                }
+                // Fresh levels as it opens, as ToggleMixer does.
                 self.mixer_asked = None;
                 if opened {
                     self.request_mixer_refresh(Instant::now());
@@ -5503,6 +5647,22 @@ impl App {
 
     pub fn handle(&mut self, event: Event) {
         let now = Instant::now();
+        let confirming = self.state.confirm_power.is_some();
+        // While the power confirmation shows, desktop windows stay out of the
+        // way: the modal on the screens owns the pointer.
+        if confirming {
+            let on_desk = match &event {
+                Event::MouseMove { hwnd, .. }
+                | Event::MouseDown { hwnd, .. }
+                | Event::MouseUp { hwnd, .. }
+                | Event::Wheel { hwnd, .. }
+                | Event::Deactivated { hwnd } => self.desk_index(*hwnd).is_some(),
+                _ => false,
+            };
+            if on_desk {
+                return;
+            }
+        }
         // The desktop's own windows.
         match event {
             Event::MouseMove { hwnd, x, y } if let Some(i) = self.desk_index(hwnd) => {
@@ -5521,20 +5681,34 @@ impl App {
             Event::Deactivated { hwnd } if self.desk_index(hwnd).is_some() => {
                 return self.finish_note();
             }
-            Event::Key { vk, ctrl, .. } if self.note_key(vk, ctrl) => return,
-            Event::Char(c) if self.note_char(c) => return,
+            Event::Key { vk, ctrl, .. } if !confirming && self.note_key(vk, ctrl) => return,
+            Event::Char(c) if !confirming && self.note_char(c) => return,
             _ => {}
         }
         match event {
+            // The power confirmation owns the input: shortcuts and typing do
+            // not reach the UI behind it. Enter and Escape are handled by
+            // `key`, and pointer events land on the modal's own hits.
+            Event::SuperTap
+            | Event::Hotkey(_)
+            | Event::Workspace(_)
+            | Event::AppKey { .. }
+            | Event::WinKey(_)
+            | Event::VolumeKey(_)
+            | Event::LanguageKey(_)
+            | Event::Char(_)
+                if confirming => {}
             Event::MouseMove { hwnd, x, y } => {
                 if let Some(i) = self.screen_index(hwnd) {
                     let (lx, ly) = self.screens[i].to_logical(x, y);
-                    if let Some(drag) = self.screens[i].drag {
-                        self.slide(drag, lx, ly);
+                    if !confirming {
+                        if let Some(drag) = self.screens[i].drag {
+                            self.slide(drag, lx, ly);
+                        }
+                        self.drag_pin(i, lx, ly);
+                        self.drag_to_bar(i, lx, ly);
+                        self.drag_from_shelf(i, lx, ly);
                     }
-                    self.drag_pin(i, lx, ly);
-                    self.drag_to_bar(i, lx, ly);
-                    self.drag_from_shelf(i, lx, ly);
                     self.pointer_moved(i, Some((lx, ly)));
                 }
             }
@@ -5546,6 +5720,18 @@ impl App {
                 let screen = &mut self.screens[i];
                 screen.pointer = Some((lx, ly));
                 if right {
+                    return;
+                }
+                if confirming {
+                    // Only the confirmation's own hits answer while it shows.
+                    let hit = screen
+                        .hit_at(lx, ly, |k| matches!(k, HitKind::Click(_)))
+                        .cloned();
+                    screen.pressed = match hit.map(|h| h.kind) {
+                        Some(HitKind::Click(action)) => Some(action),
+                        _ => None,
+                    };
+                    screen.dirty = true;
                     return;
                 }
                 let hit = screen
@@ -5627,6 +5813,32 @@ impl App {
                     return;
                 };
                 let (lx, ly) = self.screens[i].to_logical(x, y);
+                if confirming {
+                    // The modal owns the pointer: let go of any drag and only
+                    // answer its own buttons and scrim.
+                    let screen = &mut self.screens[i];
+                    screen.drag = None;
+                    screen.shelf_drag = None;
+                    screen.bar_drop = None;
+                    screen.desk_ghost = None;
+                    screen.launch_drag = None;
+                    screen.pin_drag = None;
+                    let pressed = screen.pressed.take();
+                    screen.dirty = true;
+                    let released = screen
+                        .hit_at(lx, ly, |k| matches!(k, HitKind::Click(_)))
+                        .and_then(|h| match &h.kind {
+                            HitKind::Click(action) => Some(action.clone()),
+                            _ => None,
+                        });
+                    if !right
+                        && let (Some(pressed), Some(released)) = (pressed, released)
+                        && pressed == released
+                    {
+                        self.perform(pressed);
+                    }
+                    return;
+                }
                 let screen = &mut self.screens[i];
                 screen.drag = None;
                 screen.shelf_drag = None;
@@ -5694,6 +5906,9 @@ impl App {
                 let Some(i) = self.screen_index(hwnd) else {
                     return;
                 };
+                if confirming {
+                    return;
+                }
                 let screen = &self.screens[i];
                 // Wheel coordinates are screen coordinates.
                 let (lx, ly) = screen.to_logical(x - screen.rect.left, y - screen.rect.top);
@@ -6143,6 +6358,16 @@ impl App {
     }
 
     fn key(&mut self, vk: u16, ctrl: bool, shift: bool, win: bool) {
+        // The confirmation owns the keyboard while it shows: Enter confirms,
+        // Escape cancels, and nothing else reaches the UI behind it.
+        if self.state.confirm_power.is_some() {
+            if vk == VK_ESCAPE.0 {
+                self.perform(Action::CancelPower);
+            } else if vk == VK_RETURN.0 {
+                self.perform(Action::ConfirmPower);
+            }
+            return;
+        }
         // Windows owns Win+Arrow for Snap and virtual desktop navigation.
         // Do not let an active keyboard drawer treat those arrows as UI input.
         if is_windows_arrow(vk, win) {
@@ -6668,6 +6893,7 @@ impl App {
     fn rest(&mut self) {
         let now = Instant::now();
         let open = self.state.overlay.is_some()
+            || self.state.confirm_power.is_some()
             || self.screens.iter().any(|s| {
                 s.launcher.wanted || s.dashboard.wanted || s.session.wanted || s.animating(now)
             });
@@ -6892,6 +7118,10 @@ impl App {
 
     /// Opens and closes the drawers that follow the pointer.
     fn hover(&mut self, now: Instant) {
+        // The power confirmation covers the shell: nothing opens behind it.
+        if self.state.confirm_power.is_some() {
+            return;
+        }
         let config = &self.config;
         let scale = config.appearance.anim();
         let rounding = config.border.rounding;
@@ -7242,8 +7472,9 @@ impl App {
             ) {
                 screen.dirty = true;
             }
-            // A non-persistent bar slides out on hover.
-            if !config.bar.persistent && config.bar.show_on_hover {
+            // A non-persistent bar slides out on hover, only where this
+            // screen shows the bar at all.
+            if screen.show_bar && !config.bar.persistent && config.bar.show_on_hover {
                 let reach = if screen.bar_hovered {
                     full_bar
                 } else {
@@ -7262,6 +7493,9 @@ impl App {
                     screen.bar_hovered = hovered;
                     screen.dirty = true;
                 }
+            } else if screen.bar_hovered {
+                screen.bar_hovered = false;
+                screen.dirty = true;
             }
         }
         if wanted_keyboard {
@@ -7413,6 +7647,7 @@ impl App {
         }
         // The intro or the Game Over: every screen, every frame, until it
         // ends; then the session action it was waiting for.
+        let confirming = self.state.confirm_power.is_some();
         if let Some(overlay) = self.state.overlay {
             if overlay.done(now) {
                 match self.after_overlay.take() {
@@ -7433,16 +7668,30 @@ impl App {
                 }
             }
             for screen in &mut self.screens {
-                screen.covered = self.state.overlay.is_some();
+                screen.covered = self.state.overlay.is_some() || confirming;
                 screen.dirty = true;
             }
-            // Enter and Space press PLAY only while Star Play waits.
-            crate::hotkeys::set_star_play(self.state.overlay.is_some_and(|o| o.waiting(now)));
+            // Enter and Space press PLAY only while Star Play waits and no
+            // power confirmation covers it.
+            crate::hotkeys::set_star_play(
+                !confirming && self.state.overlay.is_some_and(|o| o.waiting(now)),
+            );
             animating |= self.state.overlay.is_some();
-            if self.state.overlay.is_none() {
-                for screen in &mut self.screens {
-                    screen.covered = false;
-                }
+        }
+        // The power confirmation keeps every screen covered and redrawing
+        // while it shows: its scrim, fade and hovered buttons.
+        if confirming {
+            for screen in &mut self.screens {
+                screen.covered = true;
+                screen.dirty = true;
+            }
+            animating = true;
+        }
+        // Neither the intro/Game Over nor the confirmation shows: the screens
+        // own only their frame and hits again.
+        if self.state.overlay.is_none() && !confirming {
+            for screen in &mut self.screens {
+                screen.covered = false;
             }
         }
         // The window panel's player: its bars move with the song.
@@ -7490,6 +7739,7 @@ impl App {
                 at.elapsed() < crate::modules::battery::PLUG_SHOWN + Duration::from_millis(150)
             })
             || self.state.notice.is_some()
+            || self.state.confirm_power.is_some()
             || self.state.wifi.scanning
             || self.state.wifi.joining.is_some()
             || self.state.bt_panel.searching
