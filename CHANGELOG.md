@@ -6,17 +6,31 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+
 ## [0.2.10]
 
 ### English
 
 - **Fork release based on upstream v0.2.9**: brings in upstream shell updates, including liquid-glass rendering improvements, desktop glass folders, live wallpaper integration, and refinements to widgets and window previews.
 - **Desktop and shell reliability**: includes synchronized desktop-item, wallpaper, shell recovery, and rendering changes.
+- **A bar for each monitor**: with several monitors, each bar shows only the apps open on its own, plus the pinned ones. Win+number opens the apps of the bar where the pointer is. To see every app on every bar as before, turn off "Each monitor shows its apps" in the settings.
+- **Move windows between monitors**: right-click an app and choose the monitor, or "Bring to this monitor", or press the monitor's number in the panel with the app's windows. A window keeps its place and fits the other screen, and a maximized one stays maximized.
+- **The apps that do not fit**: when more apps are open than the bar shows, a button under the folders' "+" says how many are left and shows them.
+- **The drip stays in its widget**: its drops fade out at the widget's foot and no longer fill the screen.
+- **A still avatar**: the bar's and the session panel's avatar no longer pulse.
+- **Less work in the background**: the sound is analysed for the desktop's visualizer only while the desktop shows.
 
 ### Español
 
 - **Versión del fork basada en upstream v0.2.9**: incorpora actualizaciones del shell original, incluidas mejoras del cristal líquido, carpetas de cristal en el escritorio, integración de fondos animados y ajustes de widgets y vistas previas de ventanas.
 - **Fiabilidad del escritorio y del shell**: incluye cambios sincronizados en elementos del escritorio, fondos, recuperación del shell y renderizado.
+- **Una barra para cada monitor**: con varios monitores, cada barra muestra solo las apps abiertas en el suyo, más las fijadas. Win+número abre las apps de la barra donde está el ratón. Para ver todas las apps en todas las barras, como antes, desactiva «Cada monitor muestra sus apps» en los ajustes.
+- **Mover ventanas entre monitores**: haz clic derecho en una app y elige el monitor, o «Traer a este monitor», o pulsa el número del monitor en el panel con las ventanas de la app. La ventana conserva su lugar y se ajusta a la otra pantalla, y una maximizada sigue maximizada.
+- **Las apps que no caben**: cuando hay más apps abiertas de las que muestra la barra, un botón bajo el «+» de las carpetas dice cuántas faltan y las muestra.
+- **El goteo se queda en su widget**: las gotas se desvanecen al pie del widget y ya no llenan la pantalla.
+- **Un avatar quieto**: el avatar de la barra y el del panel de sesión ya no tienen pulso.
+- **Menos trabajo en segundo plano**: el sonido se analiza para el visualizador del escritorio solo mientras se ve el escritorio.
+
 
 ## [0.2.9]
 
