@@ -6,6 +6,18 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.2.10]
+
+### English
+
+- **Fork release based on upstream v0.2.9**: brings in upstream shell updates, including liquid-glass rendering improvements, desktop glass folders, live wallpaper integration, and refinements to widgets and window previews.
+- **Desktop and shell reliability**: includes synchronized desktop-item, wallpaper, shell recovery, and rendering changes.
+
+### Español
+
+- **Versión del fork basada en upstream v0.2.9**: incorpora actualizaciones del shell original, incluidas mejoras del cristal líquido, carpetas de cristal en el escritorio, integración de fondos animados y ajustes de widgets y vistas previas de ventanas.
+- **Fiabilidad del escritorio y del shell**: incluye cambios sincronizados en elementos del escritorio, fondos, recuperación del shell y renderizado.
+
 ## [0.2.9]
 
 ### English
