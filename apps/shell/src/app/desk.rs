@@ -494,13 +494,15 @@ impl App {
                 .widgets
                 .iter()
                 .any(|w| w.kind == "lyrics" && w.style == "beautiful");
-        // A video wallpaper plays as smoothly as the screen allows.
+        // Redrawing every desktop layer includes all widgets and glass.
+        // 30 FPS keeps video smooth while avoiding a full-screen redraw at
+        // 60 FPS, which can make interaction and desktop updates stutter.
         let video = self
             .live
             .as_ref()
             .is_some_and(|l| matches!(l, crate::live_wallpaper::Live::Video(_)) && l.moving());
         let every = if video {
-            16
+            33
         } else {
             self.config.appearance.frame_ms(smooth)
         };

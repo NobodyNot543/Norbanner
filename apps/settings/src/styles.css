@@ -586,7 +586,7 @@ page::before {
   display: grid; place-items: center; background: var(--m3-primary); color: var(--m3-on-primary);
 }
 .wallpaper-name {
-  position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: #fff;
+  position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: var(--m3-on-surface);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 .wallpaper-choice-wide { grid-column: 1 / -1; }
@@ -704,6 +704,9 @@ page::before {
   .card-title { letter-spacing: 0.08em; }
   .update { margin: 0 18px 10px; }
   .error { margin: 0 18px; }
+}
+@media (max-width: 520px) {
+  .dashboard-sections { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

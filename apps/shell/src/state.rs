@@ -250,6 +250,8 @@ pub struct SystemState {
     pub previews: HashMap<isize, (u64, Arc<IconImage>)>,
     /// The playing song's synced lyrics, while the lyrics island is on.
     pub lyrics: Option<LyricsView>,
+    /// A synced-lyrics lookup is in progress for the visible player.
+    pub lyrics_loading: bool,
     pub usage: Usage,
     pub user_name: String,
     pub avatar: Option<Arc<IconImage>>,

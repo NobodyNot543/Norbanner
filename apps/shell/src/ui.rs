@@ -20,10 +20,8 @@ use crate::{
 pub enum Slider {
     Volume,
     Brightness(isize),
-    /// Playback position, as a fraction of the active track. Nothing draws
-    /// a seek bar since the Media page left the dashboard; the player keeps
-    /// the ability for the next one.
-    #[expect(dead_code, reason = "no seek bar is drawn at the moment")]
+    /// Playback position, as a fraction of the active track, used by the
+    /// Dashboard media controls.
     MediaSeek,
     /// An app's volume in the mixer (its `MixerEntry::id`).
     App(u64),
@@ -83,7 +81,7 @@ pub fn liquid(tint: f32, colour: Color) -> Liquid {
         behind: None,
         bezel: 22.0,
         depth: 40.0,
-        blur: 5.0,
+        blur: 10.0,
         tint: tint.clamp(0.0, 1.0),
         frame: 1.0,
         clear: false,

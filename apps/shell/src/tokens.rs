@@ -134,4 +134,22 @@ mod tests {
         assert!((density(1.5) * 1.5 - 1.25).abs() < 1e-4);
         assert_eq!(density(3.0), 0.7);
     }
+
+    #[test]
+    fn dashboard_scale_resizes_all_dashboard_tokens_together() {
+        let mut compact = Config::default();
+        compact.dashboard.scale = 0.7;
+        let mut enlarged = Config::default();
+        enlarged.dashboard.scale = 1.5;
+
+        let compact = Tokens::for_dashboard(&compact, 1.0);
+        let enlarged = Tokens::for_dashboard(&enlarged, 1.0);
+
+        assert!(compact.font.normal < enlarged.font.normal);
+        assert!(compact.padding.large < enlarged.padding.large);
+        assert!(compact.spacing.medium < enlarged.spacing.medium);
+        assert!(compact.dash_date_width < enlarged.dash_date_width);
+        assert!(compact.dash_media_width < enlarged.dash_media_width);
+        assert!(compact.dash_cover < enlarged.dash_cover);
+    }
 }

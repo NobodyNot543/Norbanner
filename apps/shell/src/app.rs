@@ -3181,7 +3181,12 @@ impl App {
     /// Whether lyrics are looked up for the island, the visible Media page,
     /// or a desktop widget that needs them.
     fn lyrics_wanted(&self) -> bool {
-        self.config.dashboard.lyrics || self.desk_wants_lyrics()
+        self.config.dashboard.lyrics
+            || self.desk_wants_lyrics()
+            || self.screens.iter().any(|screen| {
+                screen.dashboard.wanted
+                    && screen.dash_state.page == crate::modules::dashboard::Page::Media
+            })
     }
 
     /// The menu of where `song`'s lyrics come from: the services that have
@@ -3322,6 +3327,8 @@ impl App {
             _ => None,
         };
         let waiting = track.is_some() && self.lyrics.is_some() && looked.is_none();
+        let loading_changed = self.state.lyrics_loading != waiting;
+        self.state.lyrics_loading = waiting;
         let lines = looked.flatten();
         let timeline = track.and_then(|track| track.timeline);
         let (Some(lines), Some(song)) = (lines, song) else {
@@ -3336,7 +3343,7 @@ impl App {
                     let _ = KillTimer(Some(self.control), TIMER_LYRICS);
                 }
             }
-            if self.state.lyrics.take().is_some() {
+            if self.state.lyrics.take().is_some() || loading_changed {
                 self.mark_all_dirty();
             }
             return;
@@ -3361,7 +3368,7 @@ impl App {
             .map_or(0, |(i, position)| {
                 norbanner_core::lyrics::words_at(&lines[i], position)
             });
-        let mut dirty = false;
+        let mut dirty = loading_changed;
         match &mut self.state.lyrics {
             Some(view) if Arc::ptr_eq(&view.lines, &lines) => {
                 if view.current != current {

@@ -171,11 +171,11 @@ impl Palette {
     #[must_use]
     pub fn liquid(self, dark: bool) -> Self {
         let white = Color::rgba(1.0, 1.0, 1.0, 1.0);
-        let light = white.mix(self.primary, if dark { 0.10 } else { 0.04 });
+        let light = white.mix(self.primary, if dark { 0.10 } else { 0.08 });
         let steps = if dark {
             [0.04, 0.06, 0.09, 0.13, 0.17]
         } else {
-            [0.18, 0.24, 0.32, 0.42, 0.52]
+            [0.08, 0.12, 0.16, 0.20, 0.25]
         };
         let ink = if dark {
             white

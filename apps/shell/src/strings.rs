@@ -1693,7 +1693,82 @@ const WORDS: &[(&str, [&str; 4])] = &[
         "weather_retry",
         ["Try again", "Reintentar", "Réessayer", "Tentar de novo"],
     ),
+    ("tab_dashboard", ["Home", "Inicio", "Accueil", "Início"]),
+    ("tab_media", ["Media", "Medios", "Média", "Mídia"]),
+    ("tab_performance", ["Perf.", "Rend.", "Perf.", "Desemp."]),
+    (
+        "performance_title",
+        ["Performance", "Rendimiento", "Performances", "Desempenho"],
+    ),
+    (
+        "network_activity",
+        [
+            "Network activity",
+            "Actividad de red",
+            "Activité réseau",
+            "Atividade de rede",
+        ],
+    ),
+    (
+        "network_rx",
+        ["Download", "Descarga", "Téléchargement", "Download"],
+    ),
+    ("network_tx", ["Upload", "Subida", "Envoi", "Upload"]),
+    (
+        "network_traffic_history",
+        [
+            "Recent traffic",
+            "Tráfico reciente",
+            "Trafic récent",
+            "Tráfego recente",
+        ],
+    ),
+    (
+        "logical_threads",
+        ["Threads", "Procesos", "Threads", "Threads"],
+    ),
+    ("system_uptime", ["Uptime", "Activo", "Durée", "Ligado"]),
     ("tab_weather", ["Weather", "Tiempo", "Météo", "Tempo"]),
+    (
+        "tab_workspaces",
+        ["Spaces", "Espacios", "Espaces", "Espaços"],
+    ),
+    (
+        "tab_terminal",
+        ["Terminal", "Terminal", "Terminal", "Terminal"],
+    ),
+    ("tab_terminal_short", ["Term.", "Term.", "Term.", "Term."]),
+    (
+        "terminal_hint",
+        [
+            "Choose a shell to open",
+            "Elige una terminal para abrir",
+            "Choisissez un terminal à ouvrir",
+            "Escolha um terminal para abrir",
+        ],
+    ),
+    (
+        "terminal_windows",
+        [
+            "Windows Terminal",
+            "Windows Terminal",
+            "Windows Terminal",
+            "Windows Terminal",
+        ],
+    ),
+    (
+        "terminal_powershell",
+        ["PowerShell", "PowerShell", "PowerShell", "PowerShell"],
+    ),
+    (
+        "terminal_cmd",
+        [
+            "Command Prompt",
+            "Símbolo del sistema",
+            "Invite de commandes",
+            "Prompt de Comando",
+        ],
+    ),
     ("workspace", ["Workspace", "Espacio", "Espace", "Espaço"]),
     (
         "weather_loading",
@@ -2264,6 +2339,15 @@ const WORDS: &[(&str, [&str; 4])] = &[
             "Mostrar iconos del escritorio",
             "Afficher les icônes du bureau",
             "Mostrar ícones da área de trabalho",
+        ],
+    ),
+    (
+        "lyrics_searching",
+        [
+            "Searching for synced lyrics…",
+            "Buscando letra sincronizada…",
+            "Recherche de paroles synchronisées…",
+            "Procurando letras sincronizadas…",
         ],
     ),
     (

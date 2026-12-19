@@ -208,6 +208,10 @@ pub fn show_shell(
             let _ = shell.QueryContextMenu(menu, 0, 1, OURS - 1, flags);
             ACTIVE.with(|active| *active.borrow_mut() = shell.cast::<IContextMenu2>().ok());
             let theirs = read(menu);
+            let theirs = match target {
+                ShellTarget::Item(_) | ShellTarget::Items(_) => compact_file_menu(theirs),
+                ShellTarget::Background => theirs,
+            };
             if !items.is_empty() && !theirs.is_empty() {
                 items.push(Node::separator());
             }
@@ -363,6 +367,72 @@ unsafe fn read(menu: HMENU) -> Vec<Node> {
     items
 }
 
+/// Keeps common file actions at the top level and moves shell-extension
+/// commands into one submenu. Command IDs and lazy submenu handles are
+/// preserved, so the original Windows handlers still execute unchanged.
+fn compact_file_menu(items: Vec<Node>) -> Vec<Node> {
+    fn is_primary(label: &str) -> bool {
+        let label = label.trim().to_lowercase();
+        [
+            "open",
+            "открыть",
+            "open with",
+            "открыть с помощью",
+            "cut",
+            "вырезать",
+            "copy",
+            "копировать",
+            "rename",
+            "переименовать",
+            "delete",
+            "удалить",
+            "share",
+            "поделиться",
+            "properties",
+            "свойства",
+            "copy as path",
+            "копировать как путь",
+        ]
+        .iter()
+        .any(|prefix| label == *prefix || label.starts_with(&format!("{prefix} ")))
+    }
+
+    let mut primary = Vec::new();
+    let mut additional = Vec::new();
+    for item in items {
+        if item.separator {
+            if !primary.is_empty() && !primary.last().is_some_and(|node: &Node| node.separator) {
+                primary.push(Node::separator());
+            }
+            if !additional.is_empty()
+                && !additional.last().is_some_and(|node: &Node| node.separator)
+            {
+                additional.push(Node::separator());
+            }
+        } else if is_primary(&item.label) {
+            primary.push(item);
+        } else {
+            additional.push(item);
+        }
+    }
+    while primary.last().is_some_and(|node| node.separator) {
+        primary.pop();
+    }
+    while additional.last().is_some_and(|node| node.separator) {
+        additional.pop();
+    }
+    if !additional.is_empty() {
+        if !primary.is_empty() {
+            primary.push(Node::separator());
+        }
+        primary.push(Node {
+            children: additional,
+            ..Node::item(0, "Дополнительные действия")
+        });
+    }
+    primary
+}
+
 /// A menu label as shown: `&` keys removed (`&&` is a real `&`), and no
 /// shortcut text after a tab.
 fn clean(label: &str) -> String {
@@ -385,6 +455,24 @@ fn clean(label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_menu_moves_uncommon_shell_actions_into_submenu() {
+        let compact = compact_file_menu(vec![
+            Node::item(1, "Open"),
+            Node::item(2, "Open with"),
+            Node::separator(),
+            Node::item(3, "Edit with Designer"),
+            Node::item(4, "PowerRename"),
+        ]);
+        assert_eq!(compact.len(), 4);
+        assert_eq!(compact[0].id, 1);
+        assert_eq!(compact[1].id, 2);
+        assert_eq!(compact[3].label, "Дополнительные действия");
+        assert_eq!(compact[3].children.len(), 2);
+        assert_eq!(compact[3].children[0].id, 3);
+        assert_eq!(compact[3].children[1].id, 4);
+    }
 
     #[test]
     fn labels_lose_their_keys_and_shortcuts() {
