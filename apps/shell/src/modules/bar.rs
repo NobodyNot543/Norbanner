@@ -43,8 +43,6 @@ pub struct BarState {
     pub keyboard: Option<Rect>,
     /// The battery icon last frame, for the battery panel.
     pub battery: Option<Rect>,
-    /// The keyboard-layout indicator last frame.
-    pub keyboard_layout: Option<Rect>,
     /// The power button (the user's picture) last frame, for the session
     /// bubble.
     pub power: Option<Rect>,
@@ -69,7 +67,6 @@ impl Default for BarState {
             bluetooth: None,
             keyboard: None,
             battery: None,
-            keyboard_layout: None,
             power: None,
             power_room: 0.0,
             folder_tiles: Vec::new(),
@@ -202,16 +199,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     };
     let spacing = t.spacing.medium;
     let centered = ui.config.bar.centered;
-    // Liquid glass: a bar along the whole edge is one long pane, its items
-    // clear of the pane's round ends.
-    let pane = !centered && ui.p.glass.is_some();
-    let card = panes(ui);
-    let edge = ui.config.border.thickness.max(4.0);
-    let v_padding = if card {
-        edge + t.padding.large
-    } else {
-        t.padding.large * if pane { 2.0 } else { 1.0 }
-    };
+    let v_padding = t.padding.large;
     let music_len = if entries.iter().any(|e| matches!(e, Entry::Music)) {
         music_length(ui, vertical)
     } else {
@@ -331,55 +319,9 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     state.bluetooth = None;
     state.keyboard = None;
     state.battery = None;
-    state.keyboard_layout = None;
     state.power = None;
-    // Keep the centred bar on one continuous glass island in both themes.
-    // A clear frame can expose a dark wallpaper underneath light-mode ink;
-    // the island gives every item a consistent surface and readable contrast.
-    let island = centered;
-    if card {
-        // One pane of the menus' glass under all of it, as long as the
-        // frame's inside.
-        let (start, length) = along.span(bar);
-        let pane = along.rect(
-            (start + edge, length - edge * 2.0),
-            (cross_start + 4.0, cross_len - 8.0),
-        );
-        menu_glass(ui, pane, 14.0, false);
-    } else if let Some(first) = island.then(|| slots.iter().flatten().next()).flatten() {
-        // The items in the middle, on a soft glass island.
-        let used = layout::needed(&items, spacing);
-        let pad = t.padding.large;
-        let island = along.rect(
-            (first.0 - pad, used + pad * 2.0),
-            (cross - pad * 0.5, inner + pad),
-        );
-        glass_island(ui, island);
-    } else if pane {
-        let pad = t.padding.large;
-        let (start, length) = along.span(bar);
-        let island = along.rect(
-            (start + pad, length - pad * 2.0),
-            (cross - pad * 0.5, inner + pad),
-        );
-        glass_island(ui, island);
-    }
-    // The groups' panes all at once, before anything on them: each time
-    // glass follows Direct2D's drawing, that has to be finished first.
-    if card {
-        for (entry, slot) in entries.iter().zip(&slots) {
-            let Some(slot) = *slot else { continue };
-            let rect = along.rect(slot, (cross, inner));
-            let round = rect.w.min(rect.h) / 2.0;
-            let radius = match entry {
-                Entry::Workspaces => group_radius(&t, rect),
-                Entry::StatusIcons => round,
-                Entry::Music if !vertical && ui.state.media.is_some() => round,
-                _ => continue,
-            };
-            menu_glass(ui, rect, radius, true);
-        }
-    }
+    // The items sit in the frame itself, whole or gathered in the middle:
+    // the bar is one with it, with no pane, edge or island of its own.
     for (entry, slot) in entries.iter().zip(&slots) {
         let Some(slot) = *slot else { continue };
         let rect = along.rect(slot, (cross, inner));
@@ -409,48 +351,6 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
 /// read as tiles.
 fn group_radius(t: &crate::tokens::Tokens, rect: Rect) -> f32 {
     t.rounding.medium.min(rect.w / 2.0)
-}
-
-/// Whether the bar and its groups are panes of the menus' glass.
-fn panes(ui: &Ui) -> bool {
-    ui.config.theme.glass_frame == "pane" && ui.p.glass.is_some()
-}
-
-/// A pane of the same glass as the menus, as solid as the bar is asked to
-/// be, with or without (`rim`) its line of light; `false` when the bar is not made of it.
-fn menu_glass(ui: &mut Ui, r: Rect, radius: f32, rim: bool) -> bool {
-    if !panes(ui) {
-        return false;
-    }
-    let whole = ui.p.glass.clone();
-    if let Some((look, _)) = &mut ui.p.glass {
-        // Softened all over, as the menus are, not just along the edge.
-        look.behind = look.wallpaper.clone();
-        look.rimless = !rim;
-        look.pane = 1.0 - ui.config.theme.frame_transparency.clamp(0.0, 1.0);
-    }
-    let drawn = ui.p.lens(r, radius);
-    ui.p.glass = whole;
-    drawn
-}
-
-/// A soft glass island (as macOS's dock): a light frosted pill, a light
-/// top edge and a thin rim.
-fn glass_island(ui: &mut Ui, r: Rect) {
-    let pal = *ui.pal;
-    let radius = r.w.min(r.h) / 2.0;
-    if ui.p.lens(r, radius) {
-        return;
-    }
-    ui.p.glow(r, radius, pal.shadow.with_alpha(0.25), 12.0);
-    let light = 0.2126 * pal.surface.r + 0.7152 * pal.surface.g + 0.0722 * pal.surface.b >= 0.5;
-    let (tint, top, bottom, rim) = if light {
-        (pal.surface, 0.28, 0.18, pal.outline.with_alpha(0.22))
-    } else {
-        (pal.on_surface, 0.10, 0.04, Color::rgba(1.0, 1.0, 1.0, 0.14))
-    };
-    ui.p.rect_vgradient(r, radius, tint.with_alpha(top), tint.with_alpha(bottom));
-    ui.p.outline(r, radius, 1.0, rim);
 }
 
 /// How long the music item is: its cover, words and button along a top or
@@ -529,11 +429,7 @@ fn music(ui: &mut Ui, rect: Rect, along: Along) {
         return;
     }
     // A soft glass pill under it all; it lights up under the pointer.
-    let lit = match (panes(ui), hovered) {
-        (true, false) => 0.0,
-        (false, true) => 0.12,
-        _ => 0.06,
-    };
+    let lit = if hovered { 0.12 } else { 0.06 };
     ui.p.rect(rect, rect.h / 2.0, pal.on_surface.with_alpha(lit));
     let art = cover.inset(side * 0.12);
     draw_cover(ui, art);
@@ -748,9 +644,7 @@ fn workspaces(ui: &mut Ui, rect: Rect, state: &mut BarState, fit: Fit, along: Al
     let (a, b) = accents(ui);
     let scale = ui.config.appearance.anim();
     // Squarer than a pill, so the tiles inside read as tiles.
-    if !panes(ui) {
-        ui.p.rect(rect, group_radius(&t, rect), ui.layer);
-    }
+    ui.p.rect(rect, group_radius(&t, rect), ui.layer);
     if ui.config.bar.scroll_actions.workspaces {
         ui.scroll(rect, Action::StepDesktop(0));
     }
@@ -1075,11 +969,7 @@ fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
     let active = ui.state.active.clone();
     let t = *ui.t;
     let (a, b) = accents(ui);
-    let light_theme =
-        0.2126 * ui.pal.surface.r + 0.7152 * ui.pal.surface.g + 0.0722 * ui.pal.surface.b >= 0.5;
-    // Accent gradients suit dark surfaces; semantic ink stays legible on
-    // pale wallpapers and frosted light-mode panes.
-    let label_ink = ui.pal.on_surface;
+    // Just the app's name, reading along the bar in the accent gradient.
     let label = active_label(ui);
     let style = TextStyle::new(t.font.normal).weight(600.0);
     let (text_w, _) = ui.p.measure(&label, style);
@@ -1102,11 +992,7 @@ fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
             let cy = rect.center().1;
             let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
             ui.p.rotated(90.0, cx, cy, |p| {
-                if light_theme {
-                    p.text(&label, text_rect, style, label_ink);
-                } else {
-                    p.text_gradient(&label, text_rect, style, a, b);
-                }
+                p.text_gradient(&label, text_rect, style, a, b);
             });
         }
         Along::Horizontal => {
@@ -1119,11 +1005,7 @@ fn active_window(ui: &mut Ui, rect: Rect, along: Along) {
             }
             let cx = rect.center().0;
             let text_rect = Rect::new(cx - shown / 2.0, cy - line / 2.0, shown, line);
-            if light_theme {
-                ui.p.text(&label, text_rect, style, label_ink);
-            } else {
-                ui.p.text_gradient(&label, text_rect, style, a, b);
-            }
+            ui.p.text_gradient(&label, text_rect, style, a, b);
         }
     }
 }
@@ -1481,9 +1363,7 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
     let t = *ui.t;
     let pal = *ui.pal;
     let (a, _) = accents(ui);
-    if !panes(ui) {
-        ui.p.rect(rect, t.full, ui.layer);
-    }
+    ui.p.rect(rect, t.full, ui.layer);
     let mut pos = along.span(rect).0 + t.padding.medium;
     for status in statuses(ui) {
         let len = status_row(&t, status, along);

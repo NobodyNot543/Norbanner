@@ -1,119 +1,48 @@
 # Changelog / Cambios
 
-## [0.2.9]
-
-### English
-
-#### Added
-- Expanded the Dashboard profile with the active window and richer workspace context.
-- Improved the Dashboard terminal launch panel and workspace presentation.
-- Added clearer translations and labels for the updated Dashboard sections.
-
-#### Improved
-- Refined the bar's centered glass island and its light-theme appearance.
-- Improved OSD slider contours and visual feedback.
-- Refined desktop glass widgets and light-theme text contrast.
-- Tuned Liquid Glass blur, surface tint and light-theme palette for a more balanced appearance.
-- Improved Dashboard layout, spacing and component consistency.
-
-#### Fixed
-- Fixed Liquid Glass tint so a zero configured tint remains fully neutral.
-- Fixed Dashboard workspace layout and removed redundant workspace summary text.
-- Applied Rust formatting fixes across shell modules.
-
-#### Maintenance
-- Synchronized the tested development changes into the release branch.
-- Verified Rust formatting, Clippy, workspace tests, Settings tests and the production frontend build.
-
-### Español
-
-#### Añadido
-- Se amplió el perfil del Dashboard con la ventana activa y más información sobre los espacios de trabajo.
-- Se mejoró el panel de lanzamiento de terminales y la presentación de los espacios de trabajo.
-- Se añadieron etiquetas y traducciones más claras para las secciones actualizadas del Dashboard.
-
-#### Mejorado
-- Se perfeccionó la isla de cristal centrada de la barra y su apariencia en el tema claro.
-- Se mejoraron los contornos de los controles OSD y la respuesta visual.
-- Se refinaron los widgets de cristal del escritorio y el contraste del texto en el tema claro.
-- Se ajustaron el desenfoque, el tinte de superficie y la paleta clara de Liquid Glass para lograr una apariencia más equilibrada.
-- Se mejoraron la distribución, el espaciado y la coherencia de los componentes del Dashboard.
-
-#### Corregido
-- Se corrigió el tinte de Liquid Glass para que un valor configurado en cero permanezca completamente neutro.
-- Se corrigió la distribución de los espacios de trabajo y se eliminó el texto de resumen redundante.
-- Se aplicó el formato de Rust en los módulos del shell.
-
-#### Mantenimiento
-- Se sincronizaron los cambios de desarrollo verificados con la rama de publicación.
-- Se verificaron el formato de Rust, Clippy, las pruebas del workspace, las pruebas de Settings y la compilación de producción del frontend.
-
-
 Each release lists its changes in English and in Spanish. The release workflow
 copies the section of the version being published into the GitHub release.
 
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.2.9]
+
+### English
+
+- **A realistic drip**: the music widget's drip style is now a card of dark liquid glass with the song's cover inside. Its drips have relief, reflections and a thin neck; they stretch, let go of a drop and spring back. The liquid takes the cover's colour, or the one you choose.
+- **New controls on it**: a ring of light around play, a glowing progress bar, and shuffle and repeat when the player allows them.
+- **One sheet of glass**: with liquid glass, the bar and the frame take the colour of the panel that is open, so there is no change of colour where they meet. With everything closed the bar is clear again.
+
+### Español
+
+- **Un goteo realista**: el estilo de goteo del widget de música ahora es una tarjeta de cristal líquido oscuro con la portada de la canción dentro. Sus gotas tienen relieve, reflejos y un cuello fino; se estiran, sueltan una gota y rebotan. El líquido toma el color de la portada, o el que elijas.
+- **Controles nuevos en él**: un anillo de luz en el botón de reproducir, una barra de progreso con brillo, y aleatorio y repetir cuando el reproductor lo permite.
+- **Un solo cristal**: con el cristal líquido, la barra y el marco toman el color del panel que está abierto, así que ya no hay un cambio de color donde se unen. Con todo cerrado, la barra vuelve a ser transparente.
+
 ## [0.2.8]
 
 ### English
 
-#### Added
-- Enhanced Dashboard experience with improved layout, navigation and visual consistency.
-- Added and refined Media Player dashboard integration.
-- Improved circular audio visualizer with adaptive scaling and smoother presentation.
-- Added Lyrics integration and improved lyrics presentation in the media interface.
-- Enhanced Launcher wallpaper gallery with improved carousel selection and visual feedback.
-- Improved dashboard telemetry and network activity visualization.
-- Added additional UI refinements across shell components.
-
-#### Improved
-- Synchronized the fork with upstream Norbanner v0.2.7.
-- Improved dashboard responsiveness and component spacing.
-- Refined glass-style dashboard components and visual hierarchy.
-- Improved media controls, player layout and interaction behavior.
-- Updated shell components for better consistency and maintainability.
-- Improved weather integration compatibility with the updated Lyrics implementation.
-
-#### Fixed
-- Fixed Weather module compatibility with the updated Lyrics HTTP helper.
-- Fixed UI layout and scaling inconsistencies across dashboard components.
-- Applied upstream compatibility fixes and synchronization updates.
-
-#### Maintenance
-- Updated workspace dependencies and project configuration from upstream.
-- Verified Rust formatting, workspace compilation and Clippy checks.
-- Verified Rust workspace tests and frontend tests/build.
+- **Glass that never freezes**: with liquid glass, the panels, the menus, the app previews and the bar's folders show what is behind them live. A moving wallpaper, a video or a window keeps moving under them. Desktop icons no longer mix with a panel's words.
+- **Widgets over a moving wallpaper**: with Wallpaper Engine or an animated wallpaper, glass widgets no longer show a still picture behind them.
+- **A cleaner bar**: with liquid glass the bar has no border or capsule around it, on any side. The line around the windows stays, and an open bubble ends on it without staining the bar.
+- **A liquid glass clock**: a new clock style with see-through glass digits.
+- **Glass folders**: the desktop's glass folder style is now real clear glass.
+- **Drop files into folders**: drag a file onto a folder on Norbanner's desktop to move it inside. The folder lights up, and the move can be undone.
+- **No more black corners**: the dark bits at the four corners of the windows' area are gone.
+- **Norbanner comes back by itself**: if it closes unexpectedly or the graphics driver restarts, it opens again.
 
 ### Español
 
-#### Añadido
-- Mejoras en la experiencia del Dashboard, incluyendo diseño, navegación y consistencia visual.
-- Integración mejorada del reproductor multimedia en el Dashboard.
-- Visualizador de audio circular con escalado adaptativo y presentación más fluida.
-- Integración de letras de canciones y mejoras en su visualización.
-- Galería de fondos de pantalla del Launcher con selección mediante carrusel y mejores efectos visuales.
-- Mejoras en la visualización de telemetría y actividad de red.
-- Refinamientos adicionales de la interfaz en los componentes del shell.
-
-#### Mejorado
-- Sincronización del fork con Norbanner upstream v0.2.7.
-- Mejoras en la adaptabilidad del Dashboard y el espaciado de componentes.
-- Refinamiento de los componentes visuales de estilo glass.
-- Mejoras en los controles multimedia y la interacción del reproductor.
-- Actualización de componentes del shell para mejorar la consistencia y el mantenimiento.
-- Compatibilidad de la integración meteorológica con la implementación actualizada de Lyrics.
-
-#### Corregido
-- Compatibilidad del módulo Weather con el nuevo helper HTTP de Lyrics.
-- Inconsistencias de diseño y escalado en los componentes del Dashboard.
-- Correcciones de compatibilidad y sincronización procedentes de upstream.
-
-#### Mantenimiento
-- Actualización de dependencias y configuración del proyecto desde upstream.
-- Verificación del formato Rust, compilación del workspace y análisis Clippy.
-- Verificación de las pruebas de Rust y de la compilación y pruebas del frontend.
+- **Un cristal que nunca se congela**: con el cristal líquido, los paneles, los menús, las vistas previas de las apps y las carpetas de la barra muestran en vivo lo que tienen detrás. Un fondo animado, un video o una ventana se siguen moviendo debajo. Los iconos del escritorio ya no se mezclan con las letras de un panel.
+- **Widgets sobre un fondo en movimiento**: con Wallpaper Engine o un fondo animado, los widgets de cristal ya no muestran una imagen fija detrás.
+- **Una barra más limpia**: con el cristal líquido, la barra ya no tiene borde ni cápsula alrededor, en ningún lado. La línea que rodea las ventanas se mantiene, y una burbuja abierta termina en ella sin manchar la barra.
+- **Un reloj de cristal líquido**: un nuevo estilo de reloj con números de cristal transparente.
+- **Carpetas de cristal**: el estilo de cristal de las carpetas del escritorio ahora es cristal transparente de verdad.
+- **Suelta archivos en carpetas**: arrastra un archivo sobre una carpeta del escritorio de Norbanner para moverlo dentro. La carpeta se ilumina y el movimiento se puede deshacer.
+- **Adiós a las esquinas negras**: los trocitos oscuros en las cuatro esquinas del área de las ventanas desaparecieron.
+- **Norbanner vuelve solo**: si se cierra de golpe o se reinicia el controlador gráfico, se abre otra vez.
 
 ## [0.2.7]
 
@@ -251,8 +180,6 @@ copia la sección de la versión que se publica a la release de GitHub.
 - **A cleaner bar**: only the battery stays; Wi-Fi and Bluetooth moved to the control centre. You can bring any icon back in Settings → Bar → Status icons.
 - **Timer**: 1 to 60 minutes with one click; it can be given more time, and warns you with a sound and a notice.
 - **Settings in order**: new sections for "Desktop & wallpaper" and "Sound & brightness", the effects together, each option in the section it belongs to, and repeated switches gone.
-
-- **Fork updater configuration**: updates for this build are checked against the RustamovAkrom/Norbanner releases and verified with the fork's Tauri updater public key.
 
 ### Español
 
