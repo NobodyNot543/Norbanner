@@ -6,15 +6,34 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.2.11]
+
+### English
+
+- **Solid settings**: the settings window no longer turns to glass with liquid glass on, so its words always read well.
+- **A second bar for the apps that do not fit**: the "›" button now opens a second bar beside the first, with the icons in a single column that grows down, instead of a large box. It keeps clear of the other panels and of the update bubble.
+- **Memory given back after every panel**: not only the launcher, the dashboard and the session panel, but any bubble or preview returns its memory when it closes. While nothing is open, it is given back every five minutes too.
+- **No more storm of lyrics lookups**: without a connection, a failed lookup was repeated hundreds of times in seconds and used the processor. It now waits longer after each failure.
+- **An animated wallpaper taken off leaves nothing behind**: Windows' video player closes with it, with its threads and memory. With a picture as the wallpaper, nothing of it starts.
+- **Covered, a video wallpaper gives its memory back**: after ten seconds behind the windows its player closes, and it goes on from where it was when the desktop shows again.
+
+### Español
+
+- **Ajustes sólidos**: la ventana de ajustes ya no se vuelve de cristal con el cristal líquido activado, así sus textos siempre se leen bien.
+- **Una segunda barra para las apps que no caben**: el botón «›» abre ahora una segunda barra al lado de la primera, con los iconos en una sola columna que crece hacia abajo, en vez de un cajón grande. No se encima con los demás paneles ni con el aviso de actualización.
+- **Memoria devuelta tras cada panel**: no solo el lanzador, el panel principal y el de sesión; cualquier burbuja o vista previa devuelve su memoria al cerrarse. Mientras no hay nada abierto, también se devuelve cada cinco minutos.
+- **Sin avalancha de búsquedas de letras**: sin conexión, una búsqueda fallida se repetía cientos de veces en segundos y gastaba procesador. Ahora espera más tras cada fallo.
+- **Un fondo animado que quitas no deja nada**: el reproductor de vídeo de Windows se cierra con él, con sus hilos y su memoria. Con una imagen como fondo, nada de eso arranca.
+- **Tapado, un fondo de vídeo devuelve su memoria**: a los diez segundos detrás de las ventanas se cierra su reproductor, y sigue donde iba cuando el escritorio vuelve a verse.
 
 ## [0.2.10]
 
 ### English
 
-- **Fork release based on upstream v0.2.9**: brings in upstream shell updates, including liquid-glass rendering improvements, desktop glass folders, live wallpaper integration, and refinements to widgets and window previews.
 - **Desktop and shell reliability**: includes synchronized desktop-item, wallpaper, shell recovery, and rendering changes.
+- **Fork release based on upstream v0.2.9**: brings in upstream shell updates, including liquid-glass rendering improvements, desktop glass folders, live wallpaper integration, and refinements to widgets and window previews.
 - **A bar for each monitor**: with several monitors, each bar shows only the apps open on its own, plus the pinned ones. Win+number opens the apps of the bar where the pointer is. To see every app on every bar as before, turn off "Each monitor shows its apps" in the settings.
-- **Move windows between monitors**: right-click an app and choose the monitor, or "Bring to this monitor", or press the monitor's number in the panel with the app's windows. A window keeps its place and fits the other screen, and a maximized one stays maximized.
+- **Move windows between monitors**: right click an app and choose the monitor, or "Bring to this monitor", or press the monitor's number in the panel with the app's windows. A window keeps its place and fits the other screen, and a maximized one stays maximized.
 - **The apps that do not fit**: when more apps are open than the bar shows, a button under the folders' "+" says how many are left and shows them.
 - **The drip stays in its widget**: its drops fade out at the widget's foot and no longer fill the screen.
 - **A still avatar**: the bar's and the session panel's avatar no longer pulse.
@@ -22,8 +41,8 @@ copia la sección de la versión que se publica a la release de GitHub.
 
 ### Español
 
-- **Versión del fork basada en upstream v0.2.9**: incorpora actualizaciones del shell original, incluidas mejoras del cristal líquido, carpetas de cristal en el escritorio, integración de fondos animados y ajustes de widgets y vistas previas de ventanas.
 - **Fiabilidad del escritorio y del shell**: incluye cambios sincronizados en elementos del escritorio, fondos, recuperación del shell y renderizado.
+- **Versión del fork basada en upstream v0.2.9**: incorpora actualizaciones del shell original, incluidas mejoras del cristal líquido, carpetas de cristal en el escritorio, integración de fondos animados y ajustes de widgets y vistas previas de ventanas.
 - **Una barra para cada monitor**: con varios monitores, cada barra muestra solo las apps abiertas en el suyo, más las fijadas. Win+número abre las apps de la barra donde está el ratón. Para ver todas las apps en todas las barras, como antes, desactiva «Cada monitor muestra sus apps» en los ajustes.
 - **Mover ventanas entre monitores**: haz clic derecho en una app y elige el monitor, o «Traer a este monitor», o pulsa el número del monitor en el panel con las ventanas de la app. La ventana conserva su lugar y se ajusta a la otra pantalla, y una maximizada sigue maximizada.
 - **Las apps que no caben**: cuando hay más apps abiertas de las que muestra la barra, un botón bajo el «+» de las carpetas dice cuántas faltan y las muestra.
