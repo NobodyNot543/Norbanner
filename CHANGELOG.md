@@ -6,6 +6,7 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+
 ## [0.2.10]
 
 ### English
@@ -13,7 +14,7 @@ copia la sección de la versión que se publica a la release de GitHub.
 - **Fork release based on upstream v0.2.9**: brings in upstream shell updates, including liquid-glass rendering improvements, desktop glass folders, live wallpaper integration, and refinements to widgets and window previews.
 - **Desktop and shell reliability**: includes synchronized desktop-item, wallpaper, shell recovery, and rendering changes.
 - **A bar for each monitor**: with several monitors, each bar shows only the apps open on its own, plus the pinned ones. Win+number opens the apps of the bar where the pointer is. To see every app on every bar as before, turn off "Each monitor shows its apps" in the settings.
-- **Move windows between monitors**: right click an app and choose the monitor, or "Bring to this monitor", or press the monitor's number in the panel with the app's windows. A window keeps its place and fits the other screen, and a maximized one stays maximized.
+- **Move windows between monitors**: right-click an app and choose the monitor, or "Bring to this monitor", or press the monitor's number in the panel with the app's windows. A window keeps its place and fits the other screen, and a maximized one stays maximized.
 - **The apps that do not fit**: when more apps are open than the bar shows, a button under the folders' "+" says how many are left and shows them.
 - **The drip stays in its widget**: its drops fade out at the widget's foot and no longer fill the screen.
 - **A still avatar**: the bar's and the session panel's avatar no longer pulse.
