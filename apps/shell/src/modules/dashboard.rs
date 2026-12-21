@@ -697,7 +697,8 @@ fn tabs(
     };
     let pill = Rect::new(
         track.x + theme::TAB_INSET + tab_w * pill_index,
-        track.y + theme::TAB_INSET,        tab_w,
+        track.y + theme::TAB_INSET,
+        tab_w,
         track.h - theme::TAB_INSET * 2.0,
     );
     ui.p.rect(
@@ -1139,8 +1140,7 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
         row.h * 0.78,
     );
     let liquid_glass = ui.config.theme.liquid_glass;
-    let dark_glass = liquid_glass
-        && ui.config.theme.mode == norbanner_config::Mode::Dark;
+    let dark_glass = liquid_glass && ui.config.theme.mode == norbanner_config::Mode::Dark;
     // In dark Liquid Glass, avoid high-alpha surface-container fills: the
     // lens can make them read as white slabs over the artwork. Keep a subtle
     // tinted rail and a visible edge instead.
@@ -1213,13 +1213,12 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 glyph,
                 small * 0.72,
                 1.0,
-                Some(
-if dark_glass {
-                        pal.surface_container_low.with_alpha(0.62)
-                    } else {
-                        pal.surface_container_high.with_alpha(if liquid_glass { 0.82 } else { 0.78 })
-                    },
-                ),
+                Some(if dark_glass {
+                    pal.surface_container_low.with_alpha(0.62)
+                } else {
+                    pal.surface_container_high
+                        .with_alpha(if liquid_glass { 0.82 } else { 0.78 })
+                }),
                 pal.on_surface,
                 Action::Media(control),
             );
@@ -1228,10 +1227,11 @@ if dark_glass {
                 cx + dx,
                 cy,
                 small * 0.5,
-if dark_glass {
+                if dark_glass {
                     pal.surface_container_low.with_alpha(0.42)
                 } else {
-                    pal.surface_container_high.with_alpha(if liquid_glass { 0.58 } else { 0.28 })
+                    pal.surface_container_high
+                        .with_alpha(if liquid_glass { 0.58 } else { 0.28 })
                 },
             );
             ui.p.icon(
@@ -1240,10 +1240,11 @@ if dark_glass {
                 cy,
                 small * 0.68,
                 1.0,
-if dark_glass {
+                if dark_glass {
                     pal.on_surface.with_alpha(0.94)
                 } else {
-                    pal.on_surface.with_alpha(if liquid_glass { 0.94 } else { 0.58 })
+                    pal.on_surface
+                        .with_alpha(if liquid_glass { 0.94 } else { 0.58 })
                 },
             );
         }
@@ -1420,7 +1421,8 @@ fn media_page(ui: &mut Ui, area: Rect) {
         ui.p.rect(
             Rect::new(seek.x, seek.y, (seek.w * progress).max(seek.h), seek.h),
             seek.h / 2.0,
-            accent,        );
+            accent,
+        );
     }
     if track.is_some_and(|track| track.can_seek) && duration > 0.0 {
         ui.hslider(
@@ -2119,7 +2121,8 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     let block_h = heading_h + t.spacing.small + cards_h;
     let block_y = area.y + (area.h - block_h).max(0.0) / 2.0;
     let heading = Rect::new(content_x, block_y, content_w, heading_h);
-    ui.p.text(        word("tab_workspaces"),
+    ui.p.text(
+        word("tab_workspaces"),
         heading,
         TextStyle::new(t.font.large).weight(650.0),
         pal.on_surface,
@@ -2805,12 +2808,7 @@ fn resources_caelestia(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let gap = t.spacing.medium;
     let row_h = ((area.h - gap * 2.0) / 3.0).max(1.0);
     for index in 0..3 {
-        let row = Rect::new(
-            area.x,
-            area.y + index as f32 * (row_h + gap),
-            area.w,
-            row_h,
-        );
+        let row = Rect::new(area.x, area.y + index as f32 * (row_h + gap), area.w, row_h);
         ui.p.rect(
             row,
             t.rounding.large,
@@ -2820,8 +2818,8 @@ fn resources_caelestia(ui: &mut Ui, rect: Rect, dash: &DashState) {
         let horizontal_padding = t.padding.medium;
         let label_y = row.y + t.padding.small;
         let label_h = t.font.normal * 1.35;
-        let value_text = values[index]
-            .map_or_else(|| "—".to_string(), |v| format!("{:.0}%", v * 100.0));
+        let value_text =
+            values[index].map_or_else(|| "—".to_string(), |v| format!("{:.0}%", v * 100.0));
         let value_w = (row.w * 0.22).clamp(t.font.normal * 3.0, t.font.normal * 5.0);
         let detail_w = (row.w * 0.36).max(0.0);
         ui.p.text(
@@ -2867,11 +2865,7 @@ fn resources_caelestia(ui: &mut Ui, rect: Rect, dash: &DashState) {
             (row.w - horizontal_padding * 2.0).max(1.0),
             bar_h,
         );
-        ui.p.rect(
-            bar,
-            bar_h / 2.0,
-            pal.on_surface.with_alpha(0.14),
-        );
+        ui.p.rect(bar, bar_h / 2.0, pal.on_surface.with_alpha(0.14));
         if let Some(value) = values[index] {
             let progress_w = (bar.w * value.clamp(0.0, 1.0)).clamp(0.0, bar.w);
             if progress_w > 0.0 {
