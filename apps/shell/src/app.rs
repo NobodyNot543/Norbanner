@@ -2548,6 +2548,12 @@ impl App {
         match norbanner_config::update(&self.config_path, |mut saved| {
             saved.theme = config.theme.clone();
             saved.dashboard.lyrics = config.dashboard.lyrics;
+            // Persist the user-selected mascot path; otherwise the picker
+            // appears to succeed but the choice is lost on config reload.
+            saved
+                .dashboard
+                .bongo_avatar
+                .clone_from(&config.dashboard.bongo_avatar);
             saved.bar.pins.clone_from(&config.bar.pins);
             saved.bar.folders.clone_from(&config.bar.folders);
             // The bar's menu swaps the app icons and the app's name.
@@ -2604,6 +2610,10 @@ impl App {
                 self.config.desktop.icon_cells = saved.desktop.icon_cells;
                 self.config.theme = saved.theme;
                 self.config.dashboard.lyrics = saved.dashboard.lyrics;
+                self.config
+                    .dashboard
+                    .bongo_avatar
+                    .clone_from(&saved.dashboard.bongo_avatar);
                 self.config.bar.pins = saved.bar.pins;
                 self.config.bar.folders = saved.bar.folders;
                 self.config.bar.entries = saved.bar.entries;
@@ -2615,6 +2625,10 @@ impl App {
                 norbanner_shell::log::line(&format!("could not save the configuration: {error}"));
                 self.config.theme = config.theme;
                 self.config.dashboard.lyrics = config.dashboard.lyrics;
+                self.config
+                    .dashboard
+                    .bongo_avatar
+                    .clone_from(&config.dashboard.bongo_avatar);
                 self.config.bar.pins = config.bar.pins;
                 self.config.bar.folders = config.bar.folders;
                 self.config.bar.entries = config.bar.entries;
