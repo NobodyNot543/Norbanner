@@ -260,7 +260,7 @@ static AVATAR_IMAGE: OnceLock<Mutex<Option<(String, Vec<Frame>)>>> = OnceLock::n
 
 /// Loads a user-selected image off the render thread. GIF files retain
 /// every decoded frame and per-frame delay; still images naturally have one.
-fn custom_avatar(path: &str, now: Instant, animate: bool) -> Option<IconImage> {
+fn custom_avatar(path: &str, now: Instant, animate: bool) -> Option<(usize, IconImage)> {
     let requested = AVATAR_REQUESTED.get_or_init(|| Mutex::new(String::new()));
     let loaded = AVATAR_IMAGE.get_or_init(|| Mutex::new(None));
     let mut requested_path = requested.lock().ok()?;
@@ -291,17 +291,17 @@ fn custom_avatar(path: &str, now: Instant, animate: bool) -> Option<IconImage> {
         return None;
     }
     let index = frame_index(frames, now, animate)?;
-    frames.get(index).map(|frame| frame.image.clone())
+    frames.get(index).map(|frame| (index, frame.image.clone()))
 }
 
 /// Draws the selected avatar, or the bundled animated cat when no custom
 /// image is configured. User image decoding never blocks the render thread.
 pub fn draw(ui: &mut Ui, rect: Rect, animate: bool, avatar_path: &str) {
     if !avatar_path.is_empty()
-        && let Some(image) = custom_avatar(avatar_path, ui.now, animate)
+        && let Some((index, image)) = custom_avatar(avatar_path, ui.now, animate)
     {
         ui.p.image_fit(
-            state::image_key(&format!("bongo-custom:{avatar_path}")),
+            state::image_key(&format!("bongo-custom:{avatar_path}:{index}")),
             &image,
             rect,
         );
