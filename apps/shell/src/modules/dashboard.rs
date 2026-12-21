@@ -120,7 +120,6 @@ mod theme {
     pub const TAB_HEIGHT_EM: f32 = 2.05;
     pub const TAB_TRACK_ALPHA: f32 = 0.18;
     pub const TAB_ACTIVE_ALPHA: f32 = 0.34;
-    pub const WORKSPACE_ACTIVE_ALPHA: f32 = 0.34;
     pub const TILE_ALPHA: f32 = 0.42;
     pub const PERFORMANCE_RING_TRACK_ALPHA: f32 = 0.24;
     pub const PERFORMANCE_RING_SWEEP: f32 = 4.72;
@@ -807,11 +806,7 @@ fn terminal_page(ui: &mut Ui, area: Rect) {
     let pal = *ui.pal;
     card(ui, area, t.rounding.extra_large);
     let inner = area.inset(t.padding.large);
-    ui.p.rect(
-        inner,
-        t.rounding.large,
-        pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
-    );
+    card(ui, inner, t.rounding.large);
 
     let icon = (t.icon.large * 1.5).min(inner.h * 0.18).max(t.icon.large);
     let (cx, cy) = (inner.center().0, inner.y + inner.h * 0.25);
@@ -1055,6 +1050,46 @@ fn bongo_anim(ui: &Ui) -> bool {
     ui.config.dashboard.animations && ui.config.dashboard.bongo_animation
 }
 
+/// Draw the circular, audio-reactive spectrum around album artwork.
+/// The artwork remains the visual anchor; there is deliberately no outer
+/// decorative outline, so only the animated spectrum ring is visible.
+fn draw_cover_visualizer(
+    ui: &mut Ui,
+    center: (f32, f32),
+    cover_side: f32,
+    accent: norbanner_theme::Color,
+    bands: &[f32],
+    playing: bool,
+) {
+    let (cx, cy) = center;
+    const COUNT: usize = 80;
+    for index in 0..COUNT {
+        let angle =
+            std::f32::consts::TAU * index as f32 / COUNT as f32
+                - std::f32::consts::FRAC_PI_2;
+        let sample = if bands.is_empty() {
+            0.0
+        } else {
+            bands[index * bands.len() / COUNT].clamp(0.0, 1.0)
+        };
+        let level = if playing { sample } else { 0.025 };
+        let inner = cover_side * 0.55;
+        let outer = inner + cover_side * (0.035 + level * 0.14);
+        let width = (cover_side * 0.013).max(1.2);
+        let colour = accent.with_alpha(if playing && level > 0.06 {
+            0.66 + level * 0.30
+        } else {
+            0.22
+        });
+        ui.p.line(
+            (cx + angle.cos() * inner, cy + angle.sin() * inner),
+            (cx + angle.cos() * outer, cy + angle.sin() * outer),
+            width,
+            colour,
+        );
+    }
+}
+
 /// The dashboard's compact media controls. Kept local because the shared
 /// widget transport is private to the widgets module in current Norbanner.
 fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
@@ -1143,6 +1178,14 @@ fn media_page(ui: &mut Ui, area: Rect) {
         cy - cover_side * 0.5,
         cover_side,
         cover_side,
+    );
+    draw_cover_visualizer(
+        ui,
+        (cx, cy),
+        cover_side,
+        accent,
+        &ui.state.spectrum.bands,
+        track.is_some_and(|track| track.playing),
     );
     if let Some(art) = track.and_then(|track| track.artwork.as_ref()) {
         ui.p.image(
@@ -1688,6 +1731,14 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     let cx = area.center().0;
     let cover_y = area.y + cover * 0.84;
     let cover_rect = Rect::new(cx - cover / 2.0, cover_y - cover / 2.0, cover, cover);
+    draw_cover_visualizer(
+        ui,
+        (cx, cover_y),
+        cover,
+        accent,
+        &ui.state.spectrum.bands,
+        track.is_some_and(|track| track.playing),
+    );
     if let Some(artwork) = track.and_then(|track| track.artwork.as_ref()) {
         ui.p.image(
             state::image_key(&format!(
@@ -1931,15 +1982,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
             cards_h,
         );
         let selected = index == current;
-        ui.p.rect(
-            card,
-            t.rounding.large,
-            if selected {
-                pal.primary_container.with_alpha(0.10)
-            } else {
-                pal.surface_container_high.with_alpha(0.24)
-            },
-        );
+        super::dashboard::card(ui, card, t.rounding.large);
         if selected {
             ui.p.outline(
                 card.inset(0.5),
@@ -2459,19 +2502,6 @@ fn performance_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let body_y = area.y + heading_h + gap;
     let body_h = (area.h - heading_h - gap).max(1.0);
     resources_card(ui, Rect::new(area.x, body_y, area.w, body_h), dash);
-}
-
-fn compact_uptime(seconds: u64) -> String {
-    let days = seconds / 86_400;
-    let hours = (seconds % 86_400) / 3_600;
-    let minutes = (seconds % 3_600) / 60;
-    if days > 0 {
-        format!("{days}d {hours}h")
-    } else if hours > 0 {
-        format!("{hours}h {minutes}m")
-    } else {
-        format!("{minutes}m")
-    }
 }
 
 fn resources_tiles(ui: &mut Ui, rect: Rect, dash: &DashState) {
