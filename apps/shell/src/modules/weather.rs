@@ -296,9 +296,11 @@ pub fn page(ui: &mut Ui, area: Rect) {
         pal.primary,
     );
     let strip = Rect::new(area.x, area.y + title_h, area.w, area.h - title_h);
-    if !selected_hours.is_empty() {
-        let column = strip.w / selected_hours.len() as f32;
-        for (i, step) in selected_hours.iter().enumerate() {
+    // Eight evenly spaced samples keep the strip readable at dashboard width.
+    let hourly_steps = selected_hours.iter().step_by(3).take(8).collect::<Vec<_>>();
+    if !hourly_steps.is_empty() {
+        let column = strip.w / hourly_steps.len() as f32;
+        for (i, step) in hourly_steps.iter().enumerate() {
             let cell = Rect::new(strip.x + column * i as f32, strip.y, column, strip.h);
             ui.p.text(
                 &hour_text(step.hour, twelve),
