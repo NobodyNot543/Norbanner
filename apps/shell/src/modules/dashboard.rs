@@ -1179,12 +1179,13 @@ fn media_page(ui: &mut Ui, area: Rect) {
         cover_side,
         cover_side,
     );
+    let spectrum = ui.state.spectrum.bands.clone();
     draw_cover_visualizer(
         ui,
         (cx, cy),
         cover_side,
         accent,
-        &ui.state.spectrum.bands,
+        &spectrum,
         track.is_some_and(|track| track.playing),
     );
     if let Some(art) = track.and_then(|track| track.artwork.as_ref()) {
@@ -1731,12 +1732,13 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     let cx = area.center().0;
     let cover_y = area.y + cover * 0.84;
     let cover_rect = Rect::new(cx - cover / 2.0, cover_y - cover / 2.0, cover, cover);
+    let spectrum = ui.state.spectrum.bands.clone();
     draw_cover_visualizer(
         ui,
         (cx, cover_y),
         cover,
         accent,
-        &ui.state.spectrum.bands,
+        &spectrum,
         track.is_some_and(|track| track.playing),
     );
     if let Some(artwork) = track.and_then(|track| track.artwork.as_ref()) {
@@ -1982,7 +1984,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
             cards_h,
         );
         let selected = index == current;
-        super::dashboard::card(ui, card, t.rounding.large);
+        self::card(ui, card, t.rounding.large);
         if selected {
             ui.p.outline(
                 card.inset(0.5),
