@@ -2651,13 +2651,12 @@ fn calendar_card(ui: &mut Ui, rect: Rect, dash: &DashState) {
 }
 
 fn resources_card(ui: &mut Ui, rect: Rect, dash: &DashState) {
-    // The dashboard uses compact horizontal meters by default. Keep the
-    // three-column tile layout as an explicit alternative, but avoid circular
-    // gauges that consume width without improving readability.
-    if ui.config.dashboard.performance_style == "tiles" {
-        resources_tiles(ui, rect, dash);
-    } else {
-        resources_caelestia(ui, rect, dash);
+    // Horizontal meters are the default. Keep the older presentations
+    // available only when the user explicitly selects them in Settings.
+    match ui.config.dashboard.performance_style.as_str() {
+        "tiles" => resources_tiles(ui, rect, dash),
+        "rings" => resources_rings(ui, rect, dash),
+        _ => resources_caelestia(ui, rect, dash),
     }
 }
 
