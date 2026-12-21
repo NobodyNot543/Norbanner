@@ -475,8 +475,8 @@ fn layout(ui: &Ctx) -> Layout {
             + t.font.large * 2.0
             + t.padding.large * 2.0,
         date_w,
-        calendar_w: (cell * 7.0 + t.padding.large * 2.0) * d.calendar_scale.clamp(0.75, 1.4),
-        resources_w: t.font.normal * 11.0 + t.padding.large * 2.0,
+        calendar_w: (cell * 7.0 + t.padding.large * 2.0) * d.calendar_scale.clamp(0.75, 1.4) * 1.08,
+        resources_w: t.font.normal * 7.6 + t.padding.large * 2.0,
         media_w,
         footer_h,
         bongo_h,
@@ -1043,11 +1043,12 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
         let used = natural.iter().sum::<f32>() + gap * count.saturating_sub(1) as f32;
         let extra = (main_w - used).max(0.0);
         let mut widths = natural;
-        // Spare width goes to resources first, then the calendar or clock.
-        if l.show_resources {
-            widths[2] += extra;
-        } else if l.show_calendar {
+        // Give the calendar first claim on spare dashboard width. Resource
+        // meters stay compact so the month grid remains the primary surface.
+        if l.show_calendar {
             widths[1] += extra;
+        } else if l.show_resources {
+            widths[2] += extra;
         } else if l.show_clock {
             widths[0] += extra;
         }
@@ -1700,12 +1701,12 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
     } else {
         targets
     };
-    let labels = [text().cpu, text().memory, text().storage];
     let details = [
         String::new(),
         usage_pair_short(usage.memory_used, usage.memory_total),
         usage_pair_short(usage.disk_used, usage.disk_total),
     ];
+    let glyphs = [icons::MEMORY, icons::MEMORY_ALT, icons::HARD_DRIVE];
     let accents = [
         pal.primary,
         if targets[1].is_some_and(|v| v >= theme::PERFORMANCE_MEMORY_WARNING) {
@@ -1720,79 +1721,83 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
         },
     ];
 
-    // Compact horizontal meters make better use of the narrow dashboard
-    // resource column than circular gauges. Labels and values share the
-    // first line; capacity details and the slim progress track sit below.
+    // Narrow vertical gauges keep the resource summary readable without
+    // taking width away from the calendar. Icons replace repeated labels.
     let area = rect.inset(t.padding.small);
-    let gap = t.spacing.small;
-    let row_h = ((area.h - gap * 2.0) / 3.0).max(1.0);
+    let gap = t.spacing.extra_small;
+    let column_w = ((area.w - gap * 2.0) / 3.0).max(1.0);
     for index in 0..3 {
-        let row = Rect::new(area.x, area.y + (row_h + gap) * index as f32, area.w, row_h);
+        let column = Rect::new(
+            area.x + index as f32 * (column_w + gap),
+            area.y,
+            column_w,
+            area.h,
+        );
         if !ui.config.theme.liquid_glass {
             ui.p.rect(
-                row,
+                column,
                 t.rounding.medium,
                 pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
             );
-        } else if index > 0 {
-            let separator_y = row.y - gap * 0.5;
-            ui.p.line(
-                (area.x + t.padding.medium, separator_y),
-                (area.right() - t.padding.medium, separator_y),
-                1.0,
-                pal.outline_variant.with_alpha(0.16),
-            );
         }
 
-        let horizontal_padding = t.padding.medium;
-        let value_w = (row.w * 0.22).clamp(t.font.normal * 2.8, t.font.normal * 4.0);
-        let label_h = t.font.normal * 1.25;
-        let label_y = row.y + t.padding.small;
-        let text_w = (row.w - value_w - horizontal_padding * 3.0).max(1.0);
-        ui.p.text(
-            labels[index],
-            Rect::new(row.x + horizontal_padding, label_y, text_w, label_h),
-            TextStyle::new(t.font.normal).weight(600.0),
-            pal.on_surface,
+        let icon_size = t.icon.small.min(column_w * 0.48).max(t.font.smaller);
+        ui.p.icon(
+            glyphs[index],
+            column.center().0,
+            column.y + t.padding.medium + icon_size * 0.5,
+            icon_size,
+            0.0,
+            pal.on_surface_variant,
         );
 
         let percent = values[index]
             .map_or_else(|| "—".to_string(), |value| format!("{:.0}%", value * 100.0));
+        let percent_y = column.y + t.padding.medium + icon_size + t.spacing.small;
         ui.p.text(
             &percent,
-            Rect::new(row.right() - horizontal_padding - value_w, label_y, value_w, label_h),
-            TextStyle::new(t.font.normal).weight(650.0).center(),
+            Rect::new(
+                column.x + t.padding.extra_small,
+                percent_y,
+                (column.w - t.padding.extra_small * 2.0).max(1.0),
+                t.font.normal * 1.35,
+            ),
+            TextStyle::new(t.font.normal * 0.92).weight(700.0).center(),
             accents[index],
         );
 
-        if !details[index].is_empty() {
+        let detail = &details[index];
+        if !detail.is_empty() {
             ui.p.text(
-                &details[index],
+                detail,
                 Rect::new(
-                    row.x + horizontal_padding,
-                    label_y + label_h,
-                    row.w - horizontal_padding * 2.0,
-                    t.font.smaller * 1.2,
+                    column.x + t.padding.extra_small,
+                    percent_y + t.font.normal * 1.25,
+                    (column.w - t.padding.extra_small * 2.0).max(1.0),
+                    t.font.smaller * 1.3,
                 ),
-                TextStyle::new(t.font.smaller),
+                TextStyle::new(t.font.smaller * 0.78).center(),
                 pal.on_surface_variant,
             );
         }
 
-        let bar_h = t.dash_progress.max(3.0).min(row_h * 0.18);
+        let track_top = column.y + column.h * 0.43;
+        let track_bottom = column.bottom() - t.padding.medium;
+        let track_h = (track_bottom - track_top).max(1.0);
+        let bar_w = (column.w * 0.26).clamp(3.0, t.dash_progress.max(4.0));
         let bar = Rect::new(
-            row.x + horizontal_padding,
-            row.bottom() - t.padding.small - bar_h,
-            (row.w - horizontal_padding * 2.0).max(1.0),
-            bar_h,
+            column.center().0 - bar_w * 0.5,
+            track_top,
+            bar_w,
+            track_h,
         );
-        ui.p.rect(bar, bar_h / 2.0, pal.on_surface.with_alpha(0.14));
+        ui.p.rect(bar, bar_w * 0.5, pal.on_surface.with_alpha(0.14));
         if let Some(value) = values[index] {
-            let progress_w = (bar.w * value.clamp(0.0, 1.0)).clamp(0.0, bar.w);
-            if progress_w > 0.0 {
+            let fill_h = (bar.h * value.clamp(0.0, 1.0)).clamp(0.0, bar.h);
+            if fill_h > 0.0 {
                 ui.p.rect(
-                    Rect::new(bar.x, bar.y, progress_w, bar.h),
-                    bar.h / 2.0,
+                    Rect::new(bar.x, bar.bottom() - fill_h, bar.w, fill_h),
+                    bar_w * 0.5,
                     accents[index],
                 );
             }
