@@ -2989,7 +2989,7 @@ mod tests {
             (size(&ctx), layout(&ctx))
         };
         let (base, base_layout) = measure(&norbanner_config::Config::default());
-        assert!(base_layout.show_media && base_layout.show_bongo && !base_layout.bongo_in_media);
+        assert!(base_layout.show_media && base_layout.bongo_in_media && !base_layout.show_bongo);
 
         // Turning off pieces shrinks the drawer and the empty state stays valid.
         let mut config = norbanner_config::Config::default();
