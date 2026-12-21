@@ -262,7 +262,13 @@ fn custom_avatar(path: &str) -> Option<IconImage> {
         thread::spawn(move || {
             // SAFETY: WIC thumbnail decoding owns this worker's COM apartment.
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-            if let Some(image) = norbanner_shell::wallpaper::preview(Path::new(&path), 256)
+            // Decode the actual selected image rather than asking Explorer
+            // for a shell thumbnail first (which may be a generic file icon
+            // or a stale cached preview for GIFs).
+            let image = norbanner_shell::wallpaper::thumbnail(Path::new(&path), 512);
+            if let Some(image) = image
+                && let Ok(current) = requested.lock()
+                && current.as_str() == path
                 && let Ok(mut slot) = loaded.lock()
             {
                 *slot = Some((path, image));
