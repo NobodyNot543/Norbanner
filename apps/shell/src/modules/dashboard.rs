@@ -1688,6 +1688,7 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let t = *ui.t;
     let pal = *ui.pal;
     card(ui, rect, t.rounding.large);
+
     let usage = ui.state.usage;
     let targets = [
         usage.cpu_available.then_some(usage.cpu.clamp(0.0, 1.0)),
@@ -1705,21 +1706,35 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
         usage_pair_short(usage.memory_used, usage.memory_total),
         usage_pair_short(usage.disk_used, usage.disk_total),
     ];
-    let accents = [pal.primary, pal.secondary, pal.tertiary];
+    let accents = [
+        pal.primary,
+        if targets[1].is_some_and(|v| v >= theme::PERFORMANCE_MEMORY_WARNING) {
+            pal.error
+        } else {
+            pal.secondary
+        },
+        if targets[2].is_some_and(|v| v >= theme::PERFORMANCE_STORAGE_WARNING) {
+            pal.error
+        } else {
+            pal.tertiary
+        },
+    ];
+
+    // Compact horizontal meters make better use of the narrow dashboard
+    // resource column than circular gauges. Labels and values share the
+    // first line; capacity details and the slim progress track sit below.
     let area = rect.inset(t.padding.small);
     let gap = t.spacing.small;
-    let row_h = (area.h - gap * 2.0) / 3.0;
-    let ring = (row_h * 0.58).min(area.w * 0.24).max(t.icon.small * 1.7);
-    let stroke = (ring * 0.105).max(2.0);
-    for i in 0..3 {
-        let row = Rect::new(area.x, area.y + (row_h + gap) * i as f32, area.w, row_h);
+    let row_h = ((area.h - gap * 2.0) / 3.0).max(1.0);
+    for index in 0..3 {
+        let row = Rect::new(area.x, area.y + (row_h + gap) * index as f32, area.w, row_h);
         if !ui.config.theme.liquid_glass {
             ui.p.rect(
                 row,
                 t.rounding.medium,
                 pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
             );
-        } else if i > 0 {
+        } else if index > 0 {
             let separator_y = row.y - gap * 0.5;
             ui.p.line(
                 (area.x + t.padding.medium, separator_y),
@@ -1728,54 +1743,59 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
                 pal.outline_variant.with_alpha(0.16),
             );
         }
-        let (cx, cy) = (row.x + t.padding.medium + ring / 2.0, row.center().1);
-        let radius = (ring - stroke) / 2.0;
-        ui.p.arc(
-            cx,
-            cy,
-            radius,
-            0.0,
-            std::f32::consts::TAU,
-            stroke,
-            pal.on_surface.with_alpha(0.12),
-        );
-        if let Some(value) = values[i] {
-            ui.p.arc(
-                cx,
-                cy,
-                radius,
-                0.0,
-                std::f32::consts::TAU * value.clamp(0.0, 1.0),
-                stroke,
-                accents[i],
-            );
-        }
-        let percent = targets[i].map_or_else(|| "—".to_string(), |v| format!("{:.0}%", v * 100.0));
-        ui.p.text(
-            &percent,
-            Rect::new(cx - ring / 2.0, row.y, ring, row.h),
-            TextStyle::new(t.font.smaller).weight(600.0).center(),
-            accents[i],
-        );
-        let text_x = row.x + t.padding.medium + ring + t.spacing.small;
-        let text_w = (row.right() - t.padding.small - text_x).max(1.0);
+
+        let horizontal_padding = t.padding.medium;
+        let value_w = (row.w * 0.22).clamp(t.font.normal * 2.8, t.font.normal * 4.0);
         let label_h = t.font.normal * 1.25;
-        let detail_h = t.font.smaller * 1.3;
-        let group_h = label_h + if details[i].is_empty() { 0.0 } else { detail_h };
-        let y = row.y + (row.h - group_h) / 2.0;
+        let label_y = row.y + t.padding.small;
+        let text_w = (row.w - value_w - horizontal_padding * 3.0).max(1.0);
         ui.p.text(
-            labels[i],
-            Rect::new(text_x, y, text_w, label_h),
-            TextStyle::new(t.font.normal).weight(500.0),
+            labels[index],
+            Rect::new(row.x + horizontal_padding, label_y, text_w, label_h),
+            TextStyle::new(t.font.normal).weight(600.0),
             pal.on_surface,
         );
-        if !details[i].is_empty() {
+
+        let percent = values[index]
+            .map_or_else(|| "—".to_string(), |value| format!("{:.0}%", value * 100.0));
+        ui.p.text(
+            &percent,
+            Rect::new(row.right() - horizontal_padding - value_w, label_y, value_w, label_h),
+            TextStyle::new(t.font.normal).weight(650.0).center(),
+            accents[index],
+        );
+
+        if !details[index].is_empty() {
             ui.p.text(
-                &details[i],
-                Rect::new(text_x, y + label_h, text_w, detail_h),
+                &details[index],
+                Rect::new(
+                    row.x + horizontal_padding,
+                    label_y + label_h,
+                    row.w - horizontal_padding * 2.0,
+                    t.font.smaller * 1.2,
+                ),
                 TextStyle::new(t.font.smaller),
                 pal.on_surface_variant,
             );
+        }
+
+        let bar_h = t.dash_progress.max(3.0).min(row_h * 0.18);
+        let bar = Rect::new(
+            row.x + horizontal_padding,
+            row.bottom() - t.padding.small - bar_h,
+            (row.w - horizontal_padding * 2.0).max(1.0),
+            bar_h,
+        );
+        ui.p.rect(bar, bar_h / 2.0, pal.on_surface.with_alpha(0.14));
+        if let Some(value) = values[index] {
+            let progress_w = (bar.w * value.clamp(0.0, 1.0)).clamp(0.0, bar.w);
+            if progress_w > 0.0 {
+                ui.p.rect(
+                    Rect::new(bar.x, bar.y, progress_w, bar.h),
+                    bar.h / 2.0,
+                    accents[index],
+                );
+            }
         }
     }
 }
