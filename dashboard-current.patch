@@ -1,0 +1,98 @@
+﻿diff --git a/apps/shell/src/modules/dashboard.rs b/apps/shell/src/modules/dashboard.rs
+index 0783095..fc5bf0b 100644
+--- a/apps/shell/src/modules/dashboard.rs
++++ b/apps/shell/src/modules/dashboard.rs
+@@ -1938,23 +1938,16 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
+         .iter()
+         .take(count)
+         .map(|index| {
+-            let app_count = ui
+-                .state
+-                .desktop_apps
+-                .get(*index)
+-                .map_or(0, Vec::len);
++            let app_count = ui.state.desktop_apps.get(*index).map_or(0, Vec::len);
+             app_count.div_ceil(cols)
+         })
+         .max()
+         .unwrap_or(0);
+     let available_h = (area.h - heading_h - t.spacing.small).max(1.0);
+-    let max_rows_fit = ((available_h
+-        - t.padding.large * 2.0
+-        - t.font.normal * 2.0
+-        + t.spacing.small)
+-        / step)
+-        .floor()
+-        .max(0.0) as usize;
++    let max_rows_fit =
++        ((available_h - t.padding.large * 2.0 - t.font.normal * 2.0 + t.spacing.small) / step)
++            .floor()
++            .max(0.0) as usize;
+     let max_rows = desired_rows.min(max_rows_fit);
+     let grid_h = if max_rows == 0 {
+         0.0
+@@ -1962,8 +1955,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
+         max_rows as f32 * step - t.spacing.small
+     };
+     let min_card_h = t.font.normal * 3.2 + t.padding.large * 2.0;
+-    let desired_card_h =
+-        (t.padding.large * 2.0 + t.font.normal * 2.0 + grid_h).max(min_card_h);
++    let desired_card_h = (t.padding.large * 2.0 + t.font.normal * 2.0 + grid_h).max(min_card_h);
+     let cards_h = desired_card_h.min(available_h);
+     let block_h = heading_h + t.spacing.small + cards_h;
+     let block_y = area.y + (area.h - block_h).max(0.0) / 2.0;
+diff --git a/apps/shell/src/modules/weather.rs b/apps/shell/src/modules/weather.rs
+index caab808..651cffb 100644
+--- a/apps/shell/src/modules/weather.rs
++++ b/apps/shell/src/modules/weather.rs
+@@ -142,7 +142,9 @@ pub fn page(ui: &mut Ui, area: Rect) {
+     let fahrenheit = ui.config.services.use_fahrenheit;
+     let twelve = ui.config.services.use_twelve_hour_clock;
+     let (kind, is_day) = now_of(&report);
+-    let selected_index = view.selected_day.min(report.forecast.len().saturating_sub(1));
++    let selected_index = view
++        .selected_day
++        .min(report.forecast.len().saturating_sub(1));
+     let selected_day = report.forecast.get(selected_index);
+ 
+     // ---- The big card: conditions now ----------------------------------
+diff --git a/apps/shell/src/strings.rs b/apps/shell/src/strings.rs
+index 2366f2a..f0522c1 100644
+--- a/apps/shell/src/strings.rs
++++ b/apps/shell/src/strings.rs
+@@ -1671,7 +1671,10 @@ const WORDS: &[(&str, [&str; 4])] = &[
+         "weather_humidity",
+         ["Humidity", "Humedad", "Humidit├й", "Umidade"],
+     ),
+-    ("weather_high_low", ["High / Low", "M├бx. / M├нn.", "Max. / Min.", "M├бx. / M├нn."]),
++    (
++        "weather_high_low",
++        ["High / Low", "M├бx. / M├нn.", "Max. / Min.", "M├бx. / M├нn."],
++    ),
+     ("weather_wind", ["Wind", "Viento", "Vent", "Vento"]),
+     (
+         "weather_rain_chance",
+diff --git a/apps/shell/src/weather.rs b/apps/shell/src/weather.rs
+index e78edd1..ad74a17 100644
+--- a/apps/shell/src/weather.rs
++++ b/apps/shell/src/weather.rs
+@@ -283,11 +283,17 @@ fn forecast(location: Location) -> Result<Report, String> {
+     let codes = array(daily, "weather_code")?;
+     let highs = array(daily, "temperature_2m_max")?;
+     let lows = array(daily, "temperature_2m_min")?;
+-    let rain = daily.get("precipitation_probability_max").and_then(Value::as_array);
++    let rain = daily
++        .get("precipitation_probability_max")
++        .and_then(Value::as_array);
+     let winds = daily.get("wind_speed_10m_max").and_then(Value::as_array);
+     let sunrises = daily.get("sunrise").and_then(Value::as_array);
+     let sunsets = daily.get("sunset").and_then(Value::as_array);
+-    let count = times.len().min(codes.len()).min(highs.len()).min(lows.len());
++    let count = times
++        .len()
++        .min(codes.len())
++        .min(highs.len())
++        .min(lows.len());
+     let forecast = (0..count)
+         .map(|i| {
+             let date = times[i].as_str().ok_or("weather day has no date")?;

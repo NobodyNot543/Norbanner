@@ -22,9 +22,9 @@ fn now_of(report: &crate::weather::Report) -> (crate::weather::Kind, bool) {
 }
 
 /// Whether `hour` falls between the day's sunrise and sunset.
-fn day_at(report: &crate::weather::Report, hour: u32) -> bool {
+fn day_at_clocks(sunrise: &str, sunset: &str, hour: u32) -> bool {
     let of = |clock: &str| clock.get(..2).and_then(|h| h.parse::<u32>().ok());
-    match (of(&report.sunrise), of(&report.sunset)) {
+    match (of(sunrise), of(sunset)) {
         (Some(rise), Some(set)) => hour >= rise && hour < set,
         _ => (6..19).contains(&hour),
     }
@@ -142,6 +142,10 @@ pub fn page(ui: &mut Ui, area: Rect) {
     let fahrenheit = ui.config.services.use_fahrenheit;
     let twelve = ui.config.services.use_twelve_hour_clock;
     let (kind, is_day) = now_of(&report);
+    let selected_index = view
+        .selected_day
+        .min(report.forecast.len().saturating_sub(1));
+    let selected_day = report.forecast.get(selected_index);
 
     // ---- The big card: conditions now ----------------------------------
     let radius = t.rounding.extra_large;
@@ -227,30 +231,61 @@ pub fn page(ui: &mut Ui, area: Rect) {
 
     // Details: five columns, a label over a value.
     ui.card(details, t.rounding.extra_large);
-    let facts = [
+    let first_fact = if selected_index == 0 {
         (
             word("weather_humidity"),
             format!("{}%", report.humidity),
             pal.primary,
-        ),
+        )
+    } else if let Some(day) = selected_day {
+        (
+            word("weather_high_low"),
+            format!(
+                "{} / {}",
+                temp(fahrenheit, day.high),
+                temp(fahrenheit, day.low)
+            ),
+            pal.primary,
+        )
+    } else {
+        (
+            word("weather_humidity"),
+            format!("{}%", report.humidity),
+            pal.primary,
+        )
+    };
+    let facts = [
+        first_fact,
         (
             word("weather_wind"),
-            wind_text(fahrenheit, report.wind_kmh),
+            wind_text(
+                fahrenheit,
+                selected_day.map_or(report.wind_kmh, |day| day.wind_kmh),
+            ),
             pal.secondary,
         ),
         (
             word("weather_rain_chance"),
-            format!("{}%", report.rain_chance),
+            format!(
+                "{}%",
+                selected_day.map_or(report.rain_chance, |day| day.rain_chance)
+            ),
             pal.tertiary,
         ),
         (
             word("weather_sunrise"),
-            clock_text(&report.sunrise, twelve),
+            clock_text(
+                selected_day.map_or(&report.sunrise, |day| &day.sunrise),
+                twelve,
+            ),
             pal.primary,
         ),
         (
             word("weather_sunset"),
-            clock_text(&report.sunset, twelve),
+            clock_text(
+                selected_day.map_or(&report.sunset, |day| &day.sunset),
+                twelve,
+            ),
             pal.secondary,
         ),
     ];
@@ -275,20 +310,36 @@ pub fn page(ui: &mut Ui, area: Rect) {
         );
     }
 
-    // Next hours.
+    // Hourly forecast follows the day selected in the seven-day strip.
     ui.card(hours, t.rounding.extra_large);
     let area = hours.inset_xy(t.padding.large, t.padding.medium);
     let title_h = t.font.small * 1.6;
+    let selected_hours = selected_day
+        .map(|day| day.hourly.as_slice())
+        .filter(|hours| !hours.is_empty())
+        .unwrap_or(report.hourly.as_slice());
+    let heading = selected_day.map_or_else(
+        || word("weather_next_hours").to_string(),
+        |day| {
+            format!(
+                "{} · {}",
+                word("weather_next_hours"),
+                format_date(day.year, day.month, day.day, "ddd")
+            )
+        },
+    );
     ui.p.text(
-        word("weather_next_hours"),
+        &heading,
         Rect::new(area.x, area.y, area.w, title_h),
         TextStyle::new(t.font.small).weight(600.0),
         pal.primary,
     );
     let strip = Rect::new(area.x, area.y + title_h, area.w, area.h - title_h);
-    if !report.hourly.is_empty() {
-        let column = strip.w / report.hourly.len() as f32;
-        for (i, step) in report.hourly.iter().enumerate() {
+    // Eight evenly spaced samples keep the strip readable at dashboard width.
+    let hourly_steps = selected_hours.iter().step_by(3).take(8).collect::<Vec<_>>();
+    if !hourly_steps.is_empty() {
+        let column = strip.w / hourly_steps.len() as f32;
+        for (i, step) in hourly_steps.iter().enumerate() {
             let cell = Rect::new(strip.x + column * i as f32, strip.y, column, strip.h);
             ui.p.text(
                 &hour_text(step.hour, twelve),
@@ -306,7 +357,10 @@ pub fn page(ui: &mut Ui, area: Rect) {
                 ui,
                 small,
                 crate::weather::kind(step.code),
-                day_at(&report, step.hour),
+                selected_day.map_or_else(
+                    || day_at_clocks(&report.sunrise, &report.sunset, step.hour),
+                    |day| day_at_clocks(&day.sunrise, &day.sunset, step.hour),
+                ),
             );
             ui.p.text(
                 &temp(fahrenheit, step.temperature),
@@ -337,12 +391,24 @@ pub fn page(ui: &mut Ui, area: Rect) {
         let column = strip.w / count as f32;
         for (i, day) in report.forecast.iter().take(count).enumerate() {
             let cell = Rect::new(strip.x + column * i as f32, strip.y, column, strip.h);
-            if i == 0 {
-                // Today stands out.
+            let selected = i == selected_index;
+            ui.button(
+                cell,
+                t.rounding.medium,
+                pal.on_surface,
+                Action::SelectWeatherDay(i),
+            );
+            if selected {
                 ui.p.rect(
                     cell.inset_xy(2.0, 0.0),
                     t.rounding.medium,
-                    pal.primary.with_alpha(0.14),
+                    pal.primary.with_alpha(0.16),
+                );
+                ui.p.outline(
+                    cell.inset_xy(2.0, 0.0),
+                    t.rounding.medium,
+                    1.0,
+                    pal.primary.with_alpha(0.55),
                 );
             }
             let name = format_date(day.year, day.month, day.day, "ddd");
@@ -350,7 +416,7 @@ pub fn page(ui: &mut Ui, area: Rect) {
                 &name,
                 Rect::new(cell.x, cell.y, cell.w, t.font.smaller * 1.5),
                 TextStyle::new(t.font.smaller).weight(600.0).center(),
-                if i == 0 {
+                if selected {
                     pal.primary
                 } else {
                     pal.on_surface_variant
@@ -394,7 +460,7 @@ pub fn page(ui: &mut Ui, area: Rect) {
 pub fn summary(ui: &mut Ui, rect: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(rect, t.rounding.large);
+    crate::modules::dashboard::card(ui, rect, t.rounding.large);
     ui.button(rect, t.rounding.large, pal.on_surface, Action::OpenWeather);
     let area = rect.inset_xy(t.padding.large, t.padding.small);
     let view = &ui.state.weather;

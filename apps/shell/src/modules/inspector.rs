@@ -217,6 +217,7 @@ fn kind_title(kind: &str) -> (String, char) {
         "system" => (s.w_system.into(), icons::MEMORY),
         "claude" => ("Claude".into(), icons::TERMINAL),
         "visualizer" => (word("visualizer").into(), icons::GRAPHIC_EQ),
+        "bongo" => (word("bongo").into(), icons::MOOD),
         _ => (kind.into(), icons::APPS),
     }
 }

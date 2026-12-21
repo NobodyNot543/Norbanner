@@ -14,6 +14,8 @@ pub enum Action {
     DashboardPage(crate::modules::dashboard::Page),
     /// Opens the dashboard on its weather page (the bar's weather item).
     OpenWeather,
+    /// Selects a day in the detailed weather forecast.
+    SelectWeatherDay(usize),
     /// Looks the weather up again.
     RefreshWeather,
     CloseDrawers,
@@ -38,6 +40,8 @@ pub enum Action {
     ShelfRemove(std::path::PathBuf),
     /// Takes every file off the shelf.
     ShelfClear,
+    /// Puts what is on the clipboard on the shelf.
+    ShelfPaste,
     /// Shows the shelf's next files (the wheel gives the direction).
     ShelfScroll(i32),
     /// Windows' screen snip overlay.
@@ -171,6 +175,8 @@ pub enum Action {
     SetWallpaper(std::path::PathBuf),
     /// The wallpaper after the one set now, in the wallpapers folder.
     NextWallpaper,
+    /// Opens the image picker for the dashboard BongoCat avatar.
+    PickBongoAvatar,
     /// Asks for a GIF or a video to play as the wallpaper.
     PickLiveWallpaper,
     /// Takes the animated wallpaper off.

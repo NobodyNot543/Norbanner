@@ -6,6 +6,52 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.2.18]
+
+### English
+
+- **Bar icons your size**: the apps on the bar can be small, medium or large, or any size from 20 to 100 with a slider, in Settings, Bar. The bar widens when they need it.
+- **An installer with a face**: installing shows Norbanner's dragon lighting up, a trail of light and the progress along the foot, instead of a plain Windows box. Still one double-click and no questions.
+
+### Español
+
+- **Iconos de la barra a tu medida**: las apps de la barra pueden ser pequeñas, medianas o grandes, o del tamaño que quieras de 20 a 100 con un control deslizante, en Ajustes, Barra. La barra se ensancha cuando hace falta.
+- **Un instalador con cara propia**: al instalar se enciende el dragón de Norbanner, con una estela de luz y el progreso a lo largo del pie, en lugar de una ventana gris de Windows. Sigue siendo un doble clic y sin preguntas.
+
+## [0.2.17]
+
+### English
+
+- **The shelf takes more than files**: a picture dragged from the browser onto the dashboard at the top stays there, ready to be dragged anywhere, and so do links and pieces of text. A click on the empty shelf, or its new button, pastes what you copied.
+- **Drag any app from the menu to the bar**: the apps the menu shows before you type anything can be dragged to the bar too. Only those in the search results could.
+
+### Español
+
+- **La bandeja acepta más que archivos**: una imagen arrastrada desde el navegador al panel de arriba se queda ahí, lista para arrastrarla a donde quieras, y lo mismo los enlaces y los trozos de texto. Un clic en la bandeja vacía, o su botón nuevo, pega lo que hayas copiado.
+- **Arrastra cualquier app del menú a la barra**: las apps que muestra el menú antes de escribir nada también se pueden arrastrar a la barra. Antes solo se podía con las de la búsqueda.
+
+## [0.2.16]
+
+### English
+
+- **Much less RAM at rest**: once nothing is open, Norbanner gives back the RAM it is not using. It used to keep all that its panels, previews and start had taken, and stayed near 100 MB until Windows needed it.
+- **The whole screen, to the last pixel**: on the main monitor, Norbanner stopped one pixel short of the right edge and a line of wallpaper showed there. It now covers the screen exactly, and Windows still does not take it for a full-screen app, which would pause some wallpaper programs.
+
+### Español
+
+- **Mucha menos RAM en reposo**: cuando no hay nada abierto, Norbanner devuelve la RAM que no está usando. Antes se quedaba con toda la que habían ocupado sus paneles, las vistas previas y el arranque, y seguía cerca de 100 MB hasta que Windows la necesitaba.
+- **Toda la pantalla, hasta el último píxel**: en el monitor principal, Norbanner se quedaba a un píxel del borde derecho y ahí se veía una línea del fondo. Ahora cubre la pantalla exacta, y Windows sigue sin tomarlo por una app en pantalla completa, lo que pausaría algunos programas de fondos.
+
+## [0.2.15]
+
+### English
+
+- **Lighter settings**: the settings window opens with about half the memory reserved, as it no longer uses the graphics card or a see-through window it did not need. While another window is in use, it gives back part of what it keeps.
+
+### Español
+
+- **Ajustes más ligeros**: la ventana de ajustes se abre con cerca de la mitad de memoria reservada, porque ya no usa la tarjeta gráfica ni una ventana transparente que no necesitaba. Mientras usas otra ventana, devuelve parte de lo que guarda.
+
 ## [0.2.14]
 
 ### English

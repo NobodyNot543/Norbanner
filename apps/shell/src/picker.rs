@@ -5,10 +5,15 @@ use windows::{
     Win32::{
         Foundation::HWND,
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
-        UI::Shell::{
-            Common::COMDLG_FILTERSPEC, FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST,
-            FOS_FORCEFILESYSTEM, FOS_NODEREFERENCELINKS, FOS_PICKFOLDERS, FileOpenDialog,
-            IFileOpenDialog, SIGDN_FILESYSPATH,
+        UI::{
+            Shell::{
+                Common::COMDLG_FILTERSPEC, FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST,
+                FOS_FORCEFILESYSTEM, FOS_NODEREFERENCELINKS, FOS_PICKFOLDERS, FileOpenDialog,
+                IFileOpenDialog, SIGDN_FILESYSPATH,
+            },
+            WindowsAndMessaging::{
+                HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+            },
         },
     },
     core::{HSTRING, PCWSTR, w},
@@ -35,6 +40,16 @@ pub fn animation(owner: HWND, title: &str) -> Option<String> {
         title,
         w!("GIF and video"),
         w!("*.gif;*.mp4;*.m4v;*.webm;*.mkv;*.mov;*.wmv;*.avi"),
+    )
+}
+
+/// Asks for an image to use as the dashboard mascot.
+pub fn image(owner: HWND, title: &str) -> Option<String> {
+    pick(
+        owner,
+        title,
+        w!("Images and GIFs"),
+        w!("*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif"),
     )
 }
 
@@ -78,7 +93,32 @@ fn show(
             .SetOptions(options | extra | FOS_FORCEFILESYSTEM | FOS_NODEREFERENCELINKS)
             .ok()?;
         dialog.SetTitle(PCWSTR(title.as_ptr())).ok()?;
-        dialog.Show(Some(owner)).ok()?;
+
+        // Norbanner's monitor surface is always-on-top and intentionally
+        // does not activate. If it remains topmost, the native Explorer
+        // picker can open behind the dashboard and appear unresponsive.
+        // Temporarily lower the owning surface while the modal picker is open,
+        // then restore its normal z-order even when the user cancels.
+        let _ = SetWindowPos(
+            owner,
+            Some(HWND_NOTOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+        let shown = dialog.Show(Some(owner));
+        let _ = SetWindowPos(
+            owner,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+        shown.ok()?;
         let item = dialog.GetResult().ok()?;
         let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let path = name.to_string().ok();

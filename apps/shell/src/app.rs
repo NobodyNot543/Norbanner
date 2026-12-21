@@ -126,6 +126,8 @@ const TIMER_WAVE: usize = 7;
 pub(crate) const TIMER_DESK_ANIM: usize = 8;
 /// How long nothing must have been open before memory is given back.
 const REST_AFTER: Duration = Duration::from_secs(12);
+/// At rest with more RAM than this, what is not in use goes too.
+const REST_RAM: usize = 64 * 1024 * 1024;
 /// How often it is given back anyway while nothing is open: songs, notices
 /// and menus take some too.
 const REST_EVERY: Duration = Duration::from_secs(5 * 60);
@@ -222,6 +224,8 @@ enum Work {
     Claude(norbanner_shell::claude_usage::Usage),
     /// A picture of a file on the dashboard's shelf.
     ShelfThumb(PathBuf, Option<IconImage>),
+    /// A picture for the shelf was fetched from its link.
+    ShelfKept(Vec<PathBuf>),
     /// A wallpaper's picture for the launcher's gallery.
     WallThumb(PathBuf, Option<IconImage>),
     /// A wallpaper was set (or not).
@@ -2548,6 +2552,12 @@ impl App {
         match norbanner_config::update(&self.config_path, |mut saved| {
             saved.theme = config.theme.clone();
             saved.dashboard.lyrics = config.dashboard.lyrics;
+            // Persist the user-selected mascot path; otherwise the picker
+            // appears to succeed but the choice is lost on config reload.
+            saved
+                .dashboard
+                .bongo_avatar
+                .clone_from(&config.dashboard.bongo_avatar);
             saved.bar.pins.clone_from(&config.bar.pins);
             saved.bar.folders.clone_from(&config.bar.folders);
             // The bar's menu swaps the app icons and the app's name.
@@ -2604,6 +2614,10 @@ impl App {
                 self.config.desktop.icon_cells = saved.desktop.icon_cells;
                 self.config.theme = saved.theme;
                 self.config.dashboard.lyrics = saved.dashboard.lyrics;
+                self.config
+                    .dashboard
+                    .bongo_avatar
+                    .clone_from(&saved.dashboard.bongo_avatar);
                 self.config.bar.pins = saved.bar.pins;
                 self.config.bar.folders = saved.bar.folders;
                 self.config.bar.entries = saved.bar.entries;
@@ -2615,6 +2629,10 @@ impl App {
                 norbanner_shell::log::line(&format!("could not save the configuration: {error}"));
                 self.config.theme = config.theme;
                 self.config.dashboard.lyrics = config.dashboard.lyrics;
+                self.config
+                    .dashboard
+                    .bongo_avatar
+                    .clone_from(&config.dashboard.bongo_avatar);
                 self.config.bar.pins = config.bar.pins;
                 self.config.bar.folders = config.bar.folders;
                 self.config.bar.entries = config.bar.entries;
@@ -2924,6 +2942,40 @@ impl App {
     pub fn drag_ended(&mut self) {
         self.state.shelf.receiving = false;
         self.poll_pointer();
+        self.mark_all_dirty();
+    }
+
+    /// Puts what was dropped or pasted on the shelf; a picture that is only
+    /// a link is fetched first, on a worker.
+    fn keep_on_shelf(&mut self, taken: crate::draft::Taken) {
+        let crate::draft::Taken { files, picture } = taken;
+        if let Some(link) = picture {
+            let tx = self.work_tx.clone();
+            let control = self.control.0 as isize;
+            let _ = thread::Builder::new()
+                .name("shelf-picture".into())
+                .spawn(move || {
+                    let kept = match crate::draft::fetch(&link) {
+                        Some(path) => {
+                            // Made for the shelf, and not needed now.
+                            for file in files {
+                                let _ = std::fs::remove_file(file);
+                            }
+                            vec![path]
+                        }
+                        None => files,
+                    };
+                    let _ = tx.send(Work::ShelfKept(kept));
+                    wake(control);
+                });
+            return;
+        }
+        if files.is_empty() {
+            return;
+        }
+        self.state.shelf.add(files);
+        self.state.shelf.save();
+        self.request_shelf_thumbs();
         self.mark_all_dirty();
     }
 
@@ -4497,6 +4549,15 @@ impl App {
                 }
             }
             Action::OpenWeather => self.open_weather(),
+            Action::SelectWeatherDay(index) => {
+                if let Some(report) = self.state.weather.report.as_ref() {
+                    self.state.weather.selected_day =
+                        index.min(report.forecast.len().saturating_sub(1));
+                }
+                if let Some(i) = self.pointer_screen() {
+                    self.screens[i].dirty = true;
+                }
+            }
             Action::RefreshWeather => self.weather_work(),
             Action::CloseDrawers => {
                 self.close_keyboard_drawers();
@@ -4605,6 +4666,7 @@ impl App {
                 self.state.shelf.save();
                 self.mark_all_dirty();
             }
+            Action::ShelfPaste => self.keep_on_shelf(crate::draft::take_clipboard()),
             Action::ShelfClear => {
                 self.state.shelf.clear();
                 self.state.shelf.save();
@@ -5210,6 +5272,20 @@ impl App {
             }
             Action::SetWallpaper(path) => self.set_wallpaper(path),
             Action::NextWallpaper => self.next_wallpaper(),
+            Action::PickBongoAvatar => {
+                self.close_keyboard_drawers();
+                // The dashboard surface is the visible owner of the picker.
+                // Using the hidden control HWND lets Explorer appear behind
+                // Norbanner's always-on-top monitor surface.
+                let owner = self
+                    .screens
+                    .iter()
+                    .find(|screen| screen.dashboard.wanted)
+                    .map_or(self.control, |screen| screen.hwnd);
+                if let Some(path) = crate::picker::image(owner, "Choose BongoCat image") {
+                    self.save_config(|config| config.dashboard.bongo_avatar = path);
+                }
+            }
             Action::PickLiveWallpaper => {
                 self.close_keyboard_drawers();
                 self.pick_live_wallpaper(self.control);
@@ -5619,22 +5695,15 @@ impl App {
                 };
                 // An app in the launcher may be dragged onto the bar.
                 screen.launch_drag = match hit.as_ref().map(|h| &h.kind) {
-                    Some(HitKind::Click(Action::LauncherRun(index))) => self
-                        .launcher
-                        .items
-                        .get(*index)
-                        .and_then(|item| match &item.kind {
-                            crate::modules::launcher::Kind::App(id) => Some(id.clone()),
-                            _ => None,
-                        })
-                        .map(|app_id| crate::screen::LaunchDrag {
-                            app_id,
-                            from: (lx, ly),
-                            at: (lx, ly),
-                            moving: false,
-                        }),
+                    Some(HitKind::Click(action)) => self.launcher.app_of(action),
                     _ => None,
-                };
+                }
+                .map(|app_id| crate::screen::LaunchDrag {
+                    app_id,
+                    from: (lx, ly),
+                    at: (lx, ly),
+                    moving: false,
+                });
                 match hit.map(|h| (h.rect, h.kind)) {
                     Some((_, HitKind::Click(action))) => screen.pressed = Some(action),
                     Some((rect, HitKind::VSlider(slider))) => {
@@ -5832,11 +5901,8 @@ impl App {
                 self.state.shelf.receiving = over;
                 self.mark_all_dirty();
             }
-            Event::FilesDropped(paths) => {
-                self.state.shelf.add(paths);
-                self.state.shelf.save();
-                self.request_shelf_thumbs();
-                self.mark_all_dirty();
+            Event::FilesDropped(taken) => {
+                self.keep_on_shelf(taken);
             }
             Event::PointerMoved => {
                 POINTER_PENDING.store(false, Ordering::Release);
@@ -6408,6 +6474,10 @@ impl App {
                     }
                 }
                 Work::DeskItems(items, layout) => self.desk_items_arrived(items, &layout),
+                Work::ShelfKept(files) => self.keep_on_shelf(crate::draft::Taken {
+                    files,
+                    picture: None,
+                }),
                 Work::ShelfThumb(path, image) => {
                     if let Some(image) = image
                         && self.state.shelf.items.contains(&path)
@@ -6719,10 +6789,14 @@ impl App {
         } else if self.rest_at.is_some_and(|at| now >= at) {
             self.rest_at = Some(now + REST_EVERY);
             // A video needs what it has.
-            if self.live.as_ref().is_none_or(Live::idle) {
+            let still = self.live.as_ref().is_none_or(Live::idle);
+            if still {
                 self.gpu.rest();
             }
             norbanner_shell::power::release_heap();
+            if still {
+                norbanner_shell::power::trim_memory_over(REST_RAM);
+            }
         }
     }
 

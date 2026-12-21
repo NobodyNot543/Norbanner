@@ -300,6 +300,11 @@ section!(
         centered: bool = false,
         /// Always shown and reserved; otherwise it slides out on hover.
         persistent: bool = true,
+        /// How large its app icons are: `small`, `medium`, `large` or
+        /// `custom` (`custom_icon_size`).
+        icon_size: String = "medium".into(),
+        /// 20 to 100; 50 is `medium`.
+        custom_icon_size: u32 = 50,
         /// An image file for the logo at the top (PNG with transparency
         /// works best); empty uses Norbanner's.
         logo: String = String::new(),
@@ -349,6 +354,19 @@ section!(
     }
 );
 
+impl Bar {
+    /// How large the app icons are, from 20 to 100.
+    #[must_use]
+    pub fn icon_step(&self) -> u32 {
+        match self.icon_size.as_str() {
+            "small" => 35,
+            "large" => 75,
+            "custom" => self.custom_icon_size,
+            _ => 50,
+        }
+    }
+}
+
 /// An app folder in the bar: a name the user gave it and its apps' ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -387,11 +405,73 @@ section!(
         /// the title over it) or `classic` (a round cover in a progress arc).
         media_style: String = "front".into(),
         /// Performance page arrangement: `rings`, `tiles` or `caelestia`.
-        performance_style: String = "rings".into(),
+        performance_style: String = "caelestia".into(),
         /// Size of the dashboard, 1 = normal.
         scale: f32 = 1.0,
+        /// Arrangement of the main page: `classic`, `showcase` (wider media
+        /// column) or `compact` (tighter gaps and a slimmer footer).
+        layout_style: String = "classic".into(),
+        /// Which widgets the main dashboard page shows.
+        widgets: DashboardWidgets = DashboardWidgets::default(),
+        /// Where the media column sits: `right` (the default) or `left`.
+        media_position: String = "right".into(),
+        /// Size of the media column, 1 = normal.
+        media_scale: f32 = 1.0,
+        /// Size of the calendar card, 1 = normal.
+        calendar_scale: f32 = 1.0,
+        /// Size of the bongo cat, 1 = normal.
+        bongo_scale: f32 = 1.0,
+        /// Gap between the dashboard's cards, 1 = normal.
+        spacing: f32 = 1.0,
+        /// Card paint: `theme`, `glass`, `elevated` or `outline`.
+        card_style: String = "theme".into(),
+        /// Opacity of the dashboard's cards, 1 = as the theme draws them.
+        opacity: f32 = 1.0,
+        /// Blur of the `glass` card style, in logical pixels.
+        blur: f32 = 12.0,
+        /// Corner rounding of the dashboard's cards, 1 = normal.
+        rounding: f32 = 1.0,
+        /// Enables the dashboard's transitions and moving widgets.
+        animations: bool = true,
+        /// Tightens the main page automatically on small screens.
+        responsive: bool = true,
+        /// Where the bongo cat sits: `footer` or `media`.
+        bongo_position: String = "media".into(),
+        /// Optional custom image or GIF shown instead of the bundled BongoCat.
+        bongo_avatar: String = String::new(),
+        /// Animates the bongo cat's frames.
+        bongo_animation: bool = true,
     }
 );
+
+/// Main-dashboard widgets that can be switched off in Settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DashboardWidgets {
+    pub weather: bool,
+    pub profile: bool,
+    pub clock: bool,
+    pub calendar: bool,
+    pub resources: bool,
+    pub media: bool,
+    pub shelf: bool,
+    pub bongo: bool,
+}
+
+impl Default for DashboardWidgets {
+    fn default() -> Self {
+        Self {
+            weather: true,
+            profile: true,
+            clock: true,
+            calendar: true,
+            resources: true,
+            media: true,
+            shelf: true,
+            bongo: true,
+        }
+    }
+}
 
 section!(
     /// The app launcher at the bottom.
@@ -617,6 +697,7 @@ pub const WIDGET_STYLES: &[(&str, &[&str])] = &[
         ],
     ),
     ("calendar", &["month"]),
+    ("bongo", &["classic"]),
     ("notes", &["paper", "list", "sticky", "terminal"]),
     ("system", &["rings", "bars"]),
     (
@@ -722,6 +803,7 @@ pub fn widget_min_size(kind: &str, style: &str) -> (f32, f32) {
         ("lyrics", "beautiful") => (320.0, 200.0),
         ("lyrics", _) => (280.0, 100.0),
         ("calendar", _) => (240.0, 240.0),
+        ("bongo", _) => (120.0, 80.0),
         ("notes", "sticky") => (180.0, 180.0),
         ("notes", "terminal") => (220.0, 140.0),
         ("notes", _) => (190.0, 150.0),
@@ -767,6 +849,7 @@ pub fn widget_size(kind: &str, style: &str) -> (f32, f32) {
         ("lyrics", "beautiful") => (520.0, 320.0),
         ("lyrics", _) => (480.0, 130.0),
         ("calendar", _) => (280.0, 280.0),
+        ("bongo", _) => (200.0, 126.0),
         ("notes", "sticky") => (240.0, 240.0),
         ("notes", "terminal") => (320.0, 200.0),
         ("notes", _) => (260.0, 220.0),
@@ -951,6 +1034,7 @@ impl Config {
         a.transparency.base = a.transparency.base.clamp(0.0, 1.0);
         a.transparency.layers = a.transparency.layers.clamp(0.0, 1.0);
         self.bar.workspaces.shown = self.bar.workspaces.shown.clamp(1, 20);
+        self.bar.custom_icon_size = self.bar.custom_icon_size.clamp(20, 100);
         // Lists saved before an item existed lack it: it joins, switched off,
         // before the clock (or last), so Settings offers it.
         if !self.bar.entries.iter().any(|e| e.id == "weather") {
@@ -1092,6 +1176,32 @@ impl Config {
         if !matches!(self.dashboard.media_style.as_str(), "front" | "classic") {
             self.dashboard.media_style = "front".into();
         }
+        let dash = &mut self.dashboard;
+        if !matches!(
+            dash.layout_style.as_str(),
+            "classic" | "showcase" | "compact"
+        ) {
+            dash.layout_style = "classic".into();
+        }
+        if !matches!(dash.media_position.as_str(), "right" | "left") {
+            dash.media_position = "right".into();
+        }
+        if !matches!(
+            dash.card_style.as_str(),
+            "theme" | "glass" | "elevated" | "outline"
+        ) {
+            dash.card_style = "theme".into();
+        }
+        if !matches!(dash.bongo_position.as_str(), "footer" | "media") {
+            dash.bongo_position = "footer".into();
+        }
+        dash.media_scale = dash.media_scale.clamp(0.75, 1.5);
+        dash.calendar_scale = dash.calendar_scale.clamp(0.75, 1.4);
+        dash.bongo_scale = dash.bongo_scale.clamp(0.6, 1.8);
+        dash.spacing = dash.spacing.clamp(0.6, 1.6);
+        dash.opacity = dash.opacity.clamp(0.4, 1.0);
+        dash.blur = dash.blur.clamp(0.0, 30.0);
+        dash.rounding = dash.rounding.clamp(0.4, 1.8);
         if !matches!(
             self.desktop.hover_effect.as_str(),
             "lift" | "glow" | "tile" | "none"
@@ -1363,6 +1473,23 @@ mod tests {
     }
 
     #[test]
+    fn bar_icons_have_three_sizes_or_one_from_20_to_100() {
+        let step = |name: &str, custom| {
+            let mut config = Config::default();
+            config.bar.icon_size = name.into();
+            config.bar.custom_icon_size = custom;
+            config.sanitized().bar.icon_step()
+        };
+        let sizes = ["small", "medium", "large", "?"].map(|name| step(name, 90));
+        assert_eq!(sizes, [35, 50, 75, 50]);
+        assert_eq!(
+            [5, 20, 64, 300].map(|n| step("custom", n)),
+            [20, 20, 64, 100]
+        );
+        assert_eq!(Config::default().bar.icon_step(), 50);
+    }
+
+    #[test]
     fn custom_desktop_icon_size_is_clamped_to_supported_range() {
         let mut config = Config::default();
         config.desktop.icon_size = "custom".into();
@@ -1460,6 +1587,27 @@ mod tests {
             Config::default().dashboard.sections,
             ["dashboard", "media", "performance", "weather"]
         );
+        let dashboard = Config::default().dashboard;
+        assert_eq!(dashboard.layout_style, "classic");
+        assert_eq!(dashboard.media_position, "right");
+        assert_eq!(dashboard.card_style, "theme");
+        assert_eq!(dashboard.bongo_position, "media");
+        assert!(dashboard.animations);
+        assert!(dashboard.responsive);
+        assert!(dashboard.bongo_animation);
+        assert_eq!(
+            dashboard.widgets,
+            DashboardWidgets {
+                weather: true,
+                profile: true,
+                clock: true,
+                calendar: true,
+                resources: true,
+                media: true,
+                shelf: true,
+                bongo: true,
+            }
+        );
     }
 
     #[test]
@@ -1491,6 +1639,17 @@ mod tests {
         config.appearance.anim_scale = -1.0;
         config.dashboard.scale = 9.0;
         config.dashboard.lyrics_animation = "spin".into();
+        config.dashboard.layout_style = "diagonal".into();
+        config.dashboard.media_position = "middle".into();
+        config.dashboard.card_style = "chrome".into();
+        config.dashboard.bongo_position = "floating".into();
+        config.dashboard.media_scale = 99.0;
+        config.dashboard.calendar_scale = 0.0;
+        config.dashboard.bongo_scale = 0.0;
+        config.dashboard.spacing = -3.0;
+        config.dashboard.opacity = 9.0;
+        config.dashboard.blur = -1.0;
+        config.dashboard.rounding = 9.0;
         config.appearance.neon_speed = 99.0;
         config.appearance.neon_width = 0.0;
         config.appearance.neon_height = 99.0;
@@ -1501,6 +1660,17 @@ mod tests {
         assert_eq!(config.appearance.anim_scale, 0.0);
         assert_eq!(config.dashboard.scale, 1.5);
         assert_eq!(config.dashboard.lyrics_animation, "sweep");
+        assert_eq!(config.dashboard.layout_style, "classic");
+        assert_eq!(config.dashboard.media_position, "right");
+        assert_eq!(config.dashboard.card_style, "theme");
+        assert_eq!(config.dashboard.bongo_position, "footer");
+        assert_eq!(config.dashboard.media_scale, 1.5);
+        assert_eq!(config.dashboard.calendar_scale, 0.75);
+        assert_eq!(config.dashboard.bongo_scale, 0.6);
+        assert_eq!(config.dashboard.spacing, 0.6);
+        assert_eq!(config.dashboard.opacity, 1.0);
+        assert_eq!(config.dashboard.blur, 0.0);
+        assert_eq!(config.dashboard.rounding, 1.8);
         assert_eq!(config.appearance.neon_speed, 4.0);
         assert_eq!(config.appearance.neon_width, 0.25);
         assert_eq!(config.appearance.neon_height, 4.0);
