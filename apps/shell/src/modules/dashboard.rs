@@ -1145,12 +1145,7 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
     let rail_fill = if liquid_glass { 0.88 } else { 0.62 };
     let rail_edge = if liquid_glass { 0.24 } else { 0.08 };
     if liquid_glass {
-        ui.p.glow(
-            rail,
-            rail.h / 2.0,
-            accent.with_alpha(0.16),
-            10.0,
-        );
+        ui.p.glow(rail, rail.h / 2.0, accent.with_alpha(0.16), 10.0);
     }
     ui.p.rect(
         rail,
@@ -1204,7 +1199,10 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 glyph,
                 small * 0.72,
                 1.0,
-                Some(pal.surface_container_high.with_alpha(if liquid_glass { 0.96 } else { 0.78 })),
+                Some(
+                    pal.surface_container_high
+                        .with_alpha(if liquid_glass { 0.96 } else { 0.78 }),
+                ),
                 pal.on_surface,
                 Action::Media(control),
             );
@@ -1213,7 +1211,8 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 cx + dx,
                 cy,
                 small * 0.5,
-                pal.surface_container_high.with_alpha(if liquid_glass { 0.70 } else { 0.28 }),
+                pal.surface_container_high
+                    .with_alpha(if liquid_glass { 0.70 } else { 0.28 }),
             );
             ui.p.icon(
                 glyph,
@@ -1221,7 +1220,8 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 cy,
                 small * 0.68,
                 1.0,
-                pal.on_surface.with_alpha(if liquid_glass { 0.86 } else { 0.58 }),
+                pal.on_surface
+                    .with_alpha(if liquid_glass { 0.86 } else { 0.58 }),
             );
         }
     }
