@@ -1881,7 +1881,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     let cols = ((card_w - t.padding.large * 2.0 + t.spacing.small) / step)
         .floor()
         .max(1.0) as usize;
-    let max_rows = visible
+    let desired_rows = visible
         .iter()
         .take(count)
         .map(|index| {
@@ -1894,6 +1894,15 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
         })
         .max()
         .unwrap_or(0);
+    let available_h = (area.h - heading_h - t.spacing.small).max(1.0);
+    let max_rows_fit = ((available_h
+        - t.padding.large * 2.0
+        - t.font.normal * 2.0
+        + t.spacing.small)
+        / step)
+        .floor()
+        .max(0.0) as usize;
+    let max_rows = desired_rows.min(max_rows_fit);
     let grid_h = if max_rows == 0 {
         0.0
     } else {
@@ -1902,7 +1911,6 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     let min_card_h = t.font.normal * 3.2 + t.padding.large * 2.0;
     let desired_card_h =
         (t.padding.large * 2.0 + t.font.normal * 2.0 + grid_h).max(min_card_h);
-    let available_h = (area.h - heading_h - t.spacing.small).max(1.0);
     let cards_h = desired_card_h.min(available_h);
     let block_h = heading_h + t.spacing.small + cards_h;
     let block_y = area.y + (area.h - block_h).max(0.0) / 2.0;
