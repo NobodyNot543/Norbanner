@@ -1915,7 +1915,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
             (area.w - t.padding.small * 2.0).max(1.0),
             cat_h,
         );
-            // Match the album-art width so the two visual anchors have equal
+        // Match the album-art width so the two visual anchors have equal
         // weight. The GIF keeps its native aspect ratio inside that square lane.
         let cat_w = cover.min(cat_area.w * 0.94).min(cat_area.h * super::bongo::ASPECT);
         let cat_image_h = cat_w / super::bongo::ASPECT;
