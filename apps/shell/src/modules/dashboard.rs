@@ -450,7 +450,9 @@ fn layout(ui: &Ctx) -> Layout {
         * if compact { 0.94 } else { 1.0 };
     // Respect the configured placement. If the media widget is hidden,
     // fall back to the footer so an enabled mascot never disappears.
-    let bongo_in_media = w.bongo && w.media && d.bongo_position == "media";
+    // Keep BongoCat inside the dashboard player. The footer is reserved for
+    // Shelf; this also migrates users whose older config still says "footer".
+    let bongo_in_media = w.bongo && w.media;
     let show_bongo = w.bongo && !bongo_in_media;
     let shelf_h = t.font.normal * 4.4 * if compact { 0.88 } else { 1.0 };
     // Give the mascot enough visual weight to balance the music card while
@@ -1106,6 +1108,17 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
     let step = (size * 1.55).min(row.w * 0.34);
     let playing = track.is_some_and(|track| track.playing);
     let play = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
+    let rail = Rect::new(
+        row.x + row.w * 0.06,
+        cy - row.h * 0.39,
+        row.w * 0.88,
+        row.h * 0.78,
+    );
+    ui.p.rect(
+        rail,
+        rail.h / 2.0,
+        pal.surface_container_high.with_alpha(0.42),
+    );
 
     if track.is_some_and(|track| track.toggle) {
         ui.p.glow(play, size / 2.0, accent.with_alpha(0.4), 8.0);
@@ -1152,7 +1165,13 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 Action::Media(control),
             );
         } else {
-            ui.p.icon(glyph, cx + dx, cy, small * 0.75, 1.0, pal.outline);
+            ui.p.circle(
+                cx + dx,
+                cy,
+                small * 0.5,
+                pal.surface_container_high.with_alpha(0.28),
+            );
+            ui.p.icon(glyph, cx + dx, cy, small * 0.68, 1.0, pal.on_surface_variant.with_alpha(0.58));
         }
     }
 }
@@ -1342,17 +1361,14 @@ fn media_page(ui: &mut Ui, area: Rect) {
 
     // Keep the transport as one centered control group, with enough
     // room around the primary action for comfortable pointer targets.
-    let controls_h = (t.icon.large * 1.35 + t.padding.medium).min(content.h * 0.16);
-    dashboard_transport(
-        ui,
-        Rect::new(
-            content.x + content.w * 0.12,
-            content.bottom() - controls_h - content.h * 0.025,
-            content.w * 0.76,
-            controls_h,
-        ),
-        accent,
+    let controls_h = (t.icon.large * 1.5 + t.padding.medium).min(content.h * 0.18);
+    let controls = Rect::new(
+        content.center().0 - content.w * 0.44,
+        content.bottom() - controls_h - content.h * 0.025,
+        content.w * 0.88,
+        controls_h,
     );
+    dashboard_transport(ui, controls, accent);
 
     // Lyrics heading and its quiet empty state occupy their own aligned
     // column; the source chip mirrors Caelestia's player selector at foot.
@@ -1899,9 +1915,9 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
             (area.w - t.padding.small * 2.0).max(1.0),
             cat_h,
         );
-        let cat_w = (cat_area.h * super::bongo::ASPECT)
-            .min(cat_area.w * 0.94)
-            .min(t.dash_cover * 1.42);
+            // Match the album-art width so the two visual anchors have equal
+        // weight. The GIF keeps its native aspect ratio inside that square lane.
+        let cat_w = cover.min(cat_area.w * 0.94).min(cat_area.h * super::bongo::ASPECT);
         let cat_image_h = cat_w / super::bongo::ASPECT;
         let cat = Rect::new(
             cat_area.center().0 - cat_w * 0.5,
