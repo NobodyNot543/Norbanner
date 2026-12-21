@@ -1080,45 +1080,6 @@ fn bongo_anim(ui: &Ui) -> bool {
     ui.config.dashboard.animations && ui.config.dashboard.bongo_animation
 }
 
-/// Draw the circular, audio-reactive spectrum around album artwork.
-/// The artwork remains the visual anchor; there is deliberately no outer
-/// decorative outline, so only the animated spectrum ring is visible.
-fn draw_cover_visualizer(
-    ui: &mut Ui,
-    center: (f32, f32),
-    cover_side: f32,
-    accent: norbanner_theme::Color,
-    bands: &[f32],
-    playing: bool,
-) {
-    let (cx, cy) = center;
-    const COUNT: usize = 80;
-    for index in 0..COUNT {
-        let angle =
-            std::f32::consts::TAU * index as f32 / COUNT as f32 - std::f32::consts::FRAC_PI_2;
-        let sample = if bands.is_empty() {
-            0.0
-        } else {
-            bands[index * bands.len() / COUNT].clamp(0.0, 1.0)
-        };
-        let level = if playing { sample } else { 0.025 };
-        let inner = cover_side * 0.55;
-        let outer = inner + cover_side * (0.035 + level * 0.14);
-        let width = (cover_side * 0.013).max(1.2);
-        let colour = accent.with_alpha(if playing && level > 0.06 {
-            0.66 + level * 0.30
-        } else {
-            0.22
-        });
-        ui.p.line(
-            (cx + angle.cos() * inner, cy + angle.sin() * inner),
-            (cx + angle.cos() * outer, cy + angle.sin() * outer),
-            width,
-            colour,
-        );
-    }
-}
-
 /// The dashboard's compact media controls. Kept local because the shared
 /// widget transport is private to the widgets module in current Norbanner.
 fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
@@ -1242,15 +1203,6 @@ fn media_page(ui: &mut Ui, area: Rect) {
         cover_side,
         cover_side,
     );
-    let spectrum = ui.state.spectrum.bands;
-    draw_cover_visualizer(
-        ui,
-        (cx, cy),
-        cover_side,
-        accent,
-        &spectrum,
-        track.is_some_and(|track| track.playing),
-    );
     if let Some(art) = track.and_then(|track| track.artwork.as_ref()) {
         ui.p.image(
             state::image_key(&format!(
@@ -1260,11 +1212,11 @@ fn media_page(ui: &mut Ui, area: Rect) {
             )),
             art,
             cover_rect,
-            cover_side * 0.5,
+            cover_side * 0.16,
         );
         ui.click(cover_rect, Action::OpenPlayer);
     } else {
-        ui.p.circle(cx, cy, cover_side * 0.5, accent.with_alpha(0.18));
+        ui.p.rect(cover_rect, cover_side * 0.16, accent.with_alpha(0.18));
         ui.p.icon(
             icons::MUSIC_NOTE,
             cx,
@@ -1809,15 +1761,6 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     let cx = area.center().0;
     let cover_y = area.y + cover * 0.58;
     let cover_rect = Rect::new(cx - cover / 2.0, cover_y - cover / 2.0, cover, cover);
-    let spectrum = ui.state.spectrum.bands;
-    draw_cover_visualizer(
-        ui,
-        (cx, cover_y),
-        cover,
-        accent,
-        &spectrum,
-        track.is_some_and(|track| track.playing),
-    );
     if let Some(artwork) = track.and_then(|track| track.artwork.as_ref()) {
         ui.p.image(
             state::image_key(&format!(
@@ -1827,10 +1770,10 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
             )),
             artwork,
             cover_rect,
-            cover * 0.5,
+            cover * 0.16,
         );
     } else {
-        ui.p.circle(cx, cover_y, cover * 0.5, accent.with_alpha(0.16));
+        ui.p.rect(cover_rect, cover * 0.16, accent.with_alpha(0.16));
         ui.p.icon(
             icons::MUSIC_NOTE,
             cx,
