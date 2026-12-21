@@ -229,12 +229,31 @@ pub fn page(ui: &mut Ui, area: Rect) {
 
     // Details: five columns, a label over a value.
     ui.card(details, t.rounding.extra_large);
-    let facts = [
+    let first_fact = if selected_index == 0 {
         (
             word("weather_humidity"),
             format!("{}%", report.humidity),
             pal.primary,
-        ),
+        )
+    } else if let Some(day) = selected_day {
+        (
+            word("weather_high_low"),
+            format!(
+                "{} / {}",
+                temp(fahrenheit, day.high),
+                temp(fahrenheit, day.low)
+            ),
+            pal.primary,
+        )
+    } else {
+        (
+            word("weather_humidity"),
+            format!("{}%", report.humidity),
+            pal.primary,
+        )
+    };
+    let facts = [
+        first_fact,
         (
             word("weather_wind"),
             wind_text(
