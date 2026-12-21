@@ -3,7 +3,6 @@
 //! WIC on a worker thread; its frames keep their own transparency and delays.
 
 use std::{
-    path::Path,
     sync::{Mutex, OnceLock},
     thread,
     time::{Duration, Instant},
@@ -251,12 +250,10 @@ fn frame_index(frames: &[Frame], now: Instant, animate: bool) -> Option<usize> {
     Some(frames.len() - 1)
 }
 
-pub fn frame_at(now: Instant, animate: bool) -> Option<usize> {
-    frame_index(frames()?, now, animate)
-}
+type AvatarFrames = Option<(String, Vec<Frame>)>;
 
 static AVATAR_REQUESTED: OnceLock<Mutex<String>> = OnceLock::new();
-static AVATAR_IMAGE: OnceLock<Mutex<Option<(String, Vec<Frame>)>>> = OnceLock::new();
+static AVATAR_IMAGE: OnceLock<Mutex<AvatarFrames>> = OnceLock::new();
 
 /// Loads a user-selected image off the render thread. GIF files retain
 /// every decoded frame and per-frame delay; still images naturally have one.
