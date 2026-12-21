@@ -1728,8 +1728,8 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     ui.click(rect, Action::DashboardPage(Page::Media));
     let track = ui.state.media.as_ref();
     let accent = ui.state.cover_color.unwrap_or(pal.primary);
-    // Reserve a compact lane for BongoCat below the transport controls.
-    // Keeping the lane while the GIF decodes prevents a first-frame layout jump.
+    // Reserve a dedicated, larger BongoCat lane beneath the transport controls.
+    // Keeping it stable avoids a first-frame layout jump while the GIF decodes.
     let bongo_lane = show_bongo;
     let controls_h = (t.icon.large * 1.55).min(area.h * 0.12).max(t.icon.medium);
     let controls_gap = t.spacing.small;
@@ -1910,11 +1910,9 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
             (area.w - t.padding.small * 2.0).max(1.0),
             cat_h,
         );
-        // Give the mascot a stronger visual presence while matching the
-        // album cover's width. Preserve the source GIF's native aspect ratio.
-        let cat_w = (cover * 1.12)
-            .min(cat_area.w * 0.98)
-            .min(cat_area.h * super::bongo::ASPECT);
+        // Scale the mascot from its own lane rather than the smaller cover,
+        // so it remains clearly visible at typical dashboard card sizes.
+        let cat_w = (cat_area.w * 0.84).min(cat_area.h * super::bongo::ASPECT);
         let cat_image_h = cat_w / super::bongo::ASPECT;
         let cat = Rect::new(
             cat_area.center().0 - cat_w * 0.5,
