@@ -142,6 +142,8 @@ pub fn page(ui: &mut Ui, area: Rect) {
     let fahrenheit = ui.config.services.use_fahrenheit;
     let twelve = ui.config.services.use_twelve_hour_clock;
     let (kind, is_day) = now_of(&report);
+    let selected_index = view.selected_day.min(report.forecast.len().saturating_sub(1));
+    let selected_day = report.forecast.get(selected_index);
 
     // ---- The big card: conditions now ----------------------------------
     let radius = t.rounding.extra_large;
@@ -235,22 +237,34 @@ pub fn page(ui: &mut Ui, area: Rect) {
         ),
         (
             word("weather_wind"),
-            wind_text(fahrenheit, report.wind_kmh),
+            wind_text(
+                fahrenheit,
+                selected_day.map_or(report.wind_kmh, |day| day.wind_kmh),
+            ),
             pal.secondary,
         ),
         (
             word("weather_rain_chance"),
-            format!("{}%", report.rain_chance),
+            format!(
+                "{}%",
+                selected_day.map_or(report.rain_chance, |day| day.rain_chance)
+            ),
             pal.tertiary,
         ),
         (
             word("weather_sunrise"),
-            clock_text(&report.sunrise, twelve),
+            clock_text(
+                selected_day.map_or(&report.sunrise, |day| &day.sunrise),
+                twelve,
+            ),
             pal.primary,
         ),
         (
             word("weather_sunset"),
-            clock_text(&report.sunset, twelve),
+            clock_text(
+                selected_day.map_or(&report.sunset, |day| &day.sunset),
+                twelve,
+            ),
             pal.secondary,
         ),
     ];
@@ -279,15 +293,19 @@ pub fn page(ui: &mut Ui, area: Rect) {
     ui.card(hours, t.rounding.extra_large);
     let area = hours.inset_xy(t.padding.large, t.padding.medium);
     let title_h = t.font.small * 1.6;
-    let selected_index = view.selected_day.min(report.forecast.len().saturating_sub(1));
-    let selected_day = report.forecast.get(selected_index);
     let selected_hours = selected_day
         .map(|day| day.hourly.as_slice())
         .filter(|hours| !hours.is_empty())
         .unwrap_or(report.hourly.as_slice());
     let heading = selected_day.map_or_else(
         || word("weather_next_hours").to_string(),
-        |day| format!("{} · {}", word("weather_next_hours"), format_date(day.year, day.month, day.day, "ddd")),
+        |day| {
+            format!(
+                "{} · {}",
+                word("weather_next_hours"),
+                format_date(day.year, day.month, day.day, "ddd")
+            )
+        },
     );
     ui.p.text(
         &heading,
@@ -318,7 +336,10 @@ pub fn page(ui: &mut Ui, area: Rect) {
                 ui,
                 small,
                 crate::weather::kind(step.code),
-                selected_day.map_or_else(|| day_at_clocks(&report.sunrise, &report.sunset, step.hour), |day| day_at_clocks(&day.sunrise, &day.sunset, step.hour)),
+                selected_day.map_or_else(
+                    || day_at_clocks(&report.sunrise, &report.sunset, step.hour),
+                    |day| day_at_clocks(&day.sunrise, &day.sunset, step.hour),
+                ),
             );
             ui.p.text(
                 &temp(fahrenheit, step.temperature),
