@@ -5,10 +5,16 @@ use windows::{
     Win32::{
         Foundation::HWND,
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
-        UI::Shell::{
+        UI::{
+            WindowsAndMessaging::{
+                SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOSIZE,
+            },
+            Shell::{
             Common::COMDLG_FILTERSPEC, FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST,
             FOS_FORCEFILESYSTEM, FOS_NODEREFERENCELINKS, FOS_PICKFOLDERS, FileOpenDialog,
             IFileOpenDialog, SIGDN_FILESYSPATH,
+            },
         },
     },
     core::{HSTRING, PCWSTR, w},
@@ -88,7 +94,32 @@ fn show(
             .SetOptions(options | extra | FOS_FORCEFILESYSTEM | FOS_NODEREFERENCELINKS)
             .ok()?;
         dialog.SetTitle(PCWSTR(title.as_ptr())).ok()?;
-        dialog.Show(Some(owner)).ok()?;
+
+        // Norbanner's monitor surface is always-on-top and intentionally
+        // does not activate. If it remains topmost, the native Explorer
+        // picker can open behind the dashboard and appear unresponsive.
+        // Temporarily lower the owning surface while the modal picker is open,
+        // then restore its normal z-order even when the user cancels.
+        let _ = SetWindowPos(
+            owner,
+            HWND_NOTOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+        let shown = dialog.Show(Some(owner));
+        let _ = SetWindowPos(
+            owner,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+        shown.ok()?;
         let item = dialog.GetResult().ok()?;
         let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let path = name.to_string().ok();
