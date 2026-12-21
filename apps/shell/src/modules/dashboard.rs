@@ -1458,24 +1458,12 @@ fn media_page(ui: &mut Ui, area: Rect) {
         Rect::new(
             heading_icon.right() + t.spacing.small,
             heading_y - t.font.smaller * 0.12,
-            lyrics.w - t.icon.small - t.spacing.small * 2.0 - t.icon.small,
+            lyrics.w - t.icon.small - t.spacing.small,
             t.font.normal * 1.5,
         ),
         TextStyle::new(t.font.normal).weight(650.0),
         pal.on_surface,
     );
-    let menu = Rect::new(
-        lyrics.right() - t.icon.small,
-        heading_y,
-        t.icon.small,
-        t.icon.small,
-    );
-    ui.click(menu, Action::ToggleLyrics);
-    let (mx, my) = menu.center();
-    for offset in [-3.0, 0.0, 3.0] {
-        ui.p.circle(mx, my + offset, 1.15, pal.on_surface_variant);
-    }
-
     let lyric_inner = Rect::new(
         lyrics.x,
         heading_y + t.icon.small + t.spacing.small,
