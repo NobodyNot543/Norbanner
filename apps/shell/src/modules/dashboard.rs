@@ -2079,7 +2079,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
         2 => 0.90,
         _ => 1.0,
     };
-    let content_w = (area.w * width_ratio).min(1120.0).max(1.0);
+    let content_w = (area.w * width_ratio).clamp(1.0, 1120.0);
     let content_x = area.center().0 - content_w * 0.5;
     let card_w = (content_w - gap * (count - 1) as f32) / count as f32;
 
@@ -2631,10 +2631,13 @@ fn calendar_card(ui: &mut Ui, rect: Rect, dash: &DashState) {
 }
 
 fn resources_card(ui: &mut Ui, rect: Rect, dash: &DashState) {
-    match ui.config.dashboard.performance_style.as_str() {
-        "tiles" => resources_tiles(ui, rect, dash),
-        "caelestia" => resources_caelestia(ui, rect, dash),
-        _ => resources_rings(ui, rect, dash),
+    // The dashboard uses compact horizontal meters by default. Keep the
+    // three-column tile layout as an explicit alternative, but avoid circular
+    // gauges that consume width without improving readability.
+    if ui.config.dashboard.performance_style == "tiles" {
+        resources_tiles(ui, rect, dash);
+    } else {
+        resources_caelestia(ui, rect, dash);
     }
 }
 
@@ -3093,7 +3096,8 @@ mod tests {
         assert!(wide_gap.0 > base.0 && wide_gap.1 > base.1);
         let mut config = norbanner_config::Config::default();
         config.dashboard.bongo_scale = 1.8;
-        assert!(measure(&config).0.1 > base.1);
+        let (_, scaled_bongo) = measure(&config);
+        assert!(scaled_bongo.bongo_h > base_layout.bongo_h);
 
         // The cat joins the media card by default and falls back to the
         // footer when the media card is hidden.
