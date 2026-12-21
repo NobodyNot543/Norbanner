@@ -316,7 +316,7 @@ fn forecast(location: Location) -> Result<Report, String> {
                 hourly: hourly_for_day(&json, date),
             })
         })
-        .collect::<Result<Vec<_>, String>>()?
+        .collect::<Result<Vec<_>, String>>()?;
     // The extras are nice to have: a response without them still shows the
     // rest of the page.
     let temperature = number(current, "temperature_2m")?;
