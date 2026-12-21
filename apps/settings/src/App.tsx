@@ -1079,6 +1079,24 @@ export function App() {
             ]}
             onChange={(bongoPosition) => change({ dashboard: { bongoPosition: bongoPosition as "footer" | "media" } })} />
         </Row>
+        <Row label={t.bongoCat} hint={config.dashboard.bongoAvatar || t.logoDefault} stacked>
+          <div className="logo-actions">
+            {config.dashboard.bongoAvatar ? (
+              <button type="button" className="text-link"
+                onClick={() => change({ dashboard: { bongoAvatar: "" } })}>
+                {t.logoReset}
+              </button>
+            ) : null}
+            <button type="button" className="tonal-button"
+              onClick={() => {
+                pickLogo(t.logoImages)
+                  .then((path) => { if (path) change({ dashboard: { bongoAvatar: path } }); })
+                  .catch(() => {});
+              }}>
+              {t.logoChoose}
+            </button>
+          </div>
+        </Row>
         <Row label={t.bongoAnimation}>
           <Toggle label={t.bongoAnimation} checked={config.dashboard.bongoAnimation ?? true}
             onChange={(bongoAnimation) => change({ dashboard: { bongoAnimation } })} />
