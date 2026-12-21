@@ -440,7 +440,7 @@ fn layout(ui: &Ctx) -> Layout {
     // meters slim down to make it.
     let front = d.media_style != "classic";
     let media_w = t.dash_media_width
-        * if front { 1.3 } else { 1.0 }
+        * if front { 1.12 } else { 1.0 }
         * d.media_scale.clamp(0.75, 1.5)
         * if d.layout_style == "showcase" {
             1.35
@@ -448,11 +448,15 @@ fn layout(ui: &Ctx) -> Layout {
             1.0
         }
         * if compact { 0.94 } else { 1.0 };
+    // Respect the configured placement. If the media widget is hidden,
+    // fall back to the footer so an enabled mascot never disappears.
     let bongo_in_media = w.bongo && w.media && d.bongo_position == "media";
     let show_bongo = w.bongo && !bongo_in_media;
-    let shelf_h = t.font.normal * 4.0 * if compact { 0.82 } else { 1.0 };
+    let shelf_h = t.font.normal * 4.4 * if compact { 0.88 } else { 1.0 };
+    // Give the mascot enough visual weight to balance the music card while
+    // keeping its size user-adjustable and responsive to compact layouts.
     let bongo_h =
-        t.font.normal * 4.0 * d.bongo_scale.clamp(0.6, 1.8) * if compact { 0.82 } else { 1.0 };
+        t.font.normal * 5.0 * d.bongo_scale.clamp(0.6, 1.8) * if compact { 0.88 } else { 1.0 };
     let footer_h = if w.shelf { shelf_h } else { 0.0 }.max(if show_bongo { bongo_h } else { 0.0 });
     let empty = !(w.weather
         || w.profile
@@ -939,7 +943,8 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
                 bw,
                 bh,
             );
-            super::bongo::draw(ui, image, bongo_anim(ui));
+            let avatar_path = ui.config.dashboard.bongo_avatar.clone();
+            super::bongo::draw(ui, image, bongo_anim(ui), &avatar_path);
         }
         Rect::new(area.x, area.y, area.w, (area.h - l.footer_h - gap).max(1.0))
     } else {
@@ -1096,9 +1101,9 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
     let track = ui.state.media.clone();
     let track = track.as_ref();
     let (cx, cy) = row.center();
-    let size = row.h.min(row.w / 3.0);
-    let small = size * 0.72;
-    let step = (size * 1.5).min(row.w / 3.0);
+    let size = (row.h * 0.82).min(row.w * 0.25).max(1.0);
+    let small = (size * 0.78).max(row.h * 0.62);
+    let step = (size * 1.55).min(row.w * 0.34);
     let playing = track.is_some_and(|track| track.playing);
     let play = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
 
@@ -1140,9 +1145,9 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
             ui.icon_button(
                 button,
                 glyph,
-                small * 0.75,
+                small * 0.72,
                 1.0,
-                None,
+                Some(pal.surface_container_high.with_alpha(0.78)),
                 pal.on_surface,
                 Action::Media(control),
             );
@@ -1178,7 +1183,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
         cover_side,
         cover_side,
     );
-    let spectrum = ui.state.spectrum.bands.clone();
+    let spectrum = ui.state.spectrum.bands;
     draw_cover_visualizer(
         ui,
         (cx, cy),
@@ -1714,24 +1719,40 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     );
     let track = ui.state.media.as_ref();
     let accent = ui.state.cover_color.unwrap_or(pal.primary);
-    let bongo_when_media = show_bongo && super::bongo::ready();
-    let cover = (area.w * 0.55)
-        .min(area.h * 0.34)
-        .min(t.dash_cover * 1.10)
+    // Reserve a compact lane for BongoCat below the transport controls.
+    // Keeping the lane while the GIF decodes prevents a first-frame layout jump.
+    let bongo_lane = show_bongo;
+    let controls_h = (t.icon.large * 1.55).min(area.h * 0.12).max(t.icon.medium);
+    let controls_gap = t.spacing.small;
+    let cat_h = if bongo_lane {
+        (area.h * 0.25)
+            .min(t.font.normal * 7.2)
+            .max(t.font.normal * 4.2)
+    } else {
+        0.0
+    };
+    let cat_gap = if bongo_lane {
+        t.spacing.extra_small
+    } else {
+        0.0
+    };
+    let controls_top = area.bottom() - controls_h - t.spacing.small;
+    let cat_bottom = controls_top - controls_gap;
+    let cat_top = cat_bottom - cat_h;
+    let content_bottom = if bongo_lane {
+        cat_top - cat_gap
+    } else {
+        controls_top - controls_gap
+    };
+    let content_h = (content_bottom - area.y).max(1.0);
+    let cover = (area.w * 0.48)
+        .min(content_h * 0.31)
+        .min(t.dash_cover * 0.96)
         .max(1.0);
-    if bongo_when_media {
-        // The mascot rests in whichever top corner the cover leaves open,
-        // keeping the original GIF's aspect and frame pacing.
-        let corner = ((area.w - cover) * 0.5 - t.padding.small).max(20.0);
-        let cat_w = corner.min(cover * 0.62).min(t.dash_cover * 0.55).max(20.0);
-        let cat_h = cat_w / super::bongo::ASPECT;
-        let cat = Rect::new(area.right() - cat_w, area.y, cat_w, cat_h);
-        super::bongo::draw(ui, cat, bongo_anim(ui));
-    }
     let cx = area.center().0;
-    let cover_y = area.y + cover * 0.84;
+    let cover_y = area.y + cover * 0.58;
     let cover_rect = Rect::new(cx - cover / 2.0, cover_y - cover / 2.0, cover, cover);
-    let spectrum = ui.state.spectrum.bands.clone();
+    let spectrum = ui.state.spectrum.bands;
     draw_cover_visualizer(
         ui,
         (cx, cover_y),
@@ -1765,7 +1786,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     }
 
     let text_w = (area.w - t.padding.small * 2.0).max(1.0);
-    let title_y = cover_y + cover * 0.80 + t.spacing.medium;
+    let title_y = cover_y + cover * 0.60 + t.spacing.extra_small;
     let title_h = t.font.normal * 1.45;
     let metadata_h = t.font.smaller * 1.25;
     let title = track.map_or_else(
@@ -1795,22 +1816,6 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
         },
     );
     let mut progress_y = title_y + title_h;
-    let album = track.map_or_else(String::new, |track| {
-        if track.album.is_empty() {
-            "Unknown album".to_string()
-        } else {
-            track.album.clone()
-        }
-    });
-    if track.is_some() {
-        ui.p.text(
-            &album,
-            Rect::new(area.x + t.padding.small, progress_y, text_w, metadata_h),
-            TextStyle::new(t.font.smaller).center(),
-            pal.on_surface_variant,
-        );
-        progress_y += metadata_h;
-    }
     if !artist.is_empty() {
         ui.p.text(
             &artist,
@@ -1887,12 +1892,52 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
         }
     }
 
-    let button = (t.icon.medium + t.padding.small * 1.6).min(area.w * 0.22);
+    if bongo_lane {
+        let cat_area = Rect::new(
+            area.x + t.padding.small,
+            cat_top,
+            (area.w - t.padding.small * 2.0).max(1.0),
+            cat_h,
+        );
+        let cat_w = (cat_area.h * super::bongo::ASPECT)
+            .min(cat_area.w * 0.94)
+            .min(t.dash_cover * 1.42);
+        let cat_image_h = cat_w / super::bongo::ASPECT;
+        let cat = Rect::new(
+            cat_area.center().0 - cat_w * 0.5,
+            cat_area.center().1 - cat_image_h * 0.5,
+            cat_w,
+            cat_image_h,
+        );
+        let avatar_path = ui.config.dashboard.bongo_avatar.clone();
+        super::bongo::draw(ui, cat, bongo_anim(ui), &avatar_path);
+
+        let edit_size = (t.icon.small * 1.15).max(t.font.normal * 1.6);
+        let edit = Rect::new(
+            cat_area.right() - edit_size,
+            cat_area.bottom() - edit_size,
+            edit_size,
+            edit_size,
+        );
+        ui.icon_button(
+            edit,
+            icons::EDIT,
+            edit_size * 0.52,
+            1.0,
+            Some(pal.surface_container_high.with_alpha(0.92)),
+            pal.on_surface,
+            Action::PickBongoAvatar,
+        );
+    }
+
+    // A single, centered transport group sits beneath the mascot. The
+    // primary action has a solid accent surface and the skip actions use
+    // larger, softly filled hit targets for reliable pointer interaction.
     let controls = Rect::new(
         area.x + t.padding.small,
-        area.bottom() - t.spacing.small - button,
+        controls_top,
         (area.w - t.padding.small * 2.0).max(1.0),
-        button,
+        controls_h,
     );
     dashboard_transport(ui, controls, accent);
 }
@@ -2984,7 +3029,7 @@ mod tests {
         config.dashboard.bongo_scale = 1.8;
         assert!(measure(&config).0.1 > base.1);
 
-        // The cat sits in the media card when asked, and falls back to the
+        // The cat joins the media card by default and falls back to the
         // footer when the media card is hidden.
         let mut config = norbanner_config::Config::default();
         config.dashboard.bongo_position = "media".into();
