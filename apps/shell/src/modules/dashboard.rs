@@ -1214,16 +1214,11 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 small * 0.72,
                 1.0,
                 Some(
-<<<<<<< HEAD
-                    pal.surface_container_high
-                        .with_alpha(if liquid_glass { 0.96 } else { 0.78 }),
-=======
-                    if dark_glass {
+if dark_glass {
                         pal.surface_container_low.with_alpha(0.62)
                     } else {
                         pal.surface_container_high.with_alpha(if liquid_glass { 0.82 } else { 0.78 })
                     },
->>>>>>> 7425c7a628d233cf2770ee9563172b512b123005
                 ),
                 pal.on_surface,
                 Action::Media(control),
@@ -1233,16 +1228,11 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 cx + dx,
                 cy,
                 small * 0.5,
-<<<<<<< HEAD
-                pal.surface_container_high
-                    .with_alpha(if liquid_glass { 0.70 } else { 0.28 }),
-=======
-                if dark_glass {
+if dark_glass {
                     pal.surface_container_low.with_alpha(0.42)
                 } else {
                     pal.surface_container_high.with_alpha(if liquid_glass { 0.58 } else { 0.28 })
                 },
->>>>>>> 7425c7a628d233cf2770ee9563172b512b123005
             );
             ui.p.icon(
                 glyph,
@@ -1250,12 +1240,11 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 cy,
                 small * 0.68,
                 1.0,
-<<<<<<< HEAD
-                pal.on_surface
-                    .with_alpha(if liquid_glass { 0.86 } else { 0.58 }),
-=======
-                pal.on_surface.with_alpha(if liquid_glass { 0.94 } else { 0.58 }),
->>>>>>> 7425c7a628d233cf2770ee9563172b512b123005
+if dark_glass {
+                    pal.on_surface.with_alpha(0.94)
+                } else {
+                    pal.on_surface.with_alpha(if liquid_glass { 0.94 } else { 0.58 })
+                },
             );
         }
     }
