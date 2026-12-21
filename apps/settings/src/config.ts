@@ -96,6 +96,23 @@ export interface Config {
     mediaStyle?: "front" | "classic";
     /** Arrangement of the Performance page gauges. */
     performanceStyle?: "rings" | "tiles" | "caelestia";
+    /** Arrangement of the main Dashboard page. */
+    layoutStyle?: "classic" | "showcase" | "compact";
+    /** Widgets shown on the main Dashboard page. */
+    widgets?: {
+      weather: boolean; profile: boolean; clock: boolean; calendar: boolean;
+      resources: boolean; media: boolean; shelf: boolean; bongo: boolean;
+    };
+    /** Which side the media column takes. */
+    mediaPosition?: "left" | "right";
+    /** Widget sizes and gaps, 1 = normal. */
+    mediaScale?: number; calendarScale?: number; bongoScale?: number; spacing?: number;
+    /** Card paint, opacity, blur, corner rounding and motion. */
+    cardStyle?: "theme" | "glass" | "elevated" | "outline";
+    opacity?: number; blur?: number; rounding?: number;
+    animations?: boolean; responsive?: boolean;
+    /** Where the bongo cat sits and whether its frames move. */
+    bongoPosition?: "footer" | "media"; bongoAnimation?: boolean;
   };
   launcher: {
     enabled: boolean; showOnHover: boolean; dragThreshold: number;

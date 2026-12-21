@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// Kinds the toolbar can add, in its order.
-pub const KINDS: [&str; 8] = [
+pub const KINDS: [&str; 9] = [
     "clock",
     "music",
     "lyrics",
@@ -34,6 +34,7 @@ pub const KINDS: [&str; 8] = [
     "system",
     "claude",
     "visualizer",
+    "bongo",
 ];
 
 /// Size of an icon's cell on the desktop, in logical pixels.
@@ -478,6 +479,13 @@ fn draw_one(
         "system" => system(&mut w_ui, widget, inner),
         "claude" => claude(&mut w_ui, widget, inner),
         "visualizer" => visualizer(&mut w_ui, widget, inner),
+        "bongo" => {
+            let animate =
+                w_ui.config.appearance.anim() > 0.0 && w_ui.config.dashboard.bongo_animation;
+            if crate::modules::bongo::ready() {
+                crate::modules::bongo::draw(&mut w_ui, inner, animate);
+            }
+        }
         _ => {}
     }
     w_ui.p.end_tilt(tilt);
@@ -492,7 +500,7 @@ fn draw_one(
 /// place.
 pub fn moves_with_music(widget: &Widget) -> bool {
     match widget.kind.as_str() {
-        "lyrics" | "visualizer" => true,
+        "lyrics" | "visualizer" | "bongo" => true,
         "music" => matches!(
             widget.style.as_str(),
             "crystal" | "wave" | "vinyl" | "pill" | "spectrum" | "record" | "drip"
@@ -4301,7 +4309,7 @@ fn palette_for(
 fn toolbar(ui: &mut Ui, bounds: Rect, safe: Rect, screen: u32) -> Rect {
     let p = *ui.pal;
     let s = text();
-    let kinds: [(&str, char); 8] = [
+    let kinds: [(&str, char); KINDS.len()] = [
         (s.w_clock, icons::SCHEDULE),
         (s.w_music, icons::MUSIC_NOTE),
         (crate::strings::word("lyrics"), icons::CHAT),
@@ -4310,6 +4318,7 @@ fn toolbar(ui: &mut Ui, bounds: Rect, safe: Rect, screen: u32) -> Rect {
         (s.w_system, icons::MEMORY),
         ("Claude", icons::TERMINAL),
         (crate::strings::word("visualizer"), icons::GRAPHIC_EQ),
+        (crate::strings::word("bongo"), icons::MOOD),
     ];
     let style = TextStyle::new(13.0).weight(600.0);
     let chip_h = 40.0;

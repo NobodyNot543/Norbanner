@@ -2409,4 +2409,17 @@ const WORDS: &[(&str, [&str; 4])] = &[
             "Procurar de novo",
         ],
     ),
+    (
+        "dashboard_empty",
+        [
+            "No widgets are shown. Turn some on in Settings > Dashboard.",
+            "No se muestran widgets. Activa algunos en Ajustes > Panel.",
+            "Aucun widget n'est affiché. Activez-en dans Paramètres > Tableau de bord.",
+            "Nenhum widget é exibido. Ative alguns em Configurações > Painel.",
+        ],
+    ),
+    (
+        "bongo",
+        ["Bongo cat", "Gato bongo", "Chat bongo", "Gato bongo"],
+    ),
 ];

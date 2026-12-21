@@ -411,6 +411,10 @@ export function App() {
     { section: "desktop", label: t.desktopThemes, target: "desktop-themes", keywords: "desktop themes temas escritorio" },
     { section: "panels", label: t.dashboard, hint: t.dashboardHint, target: "dashboard", keywords: "dashboard panel reloj calendario" },
     { section: "panels", label: t.dashboardSize, target: "dashboard", keywords: "dashboard size tamano panel" },
+    { section: "panels", label: t.dashboardWidgets, hint: t.dashboardWidgetsHint, target: "dashboard", keywords: "dashboard widgets panel widgets mostrar ocultar hide show" },
+    { section: "panels", label: t.dashboardLayout, target: "dashboard", keywords: "dashboard layout style diseno showcase compact" },
+    { section: "panels", label: t.dashboardCardStyle, target: "dashboard", keywords: "dashboard card style tarjeta cristal glass elevated outline opacidad opacity blur rounding" },
+    { section: "panels", label: t.bongoCat, target: "dashboard", keywords: "bongo cat gato mascota animacion animation" },
     { section: "panels", label: t.showOnHover, target: "dashboard", keywords: "show on hover mostrar al pasar" },
     { section: "panels", label: t.lyricsAnimation, target: "music", keywords: "lyrics animation animacion letras" },
     { section: "panels", label: t.mediaStyle, target: "music", keywords: "media style estilo multimedia" },
@@ -504,6 +508,10 @@ export function App() {
     .sort((a, b) => matchScore(b) - matchScore(a))
     .slice(0, 14);
 
+  const dashWidgets = config.dashboard.widgets ?? {
+    weather: true, profile: true, clock: true, calendar: true,
+    resources: true, media: true, shelf: true, bongo: true,
+  };
   const pages: Record<Section, ReactNode> = {
     wallpaper: <>
       <div className="hero">
@@ -957,6 +965,103 @@ export function App() {
               { value: "caelestia", label: t.performanceCaelestia },
             ]}
             onChange={(performanceStyle) => change({ dashboard: { performanceStyle: performanceStyle as "rings" | "tiles" | "caelestia" } })} />
+        </Row>
+        <SubRow open={config.dashboard.enabled} label={t.dashboardWidgets} hint={t.dashboardWidgetsHint} stacked>
+          <div className="dashboard-sections">
+            {([
+              ["weather", t.dashboardWeather], ["profile", t.dashboardProfile],
+              ["clock", t.clock], ["calendar", t.dashboardCalendar],
+              ["resources", t.dashboardResources], ["media", t.dashboardMedia],
+              ["shelf", t.dashboardShelf], ["bongo", t.bongoCat],
+            ] as const).map(([id, label]) => (
+              <Row key={id} label={label}>
+                <Toggle label={label} checked={dashWidgets[id]}
+                  onChange={(next) => change({ dashboard: { widgets: { ...dashWidgets, [id]: next } } })} />
+              </Row>
+            ))}
+          </div>
+        </SubRow>
+        <Row label={t.dashboardLayout}>
+          <Select label={t.dashboardLayout} value={config.dashboard.layoutStyle ?? "classic"}
+            options={[
+              { value: "classic", label: t.dashboardLayoutClassic },
+              { value: "showcase", label: t.dashboardLayoutShowcase },
+              { value: "compact", label: t.dashboardLayoutCompact },
+            ]}
+            onChange={(layoutStyle) => change({ dashboard: { layoutStyle: layoutStyle as "classic" | "showcase" | "compact" } })} />
+        </Row>
+        <Row label={t.dashboardMediaPosition}>
+          <Segmented label={t.dashboardMediaPosition} value={config.dashboard.mediaPosition ?? "right"}
+            options={[
+              { value: "left", label: t.barSideLeft },
+              { value: "right", label: t.barSideRight },
+            ]}
+            onChange={(mediaPosition) => change({ dashboard: { mediaPosition: mediaPosition as "left" | "right" } })} />
+        </Row>
+        <Row label={t.dashboardMediaSize}>
+          <Slider label={t.dashboardMediaSize} unit="%" min={75} max={150}
+            value={Math.round((config.dashboard.mediaScale ?? 1) * 100)}
+            onChange={(v) => change({ dashboard: { mediaScale: v / 100 } })} />
+        </Row>
+        <Row label={t.dashboardCalendarSize}>
+          <Slider label={t.dashboardCalendarSize} unit="%" min={75} max={140}
+            value={Math.round((config.dashboard.calendarScale ?? 1) * 100)}
+            onChange={(v) => change({ dashboard: { calendarScale: v / 100 } })} />
+        </Row>
+        <Row label={t.dashboardBongoSize}>
+          <Slider label={t.dashboardBongoSize} unit="%" min={60} max={180}
+            value={Math.round((config.dashboard.bongoScale ?? 1) * 100)}
+            onChange={(v) => change({ dashboard: { bongoScale: v / 100 } })} />
+        </Row>
+        <Row label={t.dashboardSpacing}>
+          <Slider label={t.dashboardSpacing} unit="%" min={60} max={160}
+            value={Math.round((config.dashboard.spacing ?? 1) * 100)}
+            onChange={(v) => change({ dashboard: { spacing: v / 100 } })} />
+        </Row>
+        <Row label={t.dashboardCardStyle}>
+          <Select label={t.dashboardCardStyle} value={config.dashboard.cardStyle ?? "theme"}
+            options={[
+              { value: "theme", label: t.cardTheme },
+              { value: "glass", label: t.cardGlass },
+              { value: "elevated", label: t.cardElevated },
+              { value: "outline", label: t.cardOutline },
+            ]}
+            onChange={(cardStyle) => change({ dashboard: { cardStyle: cardStyle as "theme" | "glass" | "elevated" | "outline" } })} />
+        </Row>
+        <Row label={t.dashboardOpacity}>
+          <Slider label={t.dashboardOpacity} unit="%" min={40} max={100}
+            value={Math.round((config.dashboard.opacity ?? 1) * 100)}
+            onChange={(v) => change({ dashboard: { opacity: v / 100 } })} />
+        </Row>
+        <Row label={t.dashboardBlur}>
+          <Slider label={t.dashboardBlur} min={0} max={30}
+            value={Math.round(config.dashboard.blur ?? 12)}
+            onChange={(v) => change({ dashboard: { blur: v } })} />
+        </Row>
+        <Row label={t.dashboardRounding}>
+          <Slider label={t.dashboardRounding} unit="%" min={40} max={180}
+            value={Math.round((config.dashboard.rounding ?? 1) * 100)}
+            onChange={(v) => change({ dashboard: { rounding: v / 100 } })} />
+        </Row>
+        <Row label={t.dashboardAnimations}>
+          <Toggle label={t.dashboardAnimations} checked={config.dashboard.animations ?? true}
+            onChange={(animations) => change({ dashboard: { animations } })} />
+        </Row>
+        <Row label={t.dashboardResponsive}>
+          <Toggle label={t.dashboardResponsive} checked={config.dashboard.responsive ?? true}
+            onChange={(responsive) => change({ dashboard: { responsive } })} />
+        </Row>
+        <Row label={t.bongoPosition}>
+          <Segmented label={t.bongoPosition} value={config.dashboard.bongoPosition ?? "footer"}
+            options={[
+              { value: "footer", label: t.bongoFooter },
+              { value: "media", label: t.bongoInMedia },
+            ]}
+            onChange={(bongoPosition) => change({ dashboard: { bongoPosition: bongoPosition as "footer" | "media" } })} />
+        </Row>
+        <Row label={t.bongoAnimation}>
+          <Toggle label={t.bongoAnimation} checked={config.dashboard.bongoAnimation ?? true}
+            onChange={(bongoAnimation) => change({ dashboard: { bongoAnimation } })} />
         </Row>
       </Card>
       <Card id="music" title={t.musicTitle}>

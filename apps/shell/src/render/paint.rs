@@ -1657,6 +1657,18 @@ impl<'a> Painter<'a> {
                 .is_ok()
     }
 
+    /// `lens` with the glass's blur replaced for this card: lets a view ask
+    /// for a softer or sharper pane than the frame's glass.
+    pub fn lens_with_blur(&mut self, r: Rect, radius: f32, blur: f32) -> bool {
+        let saved = self.glass.clone();
+        if let Some((look, _)) = &mut self.glass {
+            look.blur = blur.max(0.0);
+        }
+        let ok = self.lens(r, radius);
+        self.glass = saved;
+        ok
+    }
+
     /// Liquid that drips, over what was drawn so far, inside `within`; a
     /// widget turned in depth can have it too. `false` when it cannot be
     /// drawn.

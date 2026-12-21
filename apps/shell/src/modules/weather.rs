@@ -394,7 +394,7 @@ pub fn page(ui: &mut Ui, area: Rect) {
 pub fn summary(ui: &mut Ui, rect: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(rect, t.rounding.large);
+    crate::modules::dashboard::card(ui, rect, t.rounding.large);
     ui.button(rect, t.rounding.large, pal.on_surface, Action::OpenWeather);
     let area = rect.inset_xy(t.padding.large, t.padding.small);
     let view = &ui.state.weather;

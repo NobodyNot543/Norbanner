@@ -281,6 +281,109 @@ impl DashState {
     }
 }
 
+/// Card paint for the dashboard's own cards: honours the card style,
+/// opacity and rounding chosen in Settings. Shared with the weather summary
+/// and shelf so every card on the page matches.
+pub(crate) fn card(ui: &mut Ui, rect: Rect, radius: f32) {
+    let d = &ui.config.dashboard;
+    let pal = *ui.pal;
+    let radius = (radius * d.rounding).clamp(0.0, rect.w.min(rect.h) / 2.0);
+    let opacity = d.opacity.clamp(0.4, 1.0);
+    let base = ui.layer;
+    match d.card_style.as_str() {
+        "glass" => {
+            // The GPU lens paints at the painter's opacity, so the card's
+            // transparency scales the whole pane.
+            let before = ui.p.opacity;
+            ui.p.opacity = before * opacity;
+            let drawn = ui.p.lens_with_blur(rect, radius, d.blur);
+            ui.p.opacity = before;
+            if drawn {
+                return;
+            }
+            // The live GPU lens is unavailable (a moving wallpaper): fall
+            // back to a lighter translucent pane with a lit rim.
+            ui.p.glow(
+                Rect::new(rect.x + 4.0, rect.y + 8.0, rect.w - 8.0, rect.h),
+                radius,
+                norbanner_theme::Color::rgba(0.0, 0.0, 0.0, 0.20),
+                12.0,
+            );
+            ui.p.rect(
+                rect,
+                radius,
+                base.with_alpha((base.a * 0.62 * opacity).clamp(0.0, 1.0)),
+            );
+            ui.p.rect(
+                rect,
+                radius,
+                pal.surface.with_alpha((0.22 * opacity).clamp(0.0, 1.0)),
+            );
+            ui.p.outline(
+                rect.inset(0.5),
+                radius,
+                1.0,
+                pal.on_surface.with_alpha(0.12),
+            );
+        }
+        "outline" => {
+            ui.p.rect(
+                rect,
+                radius,
+                base.with_alpha((base.a * 0.30 * opacity).clamp(0.0, 1.0)),
+            );
+            ui.p.outline(
+                rect.inset(0.5),
+                radius,
+                1.2,
+                pal.outline_variant.with_alpha(0.42),
+            );
+            ui.p.line(
+                (rect.x + radius, rect.y + 1.0),
+                (rect.right() - radius, rect.y + 1.0),
+                1.0,
+                pal.on_surface.with_alpha(0.10),
+            );
+        }
+        "elevated" => {
+            ui.p.glow(
+                Rect::new(rect.x + 2.0, rect.y + 5.0, rect.w - 4.0, rect.h - 2.0),
+                radius,
+                norbanner_theme::Color::rgba(0.0, 0.0, 0.0, 0.26),
+                14.0,
+            );
+            ui.p.rect(
+                rect,
+                radius,
+                base.with_alpha((base.a * opacity).clamp(0.0, 1.0)),
+            );
+            ui.p.rect(rect, radius, pal.on_surface.with_alpha(0.03 * opacity));
+            ui.p.outline(
+                rect.inset(0.5),
+                radius,
+                1.0,
+                pal.on_surface.with_alpha(0.09),
+            );
+        }
+        _ => {
+            ui.p.rect(
+                rect,
+                radius,
+                base.with_alpha((base.a * opacity).clamp(0.0, 1.0)),
+            );
+            if (opacity - 1.0).abs() > 0.001 {
+                ui.p.outline(
+                    rect.inset(0.5),
+                    radius,
+                    1.0,
+                    pal.on_surface.with_alpha(0.07),
+                );
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Layout {
     user_h: f32,
     row_h: f32,
@@ -288,12 +391,40 @@ struct Layout {
     calendar_w: f32,
     resources_w: f32,
     media_w: f32,
-    shelf_h: f32,
+    footer_h: f32,
+    bongo_h: f32,
+    gap: f32,
+    show_weather: bool,
+    show_profile: bool,
+    show_clock: bool,
+    show_calendar: bool,
+    show_resources: bool,
+    show_media: bool,
+    show_shelf: bool,
+    show_bongo: bool,
+    bongo_in_media: bool,
+    empty: bool,
 }
 
 fn layout(ui: &Ctx) -> Layout {
     let t = ui.t;
+    let d = &ui.config.dashboard;
+    let w = &d.widgets;
     let cell = t.font.normal * 2.2;
+    let style_compact = d.layout_style == "compact";
+    // Responsive: once the dashboard's density is shrunk on a small screen,
+    // tighten the gaps and footer instead of letting cards crowd each other.
+    let auto_compact = d.responsive && t.font.normal < 13.5;
+    let compact = style_compact || auto_compact;
+    let gap = t.spacing.medium
+        * d.spacing.clamp(0.6, 1.6)
+        * if style_compact {
+            0.68
+        } else if auto_compact {
+            0.82
+        } else {
+            1.0
+        };
     // Base the compact clock column on the widest abbreviated weekday in
     // the user's locale, so even long native abbreviations fit cleanly.
     static WEEKDAY_ABBREVIATION_CHARS: OnceLock<usize> = OnceLock::new();
@@ -308,20 +439,53 @@ fn layout(ui: &Ctx) -> Layout {
         .max(weekday_chars * t.font.normal * theme::CALENDAR_WEEKDAY_WIDTH + t.padding.large * 2.0);
     // The cover style wants room: the song takes more width and the
     // meters slim down to make it.
-    let front = ui.config.dashboard.media_style != "classic";
-    let media = if front {
-        t.dash_media_width * 1.3
-    } else {
-        t.dash_media_width
-    };
+    let front = d.media_style != "classic";
+    let media_w = t.dash_media_width
+        * if front { 1.3 } else { 1.0 }
+        * d.media_scale.clamp(0.75, 1.5)
+        * if d.layout_style == "showcase" {
+            1.35
+        } else {
+            1.0
+        }
+        * if compact { 0.94 } else { 1.0 };
+    let bongo_in_media = w.bongo && w.media && d.bongo_position == "media";
+    let show_bongo = w.bongo && !bongo_in_media;
+    let shelf_h = t.font.normal * 4.0 * if compact { 0.82 } else { 1.0 };
+    let bongo_h =
+        t.font.normal * 4.0 * d.bongo_scale.clamp(0.6, 1.8) * if compact { 0.82 } else { 1.0 };
+    let footer_h = if w.shelf { shelf_h } else { 0.0 }.max(if show_bongo { bongo_h } else { 0.0 });
+    let empty = !(w.weather
+        || w.profile
+        || w.clock
+        || w.calendar
+        || w.resources
+        || w.media
+        || w.bongo
+        || w.shelf);
     Layout {
-        user_h: theme::PROFILE_AVATAR_HEIGHT + t.padding.large * 2.0,
-        row_h: cell * 7.0 + t.font.large * 2.0 + t.padding.large * 2.0,
+        user_h: theme::PROFILE_AVATAR_HEIGHT * if compact { 0.86 } else { 1.0 }
+            + t.padding.large * 2.0,
+        row_h: cell * 7.0 * if compact { 0.9 } else { 1.0 }
+            + t.font.large * 2.0
+            + t.padding.large * 2.0,
         date_w,
-        calendar_w: cell * 7.0 + t.padding.large * 2.0,
+        calendar_w: (cell * 7.0 + t.padding.large * 2.0) * d.calendar_scale.clamp(0.75, 1.4),
         resources_w: t.font.normal * 11.0 + t.padding.large * 2.0,
-        media_w: media,
-        shelf_h: t.font.normal * 4.0,
+        media_w,
+        footer_h,
+        bongo_h,
+        gap,
+        show_weather: w.weather,
+        show_profile: w.profile,
+        show_clock: w.clock,
+        show_calendar: w.calendar,
+        show_resources: w.resources,
+        show_media: w.media,
+        show_shelf: w.shelf,
+        show_bongo,
+        bongo_in_media,
+        empty,
     }
 }
 
@@ -329,11 +493,69 @@ fn layout(ui: &Ctx) -> Layout {
 pub fn size(ui: &Ctx) -> (f32, f32) {
     let t = ui.t;
     let l = layout(ui);
-    let gap = t.spacing.medium;
-    let left = l.date_w + l.calendar_w + l.resources_w + gap * 2.0;
-    let w = left + gap + l.media_w + t.padding.large * 2.0;
-    let h = l.user_h + gap + l.row_h + gap + l.shelf_h + t.padding.large * 2.0;
-    (w, h)
+    let gap = l.gap;
+    let top = l.show_weather || l.show_profile;
+    let row = l.show_clock || l.show_calendar || l.show_resources;
+    let mut main_w = 0.0_f32;
+    if row {
+        let mut n = 0usize;
+        let mut sum = 0.0;
+        if l.show_clock {
+            sum += l.date_w;
+            n += 1;
+        }
+        if l.show_calendar {
+            sum += l.calendar_w;
+            n += 1;
+        }
+        if l.show_resources {
+            sum += l.resources_w;
+            n += 1;
+        }
+        main_w = main_w.max(sum + gap * n.saturating_sub(1) as f32);
+    }
+    if top {
+        let mut n = 0usize;
+        let mut sum = 0.0;
+        if l.show_weather {
+            sum += t.font.normal * 10.0;
+            n += 1;
+        }
+        if l.show_profile {
+            sum += t.font.normal * 13.0;
+            n += 1;
+        }
+        main_w = main_w.max(sum + gap * n.saturating_sub(1) as f32);
+    }
+    let mut w = main_w;
+    if l.show_media {
+        w += if main_w > 0.0 {
+            gap + l.media_w
+        } else {
+            l.media_w
+        };
+    }
+    if w <= 0.0 {
+        w = t.dash_media_width * 0.85;
+    }
+    let mut body_h = (if top { l.user_h } else { 0.0 })
+        + (if top && row { gap } else { 0.0 })
+        + (if row { l.row_h } else { 0.0 });
+    if body_h <= 0.0 && l.show_media {
+        body_h = l.row_h;
+    }
+    let footer = if l.footer_h > 0.0 {
+        gap + l.footer_h
+    } else {
+        0.0
+    };
+    let head = tabs_height(t);
+    let mut h = body_h + footer + head + gap + t.padding.large * 2.0;
+    if l.empty {
+        w = t.dash_media_width;
+        h = t.font.normal * 8.0 + head + gap + t.padding.large * 2.0;
+    }
+    (w + t.padding.large * 2.0, h)
 }
 
 /// The drawer's current size, interpolated between the old and new section
@@ -343,6 +565,9 @@ pub fn animated_size(ui: &Ctx, dash: &DashState, now: Instant) -> (f32, f32) {
     let Some(previous) = dash.previous_page else {
         return current;
     };
+    if !ui.config.dashboard.animations {
+        return size_for_page(ui, dash.page);
+    }
     let (progress, _) = dash.transition(now);
     let base = size_for_page(ui, previous);
     let target = size_for_page(ui, dash.page);
@@ -379,7 +604,11 @@ pub fn draw(ui: &mut Ui, rect: Rect, dash: &DashState) {
     );
     let head = tabs_height(&t);
     let body = Rect::new(area.x, area.y + head + gap, area.w, area.h - head - gap);
-    let (progress, direction) = dash.transition(ui.now);
+    let (progress, direction) = if ui.config.dashboard.animations {
+        dash.transition(ui.now)
+    } else {
+        (1.0, 0.0)
+    };
     let before = ui.p.opacity;
     ui.p.opacity *= progress;
     let body = Rect::new(
@@ -451,13 +680,16 @@ fn tabs(
             .with_alpha(theme::TAB_TRACK_ALPHA),
     );
     let selected = pages.iter().position(|page| *page == active).unwrap_or(0);
-    let pill_index = dash
-        .previous_page
-        .and_then(|previous| pages.iter().position(|page| *page == previous))
-        .map_or(selected as f32, |from| {
-            let (progress, _) = dash.transition(ui.now);
-            from as f32 + (selected as f32 - from as f32) * progress
-        });
+    let pill_index = if !ui.config.dashboard.animations {
+        selected as f32
+    } else {
+        dash.previous_page
+            .and_then(|previous| pages.iter().position(|page| *page == previous))
+            .map_or(selected as f32, |from| {
+                let (progress, _) = dash.transition(ui.now);
+                from as f32 + (selected as f32 - from as f32) * progress
+            })
+    };
     let pill = Rect::new(
         track.x + theme::TAB_INSET + tab_w * pill_index,
         track.y + theme::TAB_INSET,
@@ -573,7 +805,7 @@ fn weather_tab(ui: &mut Ui, area: Rect) {
 fn terminal_page(ui: &mut Ui, area: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(area, t.rounding.extra_large);
+    card(ui, area, t.rounding.extra_large);
     let inner = area.inset(t.padding.large);
     ui.p.rect(
         inner,
@@ -659,38 +891,169 @@ fn weather_summary_width(main_width: f32, date_width: f32) -> f32 {
 fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     let t = *ui.t;
     let l = layout(&ui.ctx());
-    let gap = t.spacing.medium;
-    let shelf = Rect::new(area.x, area.bottom() - l.shelf_h, area.w, l.shelf_h);
-    super::shelf::draw(ui, shelf);
-    let area = Rect::new(area.x, area.y, area.w, area.h - l.shelf_h - gap);
-    let media_x = area.right() - l.media_w;
-    let main_w = media_x - gap - area.x;
-    // The reference puts a small weather summary beside the profile instead
-    // of stretching one profile card across the whole dashboard.
-    let weather_w = weather_summary_width(main_w, l.date_w);
-    let weather = Rect::new(area.x, area.y, weather_w, l.user_h);
-    let user_x = weather.right() + gap;
-    let user = Rect::new(user_x, area.y, (media_x - gap - user_x).max(1.0), l.user_h);
-    let row_y = area.y + l.user_h + gap;
-    let row_h = area.bottom() - row_y;
-    let date = Rect::new(area.x, row_y, l.date_w, row_h);
-    let calendar_x = date.right() + gap;
-    let calendar = Rect::new(calendar_x, row_y, l.calendar_w, row_h);
-    let resources_x = calendar.right() + gap;
-    let resources = Rect::new(resources_x, row_y, media_x - gap - resources_x, row_h);
-    let media = Rect::new(media_x, area.y, l.media_w, area.h);
-    // The compact tile is a navigation affordance; the full report lives on Weather.
-    super::weather::summary(ui, weather);
-    ui.click(weather, Action::DashboardPage(Page::Weather));
-    user_card(ui, user);
-    date_card(ui, date);
-    calendar_card(ui, calendar, dash);
-    // Keep dashboard telemetry compact; Performance owns expanded metrics and history.
-    short_resources(ui, resources, dash);
-    ui.click(resources, Action::DashboardPage(Page::Performance));
-    // The music card opens the dedicated player when its controls are not hit.
-    dashboard_media(ui, media);
-    ui.click(media, Action::DashboardPage(Page::Media));
+    let gap = l.gap;
+    if l.empty {
+        card(ui, area, t.rounding.extra_large);
+        ui.p.text(
+            word("dashboard_empty"),
+            area,
+            TextStyle::new(t.font.normal).center().wrap(),
+            ui.pal.on_surface_variant,
+        );
+        return;
+    }
+    // The footer holds the shelf and, beside or instead of it, the bongo cat.
+    let body = if l.footer_h > 0.0 {
+        let footer = Rect::new(area.x, area.bottom() - l.footer_h, area.w, l.footer_h);
+        let bongo_tile_w = if l.show_bongo {
+            let inner_h = (l.footer_h - t.padding.small * 2.0).max(1.0);
+            (inner_h * super::bongo::ASPECT + t.padding.small * 2.0).min(area.w * 0.45)
+        } else {
+            0.0
+        };
+        let shelf_w = if l.show_shelf {
+            (footer.w
+                - if l.show_bongo {
+                    bongo_tile_w + gap
+                } else {
+                    0.0
+                })
+            .max(1.0)
+        } else {
+            0.0
+        };
+        if l.show_shelf {
+            super::shelf::draw(ui, Rect::new(footer.x, footer.y, shelf_w, footer.h));
+        }
+        if l.show_bongo {
+            // The cat's tile sits at the right edge of the footer, beside the
+            // shelf when it is shown and on its own when it is not.
+            let tile = Rect::new(
+                footer.right() - bongo_tile_w,
+                footer.y,
+                bongo_tile_w,
+                footer.h,
+            );
+            card(ui, tile, t.rounding.extra_large.min(footer.h / 2.0));
+            let inner_h = (l.footer_h - t.padding.small * 2.0).max(1.0);
+            let bh = l.bongo_h.min(inner_h).max(1.0);
+            let bw = bh * super::bongo::ASPECT;
+            let image = Rect::new(
+                tile.center().0 - bw / 2.0,
+                tile.center().1 - bh / 2.0,
+                bw,
+                bh,
+            );
+            super::bongo::draw(ui, image, bongo_anim(ui));
+        }
+        Rect::new(area.x, area.y, area.w, (area.h - l.footer_h - gap).max(1.0))
+    } else {
+        area
+    };
+
+    let left_media = ui.config.dashboard.media_position == "left";
+    let media = l.show_media.then(|| {
+        if left_media {
+            Rect::new(body.x, body.y, l.media_w, body.h)
+        } else {
+            Rect::new(body.right() - l.media_w, body.y, l.media_w, body.h)
+        }
+    });
+    let (main_x, main_w) = match media {
+        Some(media) if left_media => {
+            let x = media.right() + gap;
+            (x, (body.right() - x).max(1.0))
+        }
+        Some(media) => (body.x, (media.x - gap - body.x).max(1.0)),
+        None => (body.x, body.w),
+    };
+
+    let top = l.show_weather || l.show_profile;
+    if top {
+        let h = l.user_h.min(body.h).max(1.0);
+        let mut weather_rect = None;
+        let mut user_rect = None;
+        match (l.show_weather, l.show_profile) {
+            (true, true) => {
+                // The reference puts a small weather summary beside the
+                // profile instead of stretching one profile card across.
+                let weather_w = weather_summary_width(main_w, l.date_w);
+                weather_rect = Some(Rect::new(main_x, body.y, weather_w, h));
+                user_rect = Some(Rect::new(
+                    main_x + weather_w + gap,
+                    body.y,
+                    (main_w - weather_w - gap).max(1.0),
+                    h,
+                ));
+            }
+            (true, false) => {
+                weather_rect = Some(Rect::new(main_x, body.y, main_w, h));
+            }
+            (false, true) => {
+                user_rect = Some(Rect::new(main_x, body.y, main_w, h));
+            }
+            (false, false) => {}
+        }
+        // The compact tile is a navigation affordance; the full report lives on Weather.
+        if let Some(weather) = weather_rect {
+            super::weather::summary(ui, weather);
+            ui.click(weather, Action::DashboardPage(Page::Weather));
+        }
+        if let Some(user) = user_rect {
+            user_card(ui, user);
+        }
+    }
+
+    let row = l.show_clock || l.show_calendar || l.show_resources;
+    if row {
+        let row_y = if top { body.y + l.user_h + gap } else { body.y };
+        let row_h = (body.bottom() - row_y).max(1.0);
+        let visible = [l.show_clock, l.show_calendar, l.show_resources];
+        let count = visible.iter().filter(|on| **on).count();
+        let natural = [
+            if l.show_clock { l.date_w } else { 0.0 },
+            if l.show_calendar { l.calendar_w } else { 0.0 },
+            if l.show_resources { l.resources_w } else { 0.0 },
+        ];
+        let used = natural.iter().sum::<f32>() + gap * count.saturating_sub(1) as f32;
+        let extra = (main_w - used).max(0.0);
+        let mut widths = natural;
+        // Spare width goes to resources first, then the calendar or clock.
+        if l.show_resources {
+            widths[2] += extra;
+        } else if l.show_calendar {
+            widths[1] += extra;
+        } else if l.show_clock {
+            widths[0] += extra;
+        }
+        let mut x = main_x;
+        for i in 0..3 {
+            if !visible[i] {
+                continue;
+            }
+            let rect = Rect::new(x, row_y, widths[i].max(1.0), row_h);
+            x += widths[i] + gap;
+            match i {
+                0 => date_card(ui, rect),
+                1 => calendar_card(ui, rect, dash),
+                _ => {
+                    // Keep dashboard telemetry compact; Performance owns the rest.
+                    short_resources(ui, rect, dash);
+                    ui.click(rect, Action::DashboardPage(Page::Performance));
+                }
+            }
+        }
+    }
+
+    if let Some(media) = media {
+        // The music card opens the dedicated player when its controls are not hit.
+        dashboard_media(ui, media, l.bongo_in_media);
+        ui.click(media, Action::DashboardPage(Page::Media));
+    }
+}
+
+fn bongo_anim(ui: &Ui) -> bool {
+    ui.config.dashboard.animations && ui.config.dashboard.bongo_animation
 }
 
 /// Draw the shared circular album-art visualizer used by the compact
@@ -824,7 +1187,7 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
 fn media_page(ui: &mut Ui, area: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(area, t.rounding.extra_large * 1.35);
+    card(ui, area, t.rounding.extra_large * 1.35);
 
     let inner = area.inset(t.padding.large);
     let gap = t.spacing.extra_large;
@@ -1261,14 +1624,18 @@ fn player_source_label(app: &str) -> String {
 fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(rect, t.rounding.large);
+    card(ui, rect, t.rounding.large);
     let usage = ui.state.usage;
     let targets = [
         usage.cpu_available.then_some(usage.cpu.clamp(0.0, 1.0)),
         (usage.memory_total > 0).then_some(usage.memory().clamp(0.0, 1.0)),
         (usage.disk_total > 0).then_some(usage.disk().clamp(0.0, 1.0)),
     ];
-    let values = dash.performance_values(targets, ui.now);
+    let values = if ui.config.dashboard.animations {
+        dash.performance_values(targets, ui.now)
+    } else {
+        targets
+    };
     let labels = [text().cpu, text().memory, text().storage];
     let details = [
         String::new(),
@@ -1364,18 +1731,28 @@ fn usage_pair_short(used: u64, total: u64) -> String {
 
 /// The dashboard music column follows Caelestia's cover, metadata, transport,
 /// and small animated mascot composition while retaining Norbanner's seek bar.
-fn dashboard_media(ui: &mut Ui, rect: Rect) {
+fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     let t = *ui.t;
     let pal = *ui.pal;
     let radius = t.rounding.extra_large * 1.5;
-    ui.card(rect, radius);
+    card(ui, rect, radius);
     let area = rect.inset(t.padding.large);
     let track = ui.state.media.as_ref();
     let accent = ui.state.cover_color.unwrap_or(pal.primary);
+    let bongo_when_media = show_bongo && super::bongo::ready();
     let cover = (area.w * 0.55)
         .min(area.h * 0.34)
         .min(t.dash_cover * 1.10)
         .max(1.0);
+    if bongo_when_media {
+        // The mascot rests in whichever top corner the cover leaves open,
+        // keeping the original GIF's aspect and frame pacing.
+        let corner = ((area.w - cover) * 0.5 - t.padding.small).max(20.0);
+        let cat_w = corner.min(cover * 0.62).min(t.dash_cover * 0.55).max(20.0);
+        let cat_h = cat_w / super::bongo::ASPECT;
+        let cat = Rect::new(area.right() - cat_w, area.y, cat_w, cat_h);
+        super::bongo::draw(ui, cat, bongo_anim(ui));
+    }
     let cx = area.center().0;
     let cover_y = area.y + cover * 0.84;
     let cover_rect = Rect::new(cx - cover / 2.0, cover_y - cover / 2.0, cover, cover);
@@ -1558,7 +1935,7 @@ fn visible_workspaces(desktops: &[Vec<state::DesktopApp>], current: usize) -> Ve
 fn workspaces_page(ui: &mut Ui, area: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(area, t.rounding.extra_large);
+    card(ui, area, t.rounding.extra_large);
     let current = ui.state.desktops.current;
     let visible = visible_workspaces(&ui.state.desktop_apps, current);
     if visible.is_empty() {
@@ -1693,7 +2070,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
 fn user_card(ui: &mut Ui, rect: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(rect, t.rounding.extra_large);
+    card(ui, rect, t.rounding.extra_large);
     let side = rect.h - t.padding.large * 2.0;
     let avatar = Rect::new(
         rect.x + t.padding.large,
@@ -1914,7 +2291,7 @@ fn format_uptime(uptime: std::time::Duration) -> String {
 fn date_card(ui: &mut Ui, rect: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(rect, t.rounding.large);
+    card(ui, rect, t.rounding.large);
     ui.click(rect, Action::OpenDateSettings);
     let clock = ui.state.clock;
     let twelve = ui.config.services.use_twelve_hour_clock;
@@ -1968,12 +2345,16 @@ fn date_card(ui: &mut Ui, rect: Rect) {
 fn calendar_card(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(rect, t.rounding.extra_large);
+    card(ui, rect, t.rounding.extra_large);
     let today = ui.state.clock;
     let (year, month) = calendar::add_months(today.year, today.month, dash.month_offset);
     let area = rect.inset(t.padding.large);
     ui.scroll(rect, Action::CalendarMonth(0));
-    let (month_progress, month_direction) = dash.calendar_transition(ui.now);
+    let (month_progress, month_direction) = if ui.config.dashboard.animations {
+        dash.calendar_transition(ui.now)
+    } else {
+        (1.0, 0.0)
+    };
 
     // Header: month name between previous/next buttons.
     let header_h = t.font.large * theme::CALENDAR_MONTH_HEADER_EM;
@@ -2140,7 +2521,7 @@ fn network_telemetry(ui: &mut Ui, rect: Rect) {
 
     // One glass surface only. The values, chart and secondary metadata are
     // deliberately unboxed so they read as one coherent telemetry component.
-    ui.card(rect, t.rounding.extra_large);
+    card(ui, rect, t.rounding.extra_large);
     let content = rect.inset(t.padding.large);
     let title_h = t.font.normal * 1.45;
     let meta = format!(
@@ -2327,14 +2708,18 @@ fn compact_uptime(seconds: u64) -> String {
 fn resources_tiles(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(rect, t.rounding.extra_large);
+    card(ui, rect, t.rounding.extra_large);
     let usage = ui.state.usage;
     let targets = [
         usage.cpu_available.then_some(usage.cpu.clamp(0.0, 1.0)),
         (usage.memory_total > 0).then_some(usage.memory().clamp(0.0, 1.0)),
         (usage.disk_total > 0).then_some(usage.disk().clamp(0.0, 1.0)),
     ];
-    let values = dash.performance_values(targets, ui.now);
+    let values = if ui.config.dashboard.animations {
+        dash.performance_values(targets, ui.now)
+    } else {
+        targets
+    };
     let details = [
         String::new(),
         usage_pair_short(usage.memory_used, usage.memory_total),
@@ -2429,14 +2814,18 @@ fn resources_tiles(ui: &mut Ui, rect: Rect, dash: &DashState) {
 fn resources_caelestia(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(rect, t.rounding.extra_large);
+    card(ui, rect, t.rounding.extra_large);
     let usage = ui.state.usage;
     let targets = [
         usage.cpu_available.then_some(usage.cpu.clamp(0.0, 1.0)),
         (usage.memory_total > 0).then_some(usage.memory().clamp(0.0, 1.0)),
         (usage.disk_total > 0).then_some(usage.disk().clamp(0.0, 1.0)),
     ];
-    let values = dash.performance_values(targets, ui.now);
+    let values = if ui.config.dashboard.animations {
+        dash.performance_values(targets, ui.now)
+    } else {
+        targets
+    };
     let details = [
         String::new(),
         usage_pair_short(usage.memory_used, usage.memory_total),
@@ -2590,7 +2979,7 @@ fn performance_mosaic_panel(
 fn resources_rings(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let t = *ui.t;
     let pal = *ui.pal;
-    ui.card(rect, t.rounding.extra_large);
+    card(ui, rect, t.rounding.extra_large);
 
     let usage = ui.state.usage;
     let s = text();
@@ -2599,7 +2988,11 @@ fn resources_rings(ui: &mut Ui, rect: Rect, dash: &DashState) {
         (usage.memory_total > 0).then_some(usage.memory().clamp(0.0, 1.0)),
         (usage.disk_total > 0).then_some(usage.disk().clamp(0.0, 1.0)),
     ];
-    let values = dash.performance_values(targets, ui.now);
+    let values = if ui.config.dashboard.animations {
+        dash.performance_values(targets, ui.now)
+    } else {
+        targets
+    };
     let accents = [
         pal.primary,
         if targets[1].is_some_and(|v| v >= theme::PERFORMANCE_MEMORY_WARNING) {
@@ -2744,6 +3137,70 @@ mod tests {
 
         let normal = weather_summary_width(600.0, 120.0);
         assert!((normal - 162.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn layout_follows_widget_visibility_and_size_settings() {
+        let state = crate::state::SystemState::default();
+        let measure = |config: &norbanner_config::Config| {
+            let tokens = crate::tokens::Tokens::for_scale(config, 1.0);
+            let ctx = Ctx {
+                t: &tokens,
+                config,
+                state: &state,
+            };
+            (size(&ctx), layout(&ctx))
+        };
+        let (base, base_layout) = measure(&norbanner_config::Config::default());
+        assert!(base_layout.show_media && base_layout.show_bongo && !base_layout.bongo_in_media);
+
+        // Turning off pieces shrinks the drawer and the empty state stays valid.
+        let mut config = norbanner_config::Config::default();
+        config.dashboard.widgets.media = false;
+        config.dashboard.widgets.shelf = false;
+        config.dashboard.widgets.bongo = false;
+        let (smaller, small_layout) = measure(&config);
+        assert!(!small_layout.show_media && !small_layout.show_shelf && !small_layout.show_bongo);
+        assert_eq!(small_layout.footer_h, 0.0);
+        assert!(smaller.0 < base.0 && smaller.1 < base.1);
+        let w = &mut config.dashboard.widgets;
+        w.weather = false;
+        w.profile = false;
+        w.clock = false;
+        w.calendar = false;
+        w.resources = false;
+        let (empty, empty_layout) = measure(&config);
+        assert!(empty_layout.empty);
+        assert!(empty.0 > 0.0 && empty.1 > 0.0);
+
+        // Layout styles, sizes and spacing move the geometry.
+        let mut config = norbanner_config::Config::default();
+        config.dashboard.layout_style = "showcase".into();
+        assert!(measure(&config).0.0 > base.0);
+        let mut config = norbanner_config::Config::default();
+        config.dashboard.layout_style = "compact".into();
+        let (compact, _) = measure(&config);
+        assert!(compact.0 < base.0 && compact.1 < base.1);
+        let mut config = norbanner_config::Config::default();
+        config.dashboard.media_scale = 1.5;
+        assert!(measure(&config).0.0 > base.0);
+        let mut config = norbanner_config::Config::default();
+        config.dashboard.spacing = 1.6;
+        let (wide_gap, _) = measure(&config);
+        assert!(wide_gap.0 > base.0 && wide_gap.1 > base.1);
+        let mut config = norbanner_config::Config::default();
+        config.dashboard.bongo_scale = 1.8;
+        assert!(measure(&config).0.1 > base.1);
+
+        // The cat sits in the media card when asked, and falls back to the
+        // footer when the media card is hidden.
+        let mut config = norbanner_config::Config::default();
+        config.dashboard.bongo_position = "media".into();
+        let (_, in_media) = measure(&config);
+        assert!(in_media.bongo_in_media && !in_media.show_bongo);
+        config.dashboard.widgets.media = false;
+        let (_, fallback) = measure(&config);
+        assert!(!fallback.bongo_in_media && fallback.show_bongo);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 pub mod bar;
 pub mod battery;
 pub mod bluetooth;
+pub mod bongo;
 pub mod categories;
 pub mod clocks;
 pub mod dashboard;

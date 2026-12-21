@@ -52,6 +52,7 @@ const WIDGET_GLYPHS: [char; widgets::KINDS.len()] = [
     crate::icons::MEMORY,
     crate::icons::TERMINAL,
     crate::icons::GRAPHIC_EQ,
+    crate::icons::MOOD,
 ];
 
 /// Vertical tilt presets of the widget menu: degrees and their words.
@@ -369,7 +370,19 @@ impl App {
         if !shown {
             return false;
         }
-        self.desk_music_moves() || self.desk_moving_else(now)
+        self.desk_music_moves() || self.desk_bongo_moves() || self.desk_moving_else(now)
+    }
+
+    /// Whether a bongo cat widget shows its two frames on the desktop.
+    fn desk_bongo_moves(&self) -> bool {
+        self.config.appearance.anim() > 0.0
+            && self.config.dashboard.bongo_animation
+            && self
+                .config
+                .desktop
+                .widgets
+                .iter()
+                .any(|w| w.kind == "bongo")
     }
 
     /// Whether something on the desktop moves besides its music widgets.
@@ -382,7 +395,7 @@ impl App {
 
     /// Whether anything but the animated wallpaper moves.
     fn desk_moves_besides_live(&self, now: Instant) -> bool {
-        self.desk_effects(now) || self.desk_music_moves()
+        self.desk_effects(now) || self.desk_music_moves() || self.desk_bongo_moves()
     }
 
     /// Whether a music widget moves: one that does, while a song plays.
@@ -1709,6 +1722,7 @@ impl App {
             s.w_system,
             "Claude",
             word("visualizer"),
+            word("bongo"),
         ];
         let entries = vec![
             Entry::SubIcon(

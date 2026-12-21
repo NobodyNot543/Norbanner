@@ -12,7 +12,7 @@ pub fn draw(ui: &mut Ui, rect: Rect) {
     let state = ui.state;
     let shelf = &state.shelf;
     let radius = t.rounding.extra_large.min(rect.h / 2.0);
-    ui.card(rect, radius);
+    crate::modules::dashboard::card(ui, rect, radius);
     if shelf.receiving {
         ui.p.rect(rect, radius, pal.primary.with_alpha(0.16));
         ui.p.outline(rect.inset(1.0), radius, 1.5, pal.primary.with_alpha(0.8));
