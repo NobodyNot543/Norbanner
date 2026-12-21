@@ -1868,10 +1868,45 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
         );
         return;
     }
+
     let gap = t.spacing.medium;
     let count = visible.len().min(5);
     let heading_h = t.font.normal * 2.0;
-    let heading = Rect::new(area.x, area.y, area.w, heading_h);
+    let card_w = (area.w - gap * (count - 1) as f32) / count as f32;
+    let icon = (card_w * 0.30)
+        .min(area.h * 0.14)
+        .max(t.icon.large)
+        .min(card_w * 0.32);
+    let step = icon + t.spacing.medium;
+    let cols = ((card_w - t.padding.large * 2.0 + t.spacing.small) / step)
+        .floor()
+        .max(1.0) as usize;
+    let max_rows = visible
+        .iter()
+        .take(count)
+        .map(|index| {
+            let app_count = ui
+                .state
+                .desktop_apps
+                .get(*index)
+                .map_or(0, Vec::len);
+            app_count.div_ceil(cols)
+        })
+        .max()
+        .unwrap_or(0);
+    let grid_h = if max_rows == 0 {
+        0.0
+    } else {
+        max_rows as f32 * step - t.spacing.small
+    };
+    let min_card_h = t.font.normal * 3.2 + t.padding.large * 2.0;
+    let desired_card_h =
+        (t.padding.large * 2.0 + t.font.normal * 2.0 + grid_h).max(min_card_h);
+    let available_h = (area.h - heading_h - t.spacing.small).max(1.0);
+    let cards_h = desired_card_h.min(available_h);
+    let block_h = heading_h + t.spacing.small + cards_h;
+    let block_y = area.y + (area.h - block_h).max(0.0) / 2.0;
+    let heading = Rect::new(area.x, block_y, area.w, heading_h);
     ui.p.text(
         word("tab_workspaces"),
         heading,
@@ -1879,8 +1914,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
         pal.on_surface,
     );
     let cards_y = heading.bottom() + t.spacing.small;
-    let cards_h = (area.bottom() - cards_y).max(1.0);
-    let card_w = (area.w - gap * (count - 1) as f32) / count as f32;
+
     for (column, index) in visible.into_iter().take(count).enumerate() {
         let card = Rect::new(
             area.x + column as f32 * (card_w + gap),
@@ -1890,7 +1924,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
         );
         let selected = index == current;
         ui.p.rect(
-            card.inset(t.padding.medium),
+            card,
             t.rounding.large,
             if selected {
                 pal.primary_container.with_alpha(0.10)
@@ -1900,7 +1934,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
         );
         if selected {
             ui.p.outline(
-                card.inset(t.padding.medium + 0.5),
+                card.inset(0.5),
                 t.rounding.large,
                 1.0,
                 pal.primary.with_alpha(0.34),
@@ -1917,7 +1951,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
             ),
             TextStyle::new(t.font.normal).weight(600.0).center(),
             if selected {
-                pal.on_primary_container
+                pal.primary
             } else {
                 pal.on_surface
             },
@@ -1928,20 +1962,8 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
             .get(index)
             .cloned()
             .unwrap_or_default();
-        // App marks are the main content of this page. The former 8.5% row
-        // height cap made them look like toolbar icons on a mostly empty card.
-        let icon = (card.w * 0.30)
-            .min(card.h * 0.15)
-            .max(t.icon.large)
-            .min(card.w * 0.32);
-        let step = icon + t.spacing.medium;
-        let cols = ((card.w - t.padding.large * 2.0 + t.spacing.small) / step)
-            .floor()
-            .max(1.0) as usize;
         let grid_y = card.y + t.padding.large * 2.0 + t.font.normal * 2.0;
-        let available_h = (card.bottom() - t.padding.large - grid_y).max(icon);
-        let rows = ((available_h + t.spacing.small) / step).floor().max(0.0) as usize;
-        let visible_count = cols.saturating_mul(rows).min(apps.len());
+        let visible_count = cols.saturating_mul(max_rows).min(apps.len());
         let grid_cols = visible_count.min(cols).max(1);
         let grid_w = grid_cols as f32 * step - t.spacing.small;
         let grid_x = card.center().0 - grid_w / 2.0;
@@ -1987,7 +2009,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
                 ),
                 TextStyle::new(t.font.small).center(),
                 if selected {
-                    pal.on_primary_container
+                    pal.primary
                 } else {
                     pal.on_surface_variant
                 },
@@ -1995,6 +2017,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
         }
     }
 }
+
 fn user_card(ui: &mut Ui, rect: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
