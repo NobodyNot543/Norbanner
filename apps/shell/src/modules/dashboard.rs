@@ -1113,9 +1113,11 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
     let track = ui.state.media.clone();
     let track = track.as_ref();
     let (cx, cy) = row.center();
-    let size = (row.h * 0.82).min(row.w * 0.25).max(1.0);
-    let small = (size * 0.78).max(row.h * 0.62);
-    let step = (size * 1.55).min(row.w * 0.34);
+    // A clear hierarchy: a prominent primary action and comfortably sized
+    // skip targets, all scaling with the actual control lane.
+    let size = (row.h * 0.92).min(row.w * 0.29).max(1.0);
+    let small = (size * 0.76).max(row.h * 0.70);
+    let step = (size * 1.58).min(row.w * 0.34);
     let playing = track.is_some_and(|track| track.playing);
     let play = Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
     let rail = Rect::new(
@@ -1127,7 +1129,13 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
     ui.p.rect(
         rail,
         rail.h / 2.0,
-        pal.surface_container_high.with_alpha(0.42),
+        pal.surface_container_high.with_alpha(0.62),
+    );
+    ui.p.outline(
+        rail,
+        rail.h / 2.0,
+        1.0,
+        pal.on_surface.with_alpha(0.08),
     );
 
     if track.is_some_and(|track| track.toggle) {
@@ -1212,7 +1220,9 @@ fn media_page(ui: &mut Ui, area: Rect) {
     // Cover visualiser: artwork stays the visual anchor while the outer
     // sound-reactive ticks frame the cover without duplicating the seek line.
     let (cx, cy) = cover_area.center();
-    let cover_side = (cover_area.w * 0.56).min(cover_area.h * 0.40).max(1.0);
+    // Use more of the available media column for the artwork, but retain
+    // both-axis constraints so the player remains balanced at compact sizes.
+    let cover_side = (cover_area.w * 0.64).min(cover_area.h * 0.48).max(1.0);
     let cover_rect = Rect::new(
         cx - cover_side * 0.5,
         cy - cover_side * 0.5,
@@ -1750,19 +1760,19 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     let bongo_lane = show_bongo;
     // Scale transport with the available player height instead of keeping it
     // at a small icon-derived size on large dashboards.
-    let controls_h = (area.h * 0.145)
-        .min(t.icon.large * 2.15)
-        .max(t.icon.medium * 1.35);
+    let controls_h = (area.h * 0.16)
+        .min(t.icon.large * 2.55)
+        .max((area.h * 0.105).min(t.icon.medium * 1.55));
     let controls_gap = t.spacing.small;
     // Keep the transport directly below track metadata and ABOVE the
     // mascot. The mascot gets a larger dedicated lane at the bottom.
     let cat_h = if bongo_lane {
         // Give the mascot a real visual lane. The upper bound remains
         // proportional to the card so compact dashboards do not overflow.
-        (area.h * 0.37)
-            .min(t.font.normal * 11.5)
+        (area.h * 0.40)
+            .min(t.font.normal * 13.0)
             .max(t.font.normal * 5.8)
-            .min(area.h * 0.42)
+            .min(area.h * 0.44)
     } else {
         0.0
     };
@@ -1779,9 +1789,9 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     // Album art is the primary focal point. Let it use more of the media
     // column, while keeping both width and height constraints for narrow or
     // short dashboard windows.
-    let cover = (area.w * 0.66)
-        .min(content_h * 0.43)
-        .min(t.dash_cover * 1.35)
+    let cover = (area.w * 0.74)
+        .min(content_h * 0.46)
+        .min(t.dash_cover * 1.55)
         .max(1.0);
     let cx = area.center().0;
     let cover_y = area.y + cover * 0.58;
@@ -1938,7 +1948,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
         // Keep BongoCat visually equal in width to the album artwork.
         // Its native aspect ratio determines the height, not a tiny fixed
         // mascot scale.
-        let cat_w = cover
+        let cat_w = (cover * 1.08)
             .min(cat_area.w * 0.98)
             .min(cat_area.h * super::bongo::ASPECT);
         let cat_image_h = cat_w / super::bongo::ASPECT;
@@ -1952,7 +1962,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
         super::bongo::draw(ui, cat, bongo_anim(ui), &avatar_path);
         ui.click(cat, Action::DashboardPage(Page::Media));
 
-        let edit_size = (t.icon.small * 1.15).max(t.font.normal * 1.6);
+        let edit_size = (t.icon.small * 1.35).max(t.font.normal * 1.8);
         let edit = Rect::new(
             cat_area.right() - edit_size,
             cat_area.bottom() - edit_size,
