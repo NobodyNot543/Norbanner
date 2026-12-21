@@ -810,47 +810,61 @@ fn weather_tab(ui: &mut Ui, area: Rect) {
 fn terminal_page(ui: &mut Ui, area: Rect) {
     let t = *ui.t;
     let pal = *ui.pal;
-    card(ui, area, t.rounding.extra_large);
-    let inner = area.inset(t.padding.large);
-    card(ui, inner, t.rounding.large);
 
-    let icon = (t.icon.large * 1.5).min(inner.h * 0.18).max(t.icon.large);
-    let (cx, cy) = (inner.center().0, inner.y + inner.h * 0.25);
-    ui.p.icon(icons::TERMINAL, cx, cy, icon, 0.0, pal.primary);
+    // Keep the launcher focused instead of stretching nested cards across the
+    // entire drawer. The panel scales down naturally on narrow windows.
+    let panel_w = area.w.min(820.0);
+    let panel_h = (t.font.normal * 18.0 + t.padding.large * 4.0).min(area.h * 0.78);
+    let panel = Rect::new(
+        area.center().0 - panel_w * 0.5,
+        area.center().1 - panel_h * 0.5,
+        panel_w,
+        panel_h.max(t.font.normal * 10.0),
+    );
+    card(ui, panel, t.rounding.extra_large);
+
+    let icon = t.icon.large * 1.65;
+    let title_h = t.font.large * 1.8;
+    let hint_h = t.font.normal * 2.4;
+    let content_top = panel.y + t.padding.large * 1.5;
+    ui.p.icon(
+        icons::TERMINAL,
+        panel.center().0,
+        content_top + icon * 0.5,
+        icon,
+        0.0,
+        pal.primary,
+    );
+    let title_y = content_top + icon + t.spacing.medium;
     ui.p.text(
         word("tab_terminal"),
-        Rect::new(inner.x, cy + icon, inner.w, t.font.large * 1.8),
+        Rect::new(panel.x + t.padding.large, title_y, panel.w - t.padding.large * 2.0, title_h),
         TextStyle::new(t.font.large).weight(700.0).center(),
         pal.on_surface,
     );
     ui.p.text(
         word("terminal_hint"),
         Rect::new(
-            inner.x + t.padding.large,
-            cy + icon + t.font.large * 2.0,
-            inner.w - t.padding.large * 2.0,
-            t.font.normal * 2.8,
+            panel.x + t.padding.large * 2.0,
+            title_y + title_h,
+            panel.w - t.padding.large * 4.0,
+            hint_h,
         ),
         TextStyle::new(t.font.normal).center().wrap(),
         pal.on_surface_variant,
     );
 
-    // Offer the shells commonly available on Windows instead of a single
-    // hard-coded Windows Terminal action. Each launch is handled by the
-    // existing shell process launcher and remains independent of WT settings.
     let commands = [
         ("terminal_windows", "wt.exe"),
         ("terminal_powershell", "powershell.exe"),
         ("terminal_cmd", "cmd.exe"),
     ];
     let gap = t.spacing.medium;
-    let button_h = (t.font.normal * 3.0)
-        .min(inner.h * 0.15)
-        .max(t.font.normal * 2.2);
-    let button_w = ((inner.w - gap * 2.0) / 3.0).max(1.0);
+    let button_h = (t.font.normal * 3.0).max(t.font.normal * 2.5);
+    let button_w = ((panel.w - t.padding.large * 4.0 - gap * 2.0) / 3.0).max(1.0);
     let total_w = button_w * 3.0 + gap * 2.0;
-    let start_x = inner.center().0 - total_w / 2.0;
-    let y = inner.bottom() - button_h - t.padding.large;
+    let start_x = panel.center().0 - total_w * 0.5;
+    let y = panel.bottom() - button_h - t.padding.large * 1.5;
     for (index, (label, command)) in commands.into_iter().enumerate() {
         let button = Rect::new(
             start_x + index as f32 * (button_w + gap),
@@ -863,11 +877,7 @@ fn terminal_page(ui: &mut Ui, area: Rect) {
         } else {
             pal.surface_container_high
         };
-        let ink = if index == 0 {
-            pal.on_primary
-        } else {
-            pal.on_surface
-        };
+        let ink = if index == 0 { pal.on_primary } else { pal.on_surface };
         ui.p.rect(button, button.h / 2.0, colour);
         ui.button(button, button.h / 2.0, ink, Action::Launch(command.into()));
         ui.p.text(
@@ -1986,7 +1996,11 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     let gap = t.spacing.medium;
     let count = visible.len().min(5);
     let heading_h = t.font.normal * 2.0;
-    let card_w = (area.w - gap * (count - 1) as f32) / count as f32;
+    // Avoid a single active workspace becoming a drawer-wide empty banner.
+    // Keep the overview centered and let additional workspaces share the row.
+    let content_w = area.w.min(1120.0).max(1.0);
+    let content_x = area.center().0 - content_w * 0.5;
+    let card_w = (content_w - gap * (count - 1) as f32) / count as f32;
     let icon = (card_w * 0.30)
         .min(area.h * 0.14)
         .max(t.icon.large)
@@ -2020,7 +2034,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     let cards_h = desired_card_h.min(available_h);
     let block_h = heading_h + t.spacing.small + cards_h;
     let block_y = area.y + (area.h - block_h).max(0.0) / 2.0;
-    let heading = Rect::new(area.x, block_y, area.w, heading_h);
+    let heading = Rect::new(content_x, block_y, content_w, heading_h);
     ui.p.text(
         word("tab_workspaces"),
         heading,
@@ -2031,7 +2045,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
 
     for (column, index) in visible.into_iter().take(count).enumerate() {
         let card = Rect::new(
-            area.x + column as f32 * (card_w + gap),
+            content_x + column as f32 * (card_w + gap),
             cards_y,
             card_w,
             cards_h,
