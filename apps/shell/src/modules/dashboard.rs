@@ -1171,7 +1171,14 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 small * 0.5,
                 pal.surface_container_high.with_alpha(0.28),
             );
-            ui.p.icon(glyph, cx + dx, cy, small * 0.68, 1.0, pal.on_surface_variant.with_alpha(0.58));
+            ui.p.icon(
+                glyph,
+                cx + dx,
+                cy,
+                small * 0.68,
+                1.0,
+                pal.on_surface_variant.with_alpha(0.58),
+            );
         }
     }
 }
@@ -1917,7 +1924,9 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
         );
         // Match the album-art width so the two visual anchors have equal
         // weight. The GIF keeps its native aspect ratio inside that square lane.
-        let cat_w = cover.min(cat_area.w * 0.94).min(cat_area.h * super::bongo::ASPECT);
+        let cat_w = cover
+            .min(cat_area.w * 0.94)
+            .min(cat_area.h * super::bongo::ASPECT);
         let cat_image_h = cat_w / super::bongo::ASPECT;
         let cat = Rect::new(
             cat_area.center().0 - cat_w * 0.5,
