@@ -418,7 +418,7 @@ section!(
         /// Tightens the main page automatically on small screens.
         responsive: bool = true,
         /// Where the bongo cat sits: `footer` or `media`.
-        bongo_position: String = "footer".into(),
+        bongo_position: String = "media".into(),
         /// Optional custom image or GIF shown instead of the bundled BongoCat.
         bongo_avatar: String = String::new(),
         /// Animates the bongo cat's frames.
@@ -1555,7 +1555,7 @@ mod tests {
         assert_eq!(dashboard.layout_style, "classic");
         assert_eq!(dashboard.media_position, "right");
         assert_eq!(dashboard.card_style, "theme");
-        assert_eq!(dashboard.bongo_position, "footer");
+        assert_eq!(dashboard.bongo_position, "media");
         assert!(dashboard.animations);
         assert!(dashboard.responsive);
         assert!(dashboard.bongo_animation);
