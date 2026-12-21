@@ -142,7 +142,9 @@ pub fn page(ui: &mut Ui, area: Rect) {
     let fahrenheit = ui.config.services.use_fahrenheit;
     let twelve = ui.config.services.use_twelve_hour_clock;
     let (kind, is_day) = now_of(&report);
-    let selected_index = view.selected_day.min(report.forecast.len().saturating_sub(1));
+    let selected_index = view
+        .selected_day
+        .min(report.forecast.len().saturating_sub(1));
     let selected_day = report.forecast.get(selected_index);
 
     // ---- The big card: conditions now ----------------------------------

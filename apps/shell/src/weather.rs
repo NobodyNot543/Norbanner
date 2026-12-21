@@ -283,11 +283,17 @@ fn forecast(location: Location) -> Result<Report, String> {
     let codes = array(daily, "weather_code")?;
     let highs = array(daily, "temperature_2m_max")?;
     let lows = array(daily, "temperature_2m_min")?;
-    let rain = daily.get("precipitation_probability_max").and_then(Value::as_array);
+    let rain = daily
+        .get("precipitation_probability_max")
+        .and_then(Value::as_array);
     let winds = daily.get("wind_speed_10m_max").and_then(Value::as_array);
     let sunrises = daily.get("sunrise").and_then(Value::as_array);
     let sunsets = daily.get("sunset").and_then(Value::as_array);
-    let count = times.len().min(codes.len()).min(highs.len()).min(lows.len());
+    let count = times
+        .len()
+        .min(codes.len())
+        .min(highs.len())
+        .min(lows.len());
     let forecast = (0..count)
         .map(|i| {
             let date = times[i].as_str().ok_or("weather day has no date")?;

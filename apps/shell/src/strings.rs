@@ -1671,7 +1671,10 @@ const WORDS: &[(&str, [&str; 4])] = &[
         "weather_humidity",
         ["Humidity", "Humedad", "Humidité", "Umidade"],
     ),
-    ("weather_high_low", ["High / Low", "Máx. / Mín.", "Max. / Min.", "Máx. / Mín."]),
+    (
+        "weather_high_low",
+        ["High / Low", "Máx. / Mín.", "Max. / Min.", "Máx. / Mín."],
+    ),
     ("weather_wind", ["Wind", "Viento", "Vent", "Vento"]),
     (
         "weather_rain_chance",
