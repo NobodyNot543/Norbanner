@@ -964,11 +964,15 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     };
 
     let left_media = ui.config.dashboard.media_position == "left";
+    // Keep the player column proportional to the real dashboard width.
+    // Fixed theme widths otherwise squeeze the calendar/resources on narrow
+    // drawers and make the media card clip its artwork and controls.
+    let media_w = l.media_w.min((body.w * 0.38).max(1.0));
     let media = l.show_media.then(|| {
         if left_media {
-            Rect::new(body.x, body.y, l.media_w, body.h)
+            Rect::new(body.x, body.y, media_w, body.h)
         } else {
-            Rect::new(body.right() - l.media_w, body.y, l.media_w, body.h)
+            Rect::new(body.right() - media_w, body.y, media_w, body.h)
         }
     });
     let (main_x, main_w) = match media {
