@@ -1094,8 +1094,8 @@ fn draw_cover_visualizer(
     let (cx, cy) = center;
     const COUNT: usize = 80;
     for index in 0..COUNT {
-        let angle = std::f32::consts::TAU * index as f32 / COUNT as f32
-            - std::f32::consts::FRAC_PI_2;
+        let angle =
+            std::f32::consts::TAU * index as f32 / COUNT as f32 - std::f32::consts::FRAC_PI_2;
         let sample = if bands.is_empty() {
             0.0
         } else {
