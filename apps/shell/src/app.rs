@@ -5221,7 +5221,15 @@ impl App {
             Action::NextWallpaper => self.next_wallpaper(),
             Action::PickBongoAvatar => {
                 self.close_keyboard_drawers();
-                if let Some(path) = crate::picker::image(self.control, "Choose BongoCat image") {
+                // The dashboard surface is the visible owner of the picker.
+                // Using the hidden control HWND lets Explorer appear behind
+                // Norbanner's always-on-top monitor surface.
+                let owner = self
+                    .screens
+                    .iter()
+                    .find(|screen| screen.dashboard.wanted)
+                    .map_or(self.control, |screen| screen.hwnd);
+                if let Some(path) = crate::picker::image(owner, "Choose BongoCat image") {
                     self.save_config(|config| config.dashboard.bongo_avatar = path);
                 }
             }
