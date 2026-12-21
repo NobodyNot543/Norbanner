@@ -1768,19 +1768,20 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     let bongo_lane = show_bongo;
     // Scale transport with the available player height instead of keeping it
     // at a small icon-derived size on large dashboards.
-    let controls_h = (area.h * 0.16)
+    let controls_h = (area.h * 0.15)
         .min(t.icon.large * 2.55)
-        .max((area.h * 0.105).min(t.icon.medium * 1.55));
+        .max((area.h * 0.11).min(t.icon.medium * 1.55));
     let controls_gap = t.spacing.small;
     // Keep the transport directly below track metadata and ABOVE the
     // mascot. The mascot gets a larger dedicated lane at the bottom.
     let cat_h = if bongo_lane {
-        // Give the mascot a real visual lane. The upper bound remains
-        // proportional to the card so compact dashboards do not overflow.
-        (area.h * 0.40)
-            .min(t.font.normal * 13.0)
-            .max(t.font.normal * 5.8)
-            .min(area.h * 0.44)
+        // Keep the mascot close to the transport instead of reserving an
+        // oversized empty footer. The lane scales with the dashboard height
+        // and remains bounded on compact windows.
+        (area.h * 0.27)
+            .min(t.font.normal * 9.0)
+            .max(t.font.normal * 5.0)
+            .min(area.h * 0.32)
     } else {
         0.0
     };
