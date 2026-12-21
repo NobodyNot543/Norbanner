@@ -12,7 +12,7 @@ use windows::{
                 IFileOpenDialog, SIGDN_FILESYSPATH,
             },
             WindowsAndMessaging::{
-                Some(HWND_NOTOPMOST), HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+                HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
             },
         },
     },
@@ -101,7 +101,7 @@ fn show(
         // then restore its normal z-order even when the user cancels.
         let _ = SetWindowPos(
             owner,
-            HWND_NOTOPMOST,
+            Some(HWND_NOTOPMOST),
             0,
             0,
             0,
