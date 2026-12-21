@@ -12,7 +12,7 @@ use windows::{
                 IFileOpenDialog, SIGDN_FILESYSPATH,
             },
             WindowsAndMessaging::{
-                HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+                Some(HWND_NOTOPMOST), HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
             },
         },
     },
@@ -111,7 +111,7 @@ fn show(
         let shown = dialog.Show(Some(owner));
         let _ = SetWindowPos(
             owner,
-            HWND_TOPMOST,
+            Some(HWND_TOPMOST),
             0,
             0,
             0,
