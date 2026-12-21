@@ -2028,15 +2028,25 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     let gap = t.spacing.medium;
     let count = visible.len().min(5);
     let heading_h = t.font.normal * 2.0;
-    // Avoid a single active workspace becoming a drawer-wide empty banner.
-    // Keep the overview centered and let additional workspaces share the row.
-    let content_w = area.w.min(1120.0).max(1.0);
+
+    // A lone populated desktop should read as a focused workspace card,
+    // not a stretched banner. As more desktops become populated, the cards
+    // progressively use the available width.
+    let width_ratio = match count {
+        1 => 0.82,
+        2 => 0.90,
+        _ => 1.0,
+    };
+    let content_w = (area.w * width_ratio).min(1120.0).max(1.0);
     let content_x = area.center().0 - content_w * 0.5;
     let card_w = (content_w - gap * (count - 1) as f32) / count as f32;
-    let icon = (card_w * 0.30)
-        .min(area.h * 0.14)
-        .max(t.icon.large)
-        .min(card_w * 0.32);
+
+    // Keep icons legible on both compact and wide drawers. The old 30% of
+    // card width formula made the icon size depend too heavily on one card.
+    let icon = (card_w * 0.15)
+        .clamp(t.icon.large, 104.0)
+        .min(area.h * 0.18)
+        .min(card_w * 0.24);
     let step = icon + t.spacing.medium;
     let cols = ((card_w - t.padding.large * 2.0 + t.spacing.small) / step)
         .floor()
@@ -2061,7 +2071,9 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     } else {
         max_rows as f32 * step - t.spacing.small
     };
-    let min_card_h = t.font.normal * 3.2 + t.padding.large * 2.0;
+    // Give the workspace a little more vertical presence so the app grid
+    // is not visually compressed inside an otherwise large drawer.
+    let min_card_h = t.font.normal * 4.4 + t.padding.large * 2.0;
     let desired_card_h = (t.padding.large * 2.0 + t.font.normal * 2.0 + grid_h).max(min_card_h);
     let cards_h = desired_card_h.min(available_h);
     let block_h = heading_h + t.spacing.small + cards_h;
