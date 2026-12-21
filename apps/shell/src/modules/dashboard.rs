@@ -838,7 +838,12 @@ fn terminal_page(ui: &mut Ui, area: Rect) {
     let title_y = content_top + icon + t.spacing.medium;
     ui.p.text(
         word("tab_terminal"),
-        Rect::new(panel.x + t.padding.large, title_y, panel.w - t.padding.large * 2.0, title_h),
+        Rect::new(
+            panel.x + t.padding.large,
+            title_y,
+            panel.w - t.padding.large * 2.0,
+            title_h,
+        ),
         TextStyle::new(t.font.large).weight(700.0).center(),
         pal.on_surface,
     );
@@ -877,7 +882,11 @@ fn terminal_page(ui: &mut Ui, area: Rect) {
         } else {
             pal.surface_container_high
         };
-        let ink = if index == 0 { pal.on_primary } else { pal.on_surface };
+        let ink = if index == 0 {
+            pal.on_primary
+        } else {
+            pal.on_surface
+        };
         ui.p.rect(button, button.h / 2.0, colour);
         ui.button(button, button.h / 2.0, ink, Action::Launch(command.into()));
         ui.p.text(
