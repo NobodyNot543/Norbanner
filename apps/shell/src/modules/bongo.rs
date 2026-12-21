@@ -96,7 +96,7 @@ fn number(reader: &IWICMetadataQueryReader, name: &str) -> u32 {
 
 /// Composes every frame of the embedded GIF onto its canvas as browsers show
 /// it, with transparent pixels letting the canvas show through.
-fn decode() -> Vec<Frame> {
+fn decode_bytes(bytes: &[u8]) -> Vec<Frame> {
     // SAFETY: WIC objects live for this function; pixel buffers are sized for
     // exactly the rects copied.
     unsafe {
@@ -107,7 +107,7 @@ fn decode() -> Vec<Frame> {
         ) else {
             return Vec::new();
         };
-        let Some(stream) = SHCreateMemStream(Some(GIF)) else {
+        let Some(stream) = SHCreateMemStream(Some(bytes)) else {
             return Vec::new();
         };
         let Ok(decoder) = factory.CreateDecoderFromStream(
@@ -219,9 +219,13 @@ fn decode() -> Vec<Frame> {
     }
 }
 
+/// Decodes the bundled animation through the same multi-frame WIC pipeline.
+fn decode() -> Vec<Frame> {
+    decode_bytes(GIF)
+}
+
 /// Index of the frame showing at `now`, honouring each frame's delay.
-pub fn frame_at(now: Instant, animate: bool) -> Option<usize> {
-    let frames = frames()?;
+fn frame_index(frames: &[Frame], now: Instant, animate: bool) -> Option<usize> {
     if frames.is_empty() {
         return None;
     }
@@ -247,12 +251,16 @@ pub fn frame_at(now: Instant, animate: bool) -> Option<usize> {
     Some(frames.len() - 1)
 }
 
-static AVATAR_REQUESTED: OnceLock<Mutex<String>> = OnceLock::new();
-static AVATAR_IMAGE: OnceLock<Mutex<Option<(String, IconImage)>>> = OnceLock::new();
+pub fn frame_at(now: Instant, animate: bool) -> Option<usize> {
+    frame_index(frames()?, now, animate)
+}
 
-/// Loads a user-selected image off the render thread. The bundled animated
-/// GIF remains the fallback when no custom avatar is configured.
-fn custom_avatar(path: &str) -> Option<IconImage> {
+static AVATAR_REQUESTED: OnceLock<Mutex<String>> = OnceLock::new();
+static AVATAR_IMAGE: OnceLock<Mutex<Option<(String, Vec<Frame>)>>> = OnceLock::new();
+
+/// Loads a user-selected image off the render thread. GIF files retain
+/// every decoded frame and per-frame delay; still images naturally have one.
+fn custom_avatar(path: &str, now: Instant, animate: bool) -> Option<IconImage> {
     let requested = AVATAR_REQUESTED.get_or_init(|| Mutex::new(String::new()));
     let loaded = AVATAR_IMAGE.get_or_init(|| Mutex::new(None));
     let mut requested_path = requested.lock().ok()?;
@@ -260,33 +268,37 @@ fn custom_avatar(path: &str) -> Option<IconImage> {
         *requested_path = path.to_owned();
         let path = path.to_owned();
         thread::spawn(move || {
-            // SAFETY: WIC thumbnail decoding owns this worker's COM apartment.
+            // SAFETY: This worker owns its COM apartment for the decode.
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-            // Decode the actual selected image rather than asking Explorer
-            // for a shell thumbnail first (which may be a generic file icon
-            // or a stale cached preview for GIFs).
-            let image = norbanner_shell::wallpaper::thumbnail(Path::new(&path), 512);
-            if let Some(image) = image
+            let frames = std::fs::read(&path)
+                .ok()
+                .map(|bytes| decode_bytes(&bytes))
+                .unwrap_or_default();
+            if !frames.is_empty()
                 && let Ok(current) = requested.lock()
                 && current.as_str() == path
                 && let Ok(mut slot) = loaded.lock()
             {
-                *slot = Some((path, image));
+                *slot = Some((path, frames));
             }
         });
         return None;
     }
     drop(requested_path);
     let slot = loaded.lock().ok()?;
-    let (loaded_path, image) = slot.as_ref()?;
-    (loaded_path == path).then(|| image.clone())
+    let (loaded_path, frames) = slot.as_ref()?;
+    if loaded_path != path {
+        return None;
+    }
+    let index = frame_index(frames, now, animate)?;
+    frames.get(index).map(|frame| frame.image.clone())
 }
 
 /// Draws the selected avatar, or the bundled animated cat when no custom
 /// image is configured. User image decoding never blocks the render thread.
 pub fn draw(ui: &mut Ui, rect: Rect, animate: bool, avatar_path: &str) {
     if !avatar_path.is_empty()
-        && let Some(image) = custom_avatar(avatar_path)
+        && let Some(image) = custom_avatar(avatar_path, ui.now, animate)
     {
         ui.p.image_fit(
             state::image_key(&format!("bongo-custom:{avatar_path}")),
@@ -300,7 +312,7 @@ pub fn draw(ui: &mut Ui, rect: Rect, animate: bool, avatar_path: &str) {
     let Some(frames) = frames() else {
         return;
     };
-    let Some(index) = frame_at(ui.now, animate) else {
+    let Some(index) = frame_index(frames, ui.now, animate) else {
         return;
     };
     let Some(frame) = frames.get(index) else {
