@@ -14,6 +14,8 @@ pub enum Action {
     DashboardPage(crate::modules::dashboard::Page),
     /// Opens the dashboard on its weather page (the bar's weather item).
     OpenWeather,
+    /// Selects a day in the detailed weather forecast.
+    SelectWeatherDay(usize),
     /// Looks the weather up again.
     RefreshWeather,
     CloseDrawers,
