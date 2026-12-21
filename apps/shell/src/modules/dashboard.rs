@@ -1230,7 +1230,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
     let (cx, cy) = cover_area.center();
     // Use more of the available media column for the artwork, but retain
     // both-axis constraints so the player remains balanced at compact sizes.
-    let cover_side = (cover_area.w * 0.64).min(cover_area.h * 0.48).max(1.0);
+    let cover_side = (cover_area.w * 0.78).min(cover_area.h * 0.58).max(1.0);
     let cover_rect = Rect::new(
         cx - cover_side * 0.5,
         cy - cover_side * 0.5,
@@ -1255,11 +1255,11 @@ fn media_page(ui: &mut Ui, area: Rect) {
             )),
             art,
             cover_rect,
-            cover_side * 0.16,
+            cover_side * 0.5,
         );
         ui.click(cover_rect, Action::OpenPlayer);
     } else {
-        ui.p.rect(cover_rect, cover_side * 0.16, accent.with_alpha(0.18));
+        ui.p.circle(cx, cy, cover_side * 0.5, accent.with_alpha(0.18));
         ui.p.icon(
             icons::MUSIC_NOTE,
             cx,
@@ -1797,9 +1797,9 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     // Album art is the primary focal point. Let it use more of the media
     // column, while keeping both width and height constraints for narrow or
     // short dashboard windows.
-    let cover = (area.w * 0.74)
-        .min(content_h * 0.46)
-        .min(t.dash_cover * 1.55)
+    let cover = (area.w * 0.86)
+        .min(content_h * 0.54)
+        .min(t.dash_cover * 1.85)
         .max(1.0);
     let cx = area.center().0;
     let cover_y = area.y + cover * 0.58;
@@ -1822,10 +1822,10 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
             )),
             artwork,
             cover_rect,
-            cover * 0.16,
+            cover * 0.5,
         );
     } else {
-        ui.p.rect(cover_rect, cover * 0.16, accent.with_alpha(0.16));
+        ui.p.circle(cx, cover_y, cover * 0.5, accent.with_alpha(0.16));
         ui.p.icon(
             icons::MUSIC_NOTE,
             cx,
