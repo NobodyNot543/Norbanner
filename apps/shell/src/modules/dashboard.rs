@@ -697,8 +697,7 @@ fn tabs(
     };
     let pill = Rect::new(
         track.x + theme::TAB_INSET + tab_w * pill_index,
-        track.y + theme::TAB_INSET,
-        tab_w,
+        track.y + theme::TAB_INSET,        tab_w,
         track.h - theme::TAB_INSET * 2.0,
     );
     ui.p.rect(
@@ -1140,10 +1139,25 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
         row.h * 0.78,
     );
     let liquid_glass = ui.config.theme.liquid_glass;
-    // Liquid Glass needs a deliberate control surface: low-alpha fills
-    // disappear against bright wallpapers and the lens behind the dashboard.
-    let rail_fill = if liquid_glass { 0.88 } else { 0.62 };
-    let rail_edge = if liquid_glass { 0.24 } else { 0.08 };
+    let dark_glass = liquid_glass
+        && ui.config.theme.mode == norbanner_config::Mode::Dark;
+    // In dark Liquid Glass, avoid high-alpha surface-container fills: the
+    // lens can make them read as white slabs over the artwork. Keep a subtle
+    // tinted rail and a visible edge instead.
+    let rail_fill = if dark_glass {
+        0.46
+    } else if liquid_glass {
+        0.72
+    } else {
+        0.62
+    };
+    let rail_edge = if dark_glass {
+        0.20
+    } else if liquid_glass {
+        0.18
+    } else {
+        0.08
+    };
     if liquid_glass {
         ui.p.glow(
             rail,
@@ -1204,7 +1218,13 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 glyph,
                 small * 0.72,
                 1.0,
-                Some(pal.surface_container_high.with_alpha(if liquid_glass { 0.96 } else { 0.78 })),
+                Some(
+                    if dark_glass {
+                        pal.surface_container_low.with_alpha(0.62)
+                    } else {
+                        pal.surface_container_high.with_alpha(if liquid_glass { 0.82 } else { 0.78 })
+                    },
+                ),
                 pal.on_surface,
                 Action::Media(control),
             );
@@ -1213,7 +1233,11 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 cx + dx,
                 cy,
                 small * 0.5,
-                pal.surface_container_high.with_alpha(if liquid_glass { 0.70 } else { 0.28 }),
+                if dark_glass {
+                    pal.surface_container_low.with_alpha(0.42)
+                } else {
+                    pal.surface_container_high.with_alpha(if liquid_glass { 0.58 } else { 0.28 })
+                },
             );
             ui.p.icon(
                 glyph,
@@ -1221,7 +1245,7 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 cy,
                 small * 0.68,
                 1.0,
-                pal.on_surface.with_alpha(if liquid_glass { 0.86 } else { 0.58 }),
+                pal.on_surface.with_alpha(if liquid_glass { 0.94 } else { 0.58 }),
             );
         }
     }
@@ -1397,8 +1421,7 @@ fn media_page(ui: &mut Ui, area: Rect) {
         ui.p.rect(
             Rect::new(seek.x, seek.y, (seek.w * progress).max(seek.h), seek.h),
             seek.h / 2.0,
-            accent,
-        );
+            accent,        );
     }
     if track.is_some_and(|track| track.can_seek) && duration > 0.0 {
         ui.hslider(
@@ -2097,8 +2120,7 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
     let block_h = heading_h + t.spacing.small + cards_h;
     let block_y = area.y + (area.h - block_h).max(0.0) / 2.0;
     let heading = Rect::new(content_x, block_y, content_w, heading_h);
-    ui.p.text(
-        word("tab_workspaces"),
+    ui.p.text(        word("tab_workspaces"),
         heading,
         TextStyle::new(t.font.large).weight(650.0),
         pal.on_surface,
@@ -2798,7 +2820,6 @@ fn resources_caelestia(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let storage = Rect::new(area.x, area.y + top_h + gap, area.w, area.h - top_h - gap);
     performance_mosaic_panel(ui, storage, labels[2], values[2], &details[2], colors[2]);
 }
-
 fn performance_mosaic_panel(
     ui: &mut Ui,
     rect: Rect,
