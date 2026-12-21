@@ -2777,6 +2777,7 @@ fn resources_caelestia(ui: &mut Ui, rect: Rect, dash: &DashState) {
     let t = *ui.t;
     let pal = *ui.pal;
     card(ui, rect, t.rounding.extra_large);
+
     let usage = ui.state.usage;
     let targets = [
         usage.cpu_available.then_some(usage.cpu.clamp(0.0, 1.0)),
@@ -2807,133 +2808,91 @@ fn resources_caelestia(ui: &mut Ui, rect: Rect, dash: &DashState) {
             pal.tertiary
         },
     ];
+
+    // Three compact horizontal meters use the available card width instead
+    // of spending it on circular gauges. Each row keeps its label, value and
+    // optional capacity detail aligned above a slim progress track.
     let area = rect.inset(t.padding.medium);
     let gap = t.spacing.medium;
-    let top_h = (area.h - gap) * 0.48;
-    let small_w = (area.w - gap) / 2.0;
-    for index in 0..2 {
-        let panel = Rect::new(
-            area.x + index as f32 * (small_w + gap),
-            area.y,
-            small_w,
-            top_h,
+    let row_h = ((area.h - gap * 2.0) / 3.0).max(1.0);
+    for index in 0..3 {
+        let row = Rect::new(
+            area.x,
+            area.y + index as f32 * (row_h + gap),
+            area.w,
+            row_h,
         );
-        performance_mosaic_panel(
-            ui,
-            panel,
+        ui.p.rect(
+            row,
+            t.rounding.large,
+            pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
+        );
+
+        let horizontal_padding = t.padding.medium;
+        let label_y = row.y + t.padding.small;
+        let label_h = t.font.normal * 1.35;
+        let value_text = values[index]
+            .map_or_else(|| "—".to_string(), |v| format!("{:.0}%", v * 100.0));
+        let value_w = (row.w * 0.22).clamp(t.font.normal * 3.0, t.font.normal * 5.0);
+        let detail_w = (row.w * 0.36).max(0.0);
+        ui.p.text(
             labels[index],
-            values[index],
-            &details[index],
+            Rect::new(
+                row.x + horizontal_padding,
+                label_y,
+                (row.w - value_w - detail_w - horizontal_padding * 3.0).max(1.0),
+                label_h,
+            ),
+            TextStyle::new(t.font.normal).weight(600.0),
+            pal.on_surface,
+        );
+        ui.p.text(
+            &value_text,
+            Rect::new(
+                row.right() - horizontal_padding - value_w,
+                label_y,
+                value_w,
+                label_h,
+            ),
+            TextStyle::new(t.font.normal).weight(650.0).center(),
             colors[index],
         );
-    }
-    let storage = Rect::new(area.x, area.y + top_h + gap, area.w, area.h - top_h - gap);
-    performance_mosaic_panel(ui, storage, labels[2], values[2], &details[2], colors[2]);
-}
-fn performance_mosaic_panel(
-    ui: &mut Ui,
-    rect: Rect,
-    label: &str,
-    value: Option<f32>,
-    detail: &str,
-    accent: norbanner_theme::Color,
-) {
-    let t = *ui.t;
-    let pal = *ui.pal;
-    ui.p.rect(
-        rect,
-        t.rounding.large,
-        pal.surface_container_high.with_alpha(theme::TILE_ALPHA),
-    );
-    let horizontal = rect.w > rect.h * 1.35;
-    let diameter = if horizontal {
-        (rect.h * 0.68).min(rect.w * 0.25)
-    } else {
-        (rect.w * 0.52).min(rect.h * 0.5)
-    }
-    .max(t.icon.medium * 1.5);
-    let stroke = (diameter * 0.075).max(3.0);
-    let (cx, cy) = if horizontal {
-        (rect.x + t.padding.large + diameter / 2.0, rect.center().1)
-    } else {
-        (rect.center().0, rect.y + t.padding.medium + diameter / 2.0)
-    };
-    let radius = (diameter - stroke) / 2.0;
-    let sweep = theme::PERFORMANCE_RING_SWEEP;
-    let start = (std::f32::consts::TAU - sweep) / 2.0;
-    ui.p.arc(
-        cx,
-        cy,
-        radius,
-        start,
-        sweep,
-        stroke,
-        accent.with_alpha(theme::PERFORMANCE_RING_TRACK_ALPHA),
-    );
-    if let Some(value) = value {
-        ui.p.arc(
-            cx,
-            cy,
-            radius,
-            start,
-            sweep * value.clamp(0.0, 1.0),
-            stroke,
-            accent,
+        if !details[index].is_empty() {
+            ui.p.text(
+                &details[index],
+                Rect::new(
+                    row.right() - horizontal_padding - value_w - detail_w,
+                    label_y,
+                    detail_w,
+                    label_h,
+                ),
+                TextStyle::new(t.font.smaller).center(),
+                pal.on_surface_variant,
+            );
+        }
+
+        let bar_h = t.dash_progress.max(3.0).min(row_h * 0.22);
+        let bar = Rect::new(
+            row.x + horizontal_padding,
+            row.bottom() - t.padding.small - bar_h,
+            (row.w - horizontal_padding * 2.0).max(1.0),
+            bar_h,
         );
-    }
-    let percent = value.map_or_else(|| "—".to_string(), |v| format!("{:.0}%", v * 100.0));
-    ui.p.text(
-        &percent,
-        Rect::new(
-            cx - radius * 0.72,
-            cy - t.font.normal * 0.6,
-            radius * 1.44,
-            t.font.normal * 1.3,
-        ),
-        TextStyle::new(t.font.normal * 0.95).weight(650.0).center(),
-        accent,
-    );
-    let (text_x, text_y, text_w) = if horizontal {
-        (
-            cx + diameter * 0.55,
-            rect.y + rect.h * 0.25,
-            (rect.right() - cx - diameter * 0.65 - t.padding.small).max(1.0),
-        )
-    } else {
-        (
-            rect.x + t.padding.small,
-            cy + diameter * 0.58,
-            rect.w - t.padding.small * 2.0,
-        )
-    };
-    let label_style = TextStyle::new(t.font.normal).weight(600.0);
-    let detail_style = TextStyle::new(t.font.smaller);
-    ui.p.text(
-        label,
-        Rect::new(text_x, text_y, text_w, t.font.normal * 1.35),
-        if horizontal {
-            label_style
-        } else {
-            label_style.center()
-        },
-        pal.on_surface,
-    );
-    if !detail.is_empty() {
-        ui.p.text(
-            detail,
-            Rect::new(
-                text_x,
-                text_y + t.font.normal * 1.3,
-                text_w,
-                t.font.smaller * 1.4,
-            ),
-            if horizontal {
-                detail_style
-            } else {
-                detail_style.center()
-            },
-            pal.on_surface_variant,
+        ui.p.rect(
+            bar,
+            bar_h / 2.0,
+            pal.on_surface.with_alpha(0.14),
         );
+        if let Some(value) = values[index] {
+            let progress_w = (bar.w * value.clamp(0.0, 1.0)).clamp(0.0, bar.w);
+            if progress_w > 0.0 {
+                ui.p.rect(
+                    Rect::new(bar.x, bar.y, progress_w, bar.h),
+                    bar.h / 2.0,
+                    colors[index],
+                );
+            }
+        }
     }
 }
 
