@@ -355,6 +355,8 @@ pub struct SystemState {
 #[derive(Default)]
 pub struct WeatherView {
     pub report: Option<crate::weather::Report>,
+    /// Index of the day selected in the seven-day forecast.
+    pub selected_day: usize,
     pub loading: bool,
     pub error: Option<String>,
     /// When `report` was fetched, to look again once it is stale.
