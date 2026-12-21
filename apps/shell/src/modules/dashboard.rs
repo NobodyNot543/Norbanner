@@ -1749,11 +1749,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     } else {
         0.0
     };
-    let cat_gap = if bongo_lane {
-        t.spacing.small
-    } else {
-        0.0
-    };
+    let cat_gap = if bongo_lane { t.spacing.small } else { 0.0 };
     let cat_bottom = area.bottom() - t.spacing.extra_small;
     let cat_top = cat_bottom - cat_h;
     let controls_top = if bongo_lane {
