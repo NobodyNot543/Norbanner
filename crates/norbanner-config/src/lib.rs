@@ -387,7 +387,7 @@ section!(
         /// the title over it) or `classic` (a round cover in a progress arc).
         media_style: String = "front".into(),
         /// Performance page arrangement: `rings`, `tiles` or `caelestia`.
-        performance_style: String = "rings".into(),
+        performance_style: String = "caelestia".into(),
         /// Size of the dashboard, 1 = normal.
         scale: f32 = 1.0,
         /// Arrangement of the main page: `classic`, `showcase` (wider media
