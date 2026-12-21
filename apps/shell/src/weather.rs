@@ -293,19 +293,30 @@ fn forecast(location: Location) -> Result<Report, String> {
             let date = times[i].as_str().ok_or("weather day has no date")?;
             let (year, month, day) = date_parts(date)?;
             let optional_percent = |values: Option<&Vec<Value>>| {
-                values.and_then(|values| values.get(i)).and_then(Value::as_u64)
-                    .and_then(|value| u32::try_from(value).ok()).unwrap_or(0)
+                values
+                    .and_then(|values| values.get(i))
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u32::try_from(value).ok())
+                    .unwrap_or(0)
             };
             let optional_number = |values: Option<&Vec<Value>>| {
-                values.and_then(|values| values.get(i)).and_then(Value::as_f64)
-                    .map(|value| value as f32).unwrap_or(0.0)
+                values
+                    .and_then(|values| values.get(i))
+                    .and_then(Value::as_f64)
+                    .map(|value| value as f32)
+                    .unwrap_or(0.0)
             };
             let optional_clock = |values: Option<&Vec<Value>>| {
-                values.and_then(|values| values.get(i)).and_then(Value::as_str)
-                    .and_then(time_part).unwrap_or_default()
+                values
+                    .and_then(|values| values.get(i))
+                    .and_then(Value::as_str)
+                    .and_then(time_part)
+                    .unwrap_or_default()
             };
             Ok(Day {
-                year, month, day,
+                year,
+                month,
+                day,
                 code: u32_value(&codes[i])?,
                 high: f32_value(&highs[i])?,
                 low: f32_value(&lows[i])?,
@@ -372,14 +383,28 @@ fn time_part(stamp: &str) -> Option<String> {
 
 /// All available hourly samples for one local forecast date.
 fn hourly_for_day(json: &Value, date: &str) -> Vec<Hour> {
-    let Some(hourly) = json.get("hourly").and_then(Value::as_object) else { return Vec::new(); };
-    let (Ok(times), Ok(codes), Ok(temps)) = (array(hourly, "time"), array(hourly, "weather_code"), array(hourly, "temperature_2m")) else { return Vec::new(); };
+    let Some(hourly) = json.get("hourly").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let (Ok(times), Ok(codes), Ok(temps)) = (
+        array(hourly, "time"),
+        array(hourly, "weather_code"),
+        array(hourly, "temperature_2m"),
+    ) else {
+        return Vec::new();
+    };
     (0..times.len().min(codes.len()).min(temps.len()))
         .filter_map(|i| {
             let stamp = times[i].as_str()?;
-            if !stamp.starts_with(date) { return None; }
+            if !stamp.starts_with(date) {
+                return None;
+            }
             let hour = time_part(stamp)?.get(..2)?.parse().ok()?;
-            Some(Hour { hour, code: u32_value(&codes[i]).ok()?, temperature: f32_value(&temps[i]).ok()? })
+            Some(Hour {
+                hour,
+                code: u32_value(&codes[i]).ok()?,
+                temperature: f32_value(&temps[i]).ok()?,
+            })
         })
         .collect()
 }
