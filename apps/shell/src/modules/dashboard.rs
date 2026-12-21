@@ -1105,12 +1105,7 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
         rail.h / 2.0,
         pal.surface_container_high.with_alpha(0.62),
     );
-    ui.p.outline(
-        rail,
-        rail.h / 2.0,
-        1.0,
-        pal.on_surface.with_alpha(0.08),
-    );
+    ui.p.outline(rail, rail.h / 2.0, 1.0, pal.on_surface.with_alpha(0.08));
 
     if track.is_some_and(|track| track.toggle) {
         ui.p.glow(play, size / 2.0, accent.with_alpha(0.4), 8.0);
