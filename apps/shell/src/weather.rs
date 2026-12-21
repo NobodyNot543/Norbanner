@@ -22,6 +22,14 @@ pub struct Day {
     pub code: u32,
     pub high: f32,
     pub low: f32,
+    /// Daily maximum precipitation probability, percent.
+    pub rain_chance: u32,
+    /// Daily maximum wind speed in km/h.
+    pub wind_kmh: f32,
+    pub sunrise: String,
+    pub sunset: String,
+    /// Hourly conditions belonging to this local calendar day.
+    pub hourly: Vec<Hour>,
 }
 
 /// One step of the hourly strip.
@@ -275,25 +283,40 @@ fn forecast(location: Location) -> Result<Report, String> {
     let codes = array(daily, "weather_code")?;
     let highs = array(daily, "temperature_2m_max")?;
     let lows = array(daily, "temperature_2m_min")?;
-    let count = times
-        .len()
-        .min(codes.len())
-        .min(highs.len())
-        .min(lows.len());
+    let rain = daily.get("precipitation_probability_max").and_then(Value::as_array);
+    let winds = daily.get("wind_speed_10m_max").and_then(Value::as_array);
+    let sunrises = daily.get("sunrise").and_then(Value::as_array);
+    let sunsets = daily.get("sunset").and_then(Value::as_array);
+    let count = times.len().min(codes.len()).min(highs.len()).min(lows.len());
     let forecast = (0..count)
         .map(|i| {
             let date = times[i].as_str().ok_or("weather day has no date")?;
             let (year, month, day) = date_parts(date)?;
+            let optional_percent = |values: Option<&Vec<Value>>| {
+                values.and_then(|values| values.get(i)).and_then(Value::as_u64)
+                    .and_then(|value| u32::try_from(value).ok()).unwrap_or(0)
+            };
+            let optional_number = |values: Option<&Vec<Value>>| {
+                values.and_then(|values| values.get(i)).and_then(Value::as_f64)
+                    .map(|value| value as f32).unwrap_or(0.0)
+            };
+            let optional_clock = |values: Option<&Vec<Value>>| {
+                values.and_then(|values| values.get(i)).and_then(Value::as_str)
+                    .and_then(time_part).unwrap_or_default()
+            };
             Ok(Day {
-                year,
-                month,
-                day,
+                year, month, day,
                 code: u32_value(&codes[i])?,
                 high: f32_value(&highs[i])?,
                 low: f32_value(&lows[i])?,
+                rain_chance: optional_percent(rain),
+                wind_kmh: optional_number(winds),
+                sunrise: optional_clock(sunrises),
+                sunset: optional_clock(sunsets),
+                hourly: hourly_for_day(&json, date),
             })
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, String>>()?
     // The extras are nice to have: a response without them still shows the
     // rest of the page.
     let temperature = number(current, "temperature_2m")?;
@@ -347,6 +370,19 @@ fn time_part(stamp: &str) -> Option<String> {
         .map(|time| time.chars().take(5).collect())
 }
 
+/// All available hourly samples for one local forecast date.
+fn hourly_for_day(json: &Value, date: &str) -> Vec<Hour> {
+    let Some(hourly) = json.get("hourly").and_then(Value::as_object) else { return Vec::new(); };
+    let (Ok(times), Ok(codes), Ok(temps)) = (array(hourly, "time"), array(hourly, "weather_code"), array(hourly, "temperature_2m")) else { return Vec::new(); };
+    (0..times.len().min(codes.len()).min(temps.len()))
+        .filter_map(|i| {
+            let stamp = times[i].as_str()?;
+            if !stamp.starts_with(date) { return None; }
+            let hour = time_part(stamp)?.get(..2)?.parse().ok()?;
+            Some(Hour { hour, code: u32_value(&codes[i]).ok()?, temperature: f32_value(&temps[i]).ok()? })
+        })
+        .collect()
+}
 /// The hours after `now` ("2026-12-13T14:15"), two apart, eight of them.
 fn hourly(json: &Value, now: &str) -> Vec<Hour> {
     let Some(hourly) = json.get("hourly").and_then(Value::as_object) else {
