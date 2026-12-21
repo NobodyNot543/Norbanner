@@ -272,16 +272,36 @@ async fn open_repository() -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+fn set_live_wallpaper(
+    monitor: Option<String>,
+    path: String,
+) -> Result<norbanner_config::Config, String> {
+    let file = norbanner_config::default_path();
+    let updated = norbanner_config::update(&file, |mut c| {
+        c.desktop.set_live_wallpaper_for(monitor.as_deref(), path);
+        c
+    })
+    .map_err(|error| error.to_string())?;
+    norbanner_shell::shell_link::notify_config_changed();
+    Ok(updated)
+}
+
 /// A small data URI, never a path or screenshot of the user's desktop.
 #[tauri::command]
-async fn wallpaper_preview() -> Option<String> {
+async fn wallpaper_preview(monitor: Option<String>) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
         use base64::Engine;
         use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
         // SAFETY: COM for this blocking worker thread only.
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let live = get_config().unwrap_or_default().desktop.live_wallpaper;
-        let image = norbanner_shell::wallpaper::visible(&live)
+        let desktop = get_config().unwrap_or_default().desktop;
+        let live = desktop.live_wallpaper_for(monitor.as_deref()).to_owned();
+        let static_path = monitor
+            .as_deref()
+            .and_then(norbanner_shell::wallpaper::current_for)
+            .or_else(norbanner_shell::wallpaper::current);
+        let image = norbanner_shell::wallpaper::visible_for(&live, static_path)
             .iter()
             .find_map(|path| norbanner_shell::wallpaper::preview(path, 384))?;
         let mut rgba = image.bgra;
@@ -729,12 +749,14 @@ fn main() {
             open_repository,
             edit_desktop,
             wallpaper_preview,
+            set_live_wallpaper,
             pick_logo,
             pick_wallpaper,
             pick_animation,
             pick_folder,
             wallpaper_folder,
             logo_preview,
+            wallpapers::list_monitors,
             wallpapers::wallpaper_selection,
             wallpapers::apply_wallpaper,
             wallpapers::apply_wallpaper_file,

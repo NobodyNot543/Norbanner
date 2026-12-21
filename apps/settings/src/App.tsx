@@ -3,9 +3,9 @@ import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  checkUpdate, defaultConfig, forgetWallpaperPreview, getAutostart, installUpdate, loadConfig, loadWallpaperPreview, listFonts, logoPreview, merge,
-  editDesktop, openReleaseNotes, openRepository, pickLogo, saveConfig, schemePreview, setAutostart,
-  DESKTOP_ICON_SIZES, HOVER_EFFECTS, LYRICS_ANIMATIONS, VARIANTS, type Config, type DesktopIconSize, type HoverEffect, type LyricsAnimation, type Palette, type Patch, type UpdateInfo,
+  checkUpdate, defaultConfig, forgetWallpaperPreview, getAutostart, installUpdate, listMonitors, liveWallpaperFor, loadConfig, loadWallpaperPreview, listFonts, logoPreview, merge,
+  editDesktop, openReleaseNotes, openRepository, pickLogo, saveConfig, schemePreview, setAutostart, setLiveWallpaper,
+  DESKTOP_ICON_SIZES, HOVER_EFFECTS, LYRICS_ANIMATIONS, VARIANTS, type Config, type DesktopIconSize, type HoverEffect, type LyricsAnimation, type MonitorItem, type Palette, type Patch, type UpdateInfo,
 } from "./config";
 import { Card, ListEditor, Row, Segmented, Select, Slider, Stepper, SubRow, Toggle, VisualChoices } from "./controls";
 import { LANGUAGE_OPTIONS, resolveLanguage, textsFor, type Texts } from "./i18n";
@@ -193,6 +193,8 @@ export function App() {
   const [progress, setProgress] = useState<number | null>(null);
   const [version, setVersion] = useState("");
   const [customLogo, setCustomLogo] = useState<string | null>(null);
+  const [monitors, setMonitors] = useState<MonitorItem[]>([]);
+  const [selectedMonitor, setSelectedMonitor] = useState<string | null>(null);
   const pending = useRef<Patch<Config>>({});
   const timer = useRef<number | undefined>(undefined);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
@@ -211,9 +213,15 @@ export function App() {
   useEffect(() => {
     loadConfig().then(setConfigState).catch((e) => setError(String(e)));
     getAutostart().then(setAutostartState).catch(() => setAutostartState(false));
-    loadWallpaperPreview().then(setWallpaper);
+    listMonitors().then(setMonitors).catch(() => setMonitors([]));
     getVersion().then(setVersion).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    loadWallpaperPreview(selectedMonitor).then((uri) => { if (alive) setWallpaper(uri); });
+    return () => { alive = false; };
+  }, [selectedMonitor]);
 
   // Back in Settings after changing the wallpaper elsewhere: show the new one
   // and the colours made from it.
@@ -222,10 +230,11 @@ export function App() {
     getCurrentWindow().onFocusChanged(({ payload: focused }) => {
       if (!focused) return;
       forgetWallpaperPreview();
-      loadWallpaperPreview().then(setWallpaper);
+      listMonitors().then(setMonitors).catch(() => {});
+      loadWallpaperPreview(selectedMonitor).then(setWallpaper);
     }).then((unlisten) => { stop = unlisten; }).catch(() => {});
     return () => stop?.();
-  }, []);
+  }, [selectedMonitor]);
 
   // The window's own material is dark or light by Windows' mode: it follows
   // the shell's instead.
@@ -243,15 +252,26 @@ export function App() {
     return () => { alive = false; };
   }, [logoPath]);
 
-  // The window wears the colours the shell will use.
+  // The window wears the colours the shell will use (derived from primary monitor).
   const theme = config?.theme;
-  const liveWallpaper = config?.desktop.liveWallpaper ?? "";
+  const primaryMonitor = monitors.find((m) => m.primary)?.id ?? null;
+  const primaryLive = config ? liveWallpaperFor(config.desktop, primaryMonitor) : "";
+  const liveWallpaper = config ? liveWallpaperFor(config.desktop, selectedMonitor) : "";
+  const updateLiveWallpaper = useCallback((path: string) => {
+    setLiveWallpaper(selectedMonitor, path)
+      .then((updated) => {
+        setConfigState(updated);
+        forgetWallpaperPreview();
+        loadWallpaperPreview(selectedMonitor).then(setWallpaper);
+      })
+      .catch((e) => setError(String(e)));
+  }, [selectedMonitor]);
   useEffect(() => {
     if (!theme) return;
     let alive = true;
-    schemePreview(theme, liveWallpaper).then((p) => { if (alive) setPalette(p); }).catch(() => {});
+    schemePreview(theme, primaryLive).then((p) => { if (alive) setPalette(p); }).catch(() => {});
     return () => { alive = false; };
-  }, [theme?.source, theme?.sourceColor, theme?.customSecondary, theme?.customTertiary, theme?.customSurface, theme?.customText, theme?.mode, theme?.variant, wallpaper, liveWallpaper]);
+  }, [theme?.source, theme?.sourceColor, theme?.customSecondary, theme?.customTertiary, theme?.customSurface, theme?.customText, theme?.mode, theme?.variant, wallpaper, primaryLive]);
 
   const checkForUpdate = useCallback(() => {
     setChecking("checking");
@@ -515,16 +535,29 @@ export function App() {
             .map((role) => <span key={role} className="swatch" title={role} style={{ background: palette[role] }} />)}
         </div> : null}
       </div>
+      {monitors.length > 1 ? <Card id="wallpaper-screen">
+        <Row label={t.wallpaperTarget}>
+          <Segmented label={t.wallpaperTarget} value={selectedMonitor ?? ""}
+            options={[
+              { value: "", label: t.wallpaperAllScreens },
+              ...monitors.map((m) => ({
+                value: m.id,
+                label: t.wallpaperScreen.replace("{n}", String(m.number)),
+              })),
+            ]}
+            onChange={(value) => setSelectedMonitor(value || null)} />
+        </Row>
+      </Card> : null}
       <div id="wallpaper">
-        <WallpaperGallery texts={t} animated={liveWallpaper !== ""}
+        <WallpaperGallery texts={t} monitor={selectedMonitor} animated={liveWallpaper !== ""}
           onApplied={(preview) => {
             setWallpaper(preview);
-            // One wallpaper at a time: a picture takes the animated one off.
-            if (liveWallpaper) change({ desktop: { liveWallpaper: "" } });
+            // One wallpaper at a time: a picture takes the animated one off for this target.
+            if (liveWallpaper) updateLiveWallpaper("");
           }}
-          onAnimated={(path) => change({ desktop: { liveWallpaper: path } })} />
+          onAnimated={updateLiveWallpaper} />
       </div>
-      <AnimatedWallpaper t={t} config={config} change={change} />
+      <AnimatedWallpaper t={t} playing={liveWallpaper} onSet={updateLiveWallpaper} />
       <WallpaperFolderCard t={t} config={config} change={change} />
       <Card id="wallpaper-gallery" title={t.galleryStyle}>
         <Row label={t.galleryStyle}>

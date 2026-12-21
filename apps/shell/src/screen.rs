@@ -1247,17 +1247,19 @@ impl Screen {
         };
         let surface = palette.surface.with_alpha(surface_alpha);
         let mut glass = crate::ui::glass(config, palette);
-        let moving = crate::ui::desktop_moves(config, state);
+        let moving = crate::ui::desktop_moves_on(config, state, self.monitor);
         self.look_behind(gpu, glass.is_some(), moving);
+        let wall_entry = state.wallpaper_for(self.monitor).cloned();
+        let backdrop_entry = state.backdrop_for(self.monitor).cloned();
         if let Some((look, _)) = &mut glass
-            && crate::ui::still_wallpaper(config, state)
+            && crate::ui::still_wallpaper_on(config, state, self.monitor)
         {
             look.wallpaper =
-                gpu.wallpaper_picture(&state.wallpaper, self.surface.width, self.surface.height);
+                gpu.wallpaper_picture(&wall_entry, self.surface.width, self.surface.height);
         }
         let layer = if glass.is_some() {
             palette.surface_container_high
-        } else if state.backdrop.is_some() {
+        } else if backdrop_entry.is_some() {
             // Cards over the glass let it through.
             palette.surface_container_highest.fade(0.45)
         } else if transparency.enabled {
@@ -1291,7 +1293,7 @@ impl Screen {
             shadow_alpha: 0.55 * (1.0 - fs),
             // Frosted glass: the blurred wallpaper under the theme's surface.
             glass: if config.appearance.glass() {
-                state.backdrop.clone()
+                backdrop_entry
             } else {
                 None
             },
@@ -1374,6 +1376,7 @@ impl Screen {
                 pressed,
                 now,
                 layer,
+                monitor,
             };
             let (w, h) = placements.size;
             let bar_rect = match config.bar.side {
@@ -1425,6 +1428,7 @@ impl Screen {
                     pressed: ui.pressed,
                     now: ui.now,
                     layer: ui.layer,
+                    monitor: ui.monitor,
                 };
                 dashboard::draw(&mut dash, r, dash_state);
             });

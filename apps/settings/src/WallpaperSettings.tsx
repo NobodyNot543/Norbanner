@@ -5,17 +5,17 @@ import type { Texts } from "./i18n";
 
 interface Props { t: Texts; config: Config; change: (patch: Patch<Config>) => void }
 
+interface AnimatedProps { t: Texts; playing: string; onSet: (path: string) => void }
+
 /** The video or GIF the desktop plays: chosen by hand, one thing at a time
  * with the picture. */
-export function AnimatedWallpaper({ t, config, change }: Props) {
-  const playing = config.desktop.liveWallpaper ?? "";
-  const set = (liveWallpaper: string) => change({ desktop: { liveWallpaper } });
+export function AnimatedWallpaper({ t, playing, onSet }: AnimatedProps) {
   return <Card id="wallpaper-animated" title={t.wallpaperAnimated} hint={t.wallpaperAnimatedHint}>
     <div className="folder-status" title={playing || undefined}>{playing ? fileName(playing) : t.hotkeyNone}</div>
     <div className="folder-actions">
-      {playing ? <button type="button" className="text-link" onClick={() => set("")}>{t.wallpaperAnimatedOff}</button> : null}
+      {playing ? <button type="button" className="text-link" onClick={() => onSet("")}>{t.wallpaperAnimatedOff}</button> : null}
       <button type="button" className="tonal-button"
-        onClick={() => { pickAnimation(t.wallpaperFiles).then((path) => { if (path) set(path); }).catch(() => {}); }}>
+        onClick={() => { pickAnimation(t.wallpaperFiles).then((path) => { if (path) onSet(path); }).catch(() => {}); }}>
         {t.wallpaperAnimatedChoose}
       </button>
     </div>

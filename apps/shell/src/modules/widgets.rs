@@ -278,7 +278,7 @@ pub fn draw(
     // Wallpaper Engine's wallpaper, when it runs, has priority: nothing is
     // drawn over it (its moving picture shows through).
     // Nor over the animated one, already painted.
-    if ui.config.desktop.wallpaper && !ui.state.engine && !ui.state.live {
+    if ui.config.desktop.wallpaper && !ui.state.engine && !ui.state.is_live_on(ui.monitor) {
         wallpaper(ui, bounds);
     }
     let dragging = extras.dragged.is_some();
@@ -442,6 +442,7 @@ fn draw_one(
         pressed: ui.pressed,
         now: ui.now,
         layer: ui.layer,
+        monitor: ui.monitor,
     };
     // Turned in depth, while editing too: what is seen is what it is.
     // A clock in depth shows part of the wallpaper: it cannot turn.
@@ -565,7 +566,7 @@ pub fn draw_moving(
 ) {
     for &(i, r, reach) in which {
         ui.p.wipe(reach);
-        if ui.config.desktop.wallpaper && !ui.state.engine && !ui.state.live {
+        if ui.config.desktop.wallpaper && !ui.state.engine && !ui.state.is_live_on(ui.monitor) {
             ui.p.clip(reach);
             wallpaper(ui, bounds);
             ui.p.unclip();
@@ -583,7 +584,7 @@ pub const WALLPAPER_FADE: std::time::Duration = std::time::Duration::from_millis
 pub fn wallpaper(ui: &mut Ui, bounds: Rect) {
     let key = |number: u32| state::image_key(&format!("desk-wallpaper:{number}"));
     let mut shown = 1.0;
-    if let Some((number, image, since)) = &ui.state.wallpaper_before {
+    if let Some((number, image, since)) = ui.state.wallpaper_before_for(ui.monitor) {
         let t = ui.now.saturating_duration_since(*since).as_secs_f32();
         let t = (t / WALLPAPER_FADE.as_secs_f32()).min(1.0);
         if t < 1.0 {
@@ -591,7 +592,7 @@ pub fn wallpaper(ui: &mut Ui, bounds: Rect) {
             shown = t * t * (3.0 - 2.0 * t);
         }
     }
-    match ui.state.wallpaper.clone() {
+    match ui.state.wallpaper_for(ui.monitor).cloned() {
         Some((number, image)) => {
             ui.p.faded(shown, |p| p.image(key(number), &image, bounds, 0.0));
         }
@@ -689,7 +690,7 @@ fn draw_fence(ui: &mut Ui, fence: &Fence, bounds: Rect, palettes: (Palette, Pale
     } else {
         (other_p, theme_p)
     };
-    let moving = !crate::ui::still_wallpaper(ui.config, ui.state);
+    let moving = !crate::ui::still_wallpaper_on(ui.config, ui.state, ui.monitor);
     let ink = if moving && fence.background == "none" {
         dark_p.on_surface
     } else if moving || fence.background == "solid" {
@@ -1032,8 +1033,8 @@ fn card(ui: &mut Ui, widget: &Widget, r: Rect, bounds: Rect) {
 /// moves (Wallpaper Engine, a video): a still picture of it, or of the one
 /// under it, would show behind the card as a second wallpaper.
 fn still_backdrop(ui: &Ui) -> Option<(u32, std::sync::Arc<norbanner_shell::icons::IconImage>)> {
-    crate::ui::still_wallpaper(ui.config, ui.state)
-        .then(|| ui.state.backdrop.clone())
+    crate::ui::still_wallpaper_on(ui.config, ui.state, ui.monitor)
+        .then(|| ui.state.backdrop_for(ui.monitor).cloned())
         .flatten()
 }
 
@@ -1064,9 +1065,9 @@ pub(super) fn liquid_glass(ui: &mut Ui, r: Rect, radius: f32, bounds: Rect) {
     // What is behind, as fresh as it gets: the sharp picture when there is
     // one (with a screen sample it is the capture itself, so it matches the
     // screen), the blurred copy as the fallback.
-    let live = if !crate::ui::still_wallpaper(ui.config, ui.state) {
+    let live = if !crate::ui::still_wallpaper_on(ui.config, ui.state, ui.monitor) {
         None
-    } else if let Some((g, i)) = ui.state.wallpaper.clone() {
+    } else if let Some((g, i)) = ui.state.wallpaper_for(ui.monitor).cloned() {
         Some((false, g, i))
     } else {
         still_backdrop(ui).map(|(g, i)| (true, g, i))
@@ -4221,7 +4222,7 @@ fn luma(c: Color) -> f32 {
 /// How light the wallpaper is under `r` (0 dark – 1 light), from its
 /// blurred copy.
 fn backdrop_luma(ui: &Ui, bounds: Rect, r: Rect) -> Option<f32> {
-    let (_, image) = ui.state.backdrop.clone()?;
+    let (_, image) = ui.state.backdrop_for(ui.monitor).cloned()?;
     let (iw, ih) = (image.width as f32, image.height as f32);
     if iw < 1.0 || ih < 1.0 {
         return None;
@@ -4270,7 +4271,7 @@ fn palette_for(
     }
     // What moves under it may be anything: the glass's veil is the theme's,
     // and with no card the letters are light, as the icons' names.
-    if !crate::ui::still_wallpaper(ui.config, ui.state) {
+    if !crate::ui::still_wallpaper_on(ui.config, ui.state, ui.monitor) {
         return if widget.background == "liquid" {
             theme
         } else {

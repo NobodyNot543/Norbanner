@@ -272,6 +272,9 @@ pub struct SystemState {
     pub window_monitors: HashMap<isize, isize>,
     /// The monitors and the number Windows gives each, in that order.
     pub monitors: Vec<(isize, u32)>,
+    /// Each monitor's hardware-stable `IDesktopWallpaper` device path, keyed
+    /// by `HMONITOR`.
+    pub monitor_ids: HashMap<isize, String>,
     /// The Windows key is held: the bar's apps show their numbers.
     pub app_numbers: bool,
     /// The only monitor whose bar shows them; `None` for every bar.
@@ -311,11 +314,19 @@ pub struct SystemState {
     /// The wallpaper, small and blurred, for frosted panels; the number
     /// changes with each new one (the image cache key).
     pub backdrop: Option<(u32, Arc<IconImage>)>,
+    /// Per-monitor blurred backdrops keyed by `HMONITOR` (shared `Arc` when
+    /// monitors display the same file).
+    pub monitor_backdrops: HashMap<isize, (u32, Arc<IconImage>)>,
     /// The wallpaper at the screen's size, for Norbanner's own desktop; the
     /// number changes with each new one.
     pub wallpaper: Option<(u32, Arc<IconImage>)>,
+    /// Per-monitor full wallpapers keyed by `HMONITOR` (shared `Arc` when
+    /// monitors display the same file).
+    pub monitor_wallpapers: HashMap<isize, (u32, Arc<IconImage>)>,
     /// The one it took the place of, while it fades in over it.
     pub wallpaper_before: Option<(u32, Arc<IconImage>, Instant)>,
+    /// Per-monitor previous wallpapers while crossfading.
+    pub monitor_wallpapers_before: HashMap<isize, (u32, Arc<IconImage>, Instant)>,
     /// What stands out in that wallpaper, for the depth clock, with the
     /// wallpaper's number; none when nothing does.
     pub subject: Option<(u32, Option<Arc<norbanner_shell::subject::Subject>>)>,
@@ -344,10 +355,64 @@ pub struct SystemState {
     /// The animated wallpaper (a GIF, a video) has a frame on the desktop:
     /// the still one is not drawn under it.
     pub live: bool,
+    /// Monitors (`HMONITOR`) that currently have a live wallpaper frame shown.
+    pub monitor_live: std::collections::HashSet<isize>,
     /// What was just done, or why it could not be.
     pub notice: Option<crate::modules::notice::Notice>,
     /// How that update is going.
     pub update_status: crate::modules::update::UpdateStatus,
+}
+
+impl SystemState {
+    /// Hardware-stable `IDesktopWallpaper` device path for `monitor`, if known.
+    #[must_use]
+    pub fn monitor_id(&self, monitor: isize) -> Option<&str> {
+        self.monitor_ids.get(&monitor).map(String::as_str)
+    }
+
+    /// Full wallpaper for `monitor`, falling back to the primary/global wallpaper.
+    #[must_use]
+    pub fn wallpaper_for(&self, monitor: isize) -> Option<&(u32, Arc<IconImage>)> {
+        self.monitor_wallpapers
+            .get(&monitor)
+            .or(self.wallpaper.as_ref())
+    }
+
+    /// Previous wallpaper for `monitor` during crossfade, falling back to global.
+    #[must_use]
+    pub fn wallpaper_before_for(&self, monitor: isize) -> Option<&(u32, Arc<IconImage>, Instant)> {
+        self.monitor_wallpapers_before
+            .get(&monitor)
+            .or(self.wallpaper_before.as_ref())
+    }
+
+    /// Blurred backdrop for `monitor`, falling back to the primary/global backdrop.
+    #[must_use]
+    pub fn backdrop_for(&self, monitor: isize) -> Option<&(u32, Arc<IconImage>)> {
+        self.monitor_backdrops
+            .get(&monitor)
+            .or(self.backdrop.as_ref())
+    }
+
+    /// Whether a live wallpaper frame is currently shown on `monitor`.
+    #[must_use]
+    pub fn is_live_on(&self, monitor: isize) -> bool {
+        if monitor == 0 {
+            self.live
+        } else {
+            self.monitor_live.contains(&monitor)
+        }
+    }
+
+    /// Drops cached per-monitor entries for displays that are no longer connected.
+    pub fn prune_monitors(&mut self, active: &[isize]) {
+        self.monitor_ids.retain(|m, _| active.contains(m));
+        self.monitor_wallpapers.retain(|m, _| active.contains(m));
+        self.monitor_wallpapers_before
+            .retain(|m, _| active.contains(m));
+        self.monitor_backdrops.retain(|m, _| active.contains(m));
+        self.monitor_live.retain(|m| active.contains(m));
+    }
 }
 
 #[derive(Default)]
@@ -675,5 +740,50 @@ mod tests {
         assert_eq!(view.installed(0x040A_0C0A), 0x080A_240A);
         assert_eq!(view.installed(0x0409_0409), 0x0409_0409);
         assert_eq!(view.installed(0x0407_0407), 0x0407_0407);
+    }
+
+    #[test]
+    fn wallpaper_and_backdrop_lookup_falls_back_to_primary() {
+        let mut state = SystemState::default();
+        let img = |v: u8| {
+            Arc::new(IconImage {
+                width: 1,
+                height: 1,
+                bgra: vec![v, v, v, 255],
+            })
+        };
+        state.wallpaper = Some((1, img(10)));
+        state.backdrop = Some((1, img(20)));
+        state.monitor_wallpapers.insert(200, (2, img(30)));
+        state.monitor_backdrops.insert(200, (2, img(40)));
+
+        assert_eq!(state.wallpaper_for(100).map(|(n, _)| *n), Some(1));
+        assert_eq!(state.wallpaper_for(200).map(|(n, _)| *n), Some(2));
+        assert_eq!(state.backdrop_for(100).map(|(n, _)| *n), Some(1));
+        assert_eq!(state.backdrop_for(200).map(|(n, _)| *n), Some(2));
+    }
+
+    #[test]
+    fn prune_monitors_drops_disconnected_handles() {
+        let mut state = SystemState::default();
+        let img = Arc::new(IconImage {
+            width: 1,
+            height: 1,
+            bgra: vec![0, 0, 0, 255],
+        });
+        state.monitor_ids.insert(10, "m1".into());
+        state.monitor_ids.insert(20, "m2".into());
+        state.monitor_wallpapers.insert(10, (1, img.clone()));
+        state.monitor_wallpapers.insert(20, (2, img.clone()));
+        state.monitor_backdrops.insert(20, (2, img));
+        state.monitor_live.insert(20);
+
+        state.prune_monitors(&[10]);
+
+        assert!(state.monitor_ids.contains_key(&10));
+        assert!(!state.monitor_ids.contains_key(&20));
+        assert!(!state.monitor_wallpapers.contains_key(&20));
+        assert!(!state.monitor_backdrops.contains_key(&20));
+        assert!(!state.monitor_live.contains(&20));
     }
 }

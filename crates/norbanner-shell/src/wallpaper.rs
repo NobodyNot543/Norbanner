@@ -11,15 +11,17 @@ use std::{
 
 use windows::{
     Win32::{
+        Foundation::RECT,
         System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
         UI::{
             Shell::{DesktopWallpaper, IDesktopWallpaper},
             WindowsAndMessaging::{
-                SPI_GETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+                SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
             },
         },
     },
-    core::{HSTRING, PCWSTR},
+    core::{HSTRING, PCWSTR, PWSTR},
 };
 
 use crate::icons::IconImage;
@@ -62,6 +64,147 @@ pub fn media(path: &Path) -> Option<Media> {
             .contains(&ext.as_str())
             .then_some(Media::Image)
     }
+}
+
+/// A connected display as identified by Windows' `IDesktopWallpaper`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Monitor {
+    /// Hardware-stable device path returned by `GetMonitorDevicePathAt`.
+    pub id: String,
+    /// Display bounds in virtual screen pixels (`GetMonitorRECT`).
+    pub rect: RECT,
+    /// Whether this display is the primary monitor (contains `(0, 0)`).
+    pub primary: bool,
+}
+
+/// Owned COM string freed via `CoTaskMemFree` on drop.
+struct CoTaskStr(PWSTR);
+
+impl Drop for CoTaskStr {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: Allocated by COM (`IDesktopWallpaper`) and freed once.
+            unsafe { CoTaskMemFree(Some(self.0.0.cast())) };
+        }
+    }
+}
+
+fn is_valid_monitor_rect(rect: RECT) -> bool {
+    rect.right > rect.left && rect.bottom > rect.top
+}
+
+fn is_primary_rect(rect: RECT) -> bool {
+    rect.left <= 0 && rect.top <= 0 && rect.right > 0 && rect.bottom > 0
+}
+
+fn read_desktop_wallpaper_for(desktop: &IDesktopWallpaper, monitor_id: &str) -> Option<PathBuf> {
+    let id = HSTRING::from(monitor_id);
+    // SAFETY: Documented shell object; `CoTaskStr` frees the returned string.
+    let raw = unsafe { desktop.GetWallpaper(&id).ok()? };
+    let text = CoTaskStr(raw);
+    if text.0.is_null() {
+        return None;
+    }
+    let path = PathBuf::from(unsafe { text.0.to_string().ok()? });
+    (!path.as_os_str().is_empty() && path.is_file()).then_some(path)
+}
+
+fn enumerate_monitors(desktop: &IDesktopWallpaper) -> Vec<Monitor> {
+    // SAFETY: Read-only COM calls; every returned `PWSTR` is wrapped in `CoTaskStr`.
+    let count = unsafe { desktop.GetMonitorDevicePathCount().unwrap_or(0) };
+    let mut out = Vec::with_capacity(count as usize);
+    for index in 0..count {
+        let Ok(raw_id) = (unsafe { desktop.GetMonitorDevicePathAt(index) }) else {
+            continue;
+        };
+        let id_str = CoTaskStr(raw_id);
+        if id_str.0.is_null() {
+            continue;
+        }
+        // `GetMonitorRECT` fails or returns an empty rect for disconnected monitors.
+        let Ok(rect) = (unsafe { desktop.GetMonitorRECT(PCWSTR(id_str.0.0)) }) else {
+            continue;
+        };
+        if !is_valid_monitor_rect(rect) {
+            continue;
+        }
+        let Ok(id) = (unsafe { id_str.0.to_string() }) else {
+            continue;
+        };
+        if id.is_empty() {
+            continue;
+        }
+        out.push(Monitor {
+            id,
+            rect,
+            primary: is_primary_rect(rect),
+        });
+    }
+    out
+}
+
+/// Every connected display known to Windows' `IDesktopWallpaper`. Requires COM.
+#[must_use]
+pub fn monitors() -> Vec<Monitor> {
+    // SAFETY: Documented shell object; read-only enumeration.
+    let Ok(desktop) =
+        (unsafe { CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL) })
+    else {
+        return Vec::new();
+    };
+    enumerate_monitors(&desktop)
+}
+
+/// Matches a monitor `rect` (from `EnumDisplayMonitors`) against `monitors`
+/// (from `IDesktopWallpaper`), preferring an exact match and falling back to
+/// the largest overlapping area.
+#[must_use]
+pub fn match_monitor(monitors: &[Monitor], rect: RECT) -> Option<&Monitor> {
+    if let Some(exact) = monitors.iter().find(|m| m.rect == rect) {
+        return Some(exact);
+    }
+    monitors
+        .iter()
+        .filter_map(|m| {
+            let x = (m.rect.right.min(rect.right) - m.rect.left.max(rect.left)).max(0);
+            let y = (m.rect.bottom.min(rect.bottom) - m.rect.top.max(rect.top)).max(0);
+            let area = i64::from(x) * i64::from(y);
+            (area > 0).then_some((area, m))
+        })
+        .max_by_key(|(area, _)| *area)
+        .map(|(_, m)| m)
+}
+
+/// The static wallpaper file currently set on `monitor_id` in Windows.
+/// Requires COM.
+#[must_use]
+pub fn current_for(monitor_id: &str) -> Option<PathBuf> {
+    // SAFETY: Documented shell object; read-only query.
+    let desktop = unsafe {
+        CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL).ok()?
+    };
+    read_desktop_wallpaper_for(&desktop, monitor_id)
+}
+
+/// Every connected display and its current static wallpaper file in Windows.
+/// Requires COM.
+#[must_use]
+pub fn current_all() -> Vec<(Monitor, Option<PathBuf>)> {
+    // SAFETY: Documented shell object; single COM instance for all monitors.
+    let Ok(desktop) =
+        (unsafe { CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL) })
+    else {
+        return Vec::new();
+    };
+    let list = enumerate_monitors(&desktop);
+    let fallback = (list.len() <= 1).then(current).flatten();
+    list.into_iter()
+        .map(|monitor| {
+            let path =
+                read_desktop_wallpaper_for(&desktop, &monitor.id).or_else(|| fallback.clone());
+            (monitor, path)
+        })
+        .collect()
 }
 
 /// The wallpaper file of the primary desktop. Windows names the file it was
@@ -315,8 +458,19 @@ fn read_limited(path: &Path) -> Option<Vec<u8>> {
 /// Windows' own.
 #[must_use]
 pub fn visible(live: &str) -> Vec<PathBuf> {
+    visible_for(live, current())
+}
+
+/// The wallpaper files visible on a specific monitor, likeliest first:
+/// Wallpaper Engine's, the animated one (`live`, empty for none), then that
+/// monitor's static Windows wallpaper (`static_path`).
+#[must_use]
+pub fn visible_for(live: &str, static_path: Option<PathBuf>) -> Vec<PathBuf> {
     let live = (!live.is_empty()).then(|| PathBuf::from(live));
-    [engine(), live, current()].into_iter().flatten().collect()
+    [engine(), live, static_path]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// The image scaled to fit `side`×`side`; a video's is the one Explorer
@@ -494,10 +648,47 @@ pub fn colour_at(places: &[(i32, i32)]) -> Option<[f32; 3]> {
 
 /// Sets `path` as the wallpaper of every monitor. Requires COM.
 pub fn set(path: &Path) -> windows::core::Result<()> {
-    // SAFETY: Documented shell object; the path outlives the call.
+    set_for(None, path)
+}
+
+/// Sets `path` as the wallpaper of `monitor_id`, or every monitor when `None`.
+/// Requires COM.
+pub fn set_for(monitor_id: Option<&str>, path: &Path) -> windows::core::Result<()> {
+    let file = HSTRING::from(path.as_os_str());
+    // SAFETY: Documented shell object; strings outlive the call.
     unsafe {
         let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
-        desktop.SetWallpaper(PCWSTR::null(), &HSTRING::from(path.as_os_str()))
+        match monitor_id {
+            Some(id) => {
+                let monitor = HSTRING::from(id);
+                desktop.SetWallpaper(&monitor, &file)
+            }
+            None => desktop.SetWallpaper(PCWSTR::null(), &file),
+        }
+    }
+}
+
+/// Clears the wallpaper (solid colour) on `monitor_id`, or every monitor when
+/// `None`. Requires COM.
+pub fn clear_for(monitor_id: Option<&str>) -> windows::core::Result<()> {
+    if let Some(id) = monitor_id {
+        let monitor = HSTRING::from(id);
+        let empty = HSTRING::new();
+        // SAFETY: Documented shell object; strings outlive the call.
+        return unsafe {
+            let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
+            desktop.SetWallpaper(&monitor, &empty)
+        };
+    }
+    let mut empty = [0u16];
+    // SAFETY: An empty, null-terminated image path and documented flags.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_SETDESKWALLPAPER,
+            0,
+            Some(empty.as_mut_ptr().cast()),
+            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+        )
     }
 }
 
@@ -677,5 +868,69 @@ mod tests {
         })();
         let _ = std::fs::remove_dir_all(&dir);
         result
+    }
+
+    #[test]
+    fn match_monitor_prefers_exact_rect_and_falls_back_to_largest_overlap() {
+        let rect = |left, top, right, bottom| windows::Win32::Foundation::RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let list = vec![
+            Monitor {
+                id: "mon-1".into(),
+                rect: rect(0, 0, 1920, 1080),
+                primary: true,
+            },
+            Monitor {
+                id: "mon-2".into(),
+                rect: rect(1920, 0, 4480, 1440),
+                primary: false,
+            },
+        ];
+        // Exact match
+        assert_eq!(
+            match_monitor(&list, rect(1920, 0, 4480, 1440)).map(|m| m.id.as_str()),
+            Some("mon-2")
+        );
+        // 1px shifted rect falls back to largest overlap
+        assert_eq!(
+            match_monitor(&list, rect(1, 0, 1921, 1080)).map(|m| m.id.as_str()),
+            Some("mon-1")
+        );
+        // Disjoint rect matches nothing
+        assert_eq!(match_monitor(&list, rect(-1920, 0, 0, 1080)), None);
+    }
+
+    #[test]
+    fn is_valid_monitor_rect_rejects_empty_and_inverted_rects() {
+        let rect = |left, top, right, bottom| windows::Win32::Foundation::RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        assert!(is_valid_monitor_rect(rect(0, 0, 1920, 1080)));
+        assert!(!is_valid_monitor_rect(rect(0, 0, 0, 0)));
+        assert!(!is_valid_monitor_rect(rect(100, 0, 100, 1080)));
+        assert!(!is_valid_monitor_rect(rect(100, 200, 50, 100)));
+    }
+
+    #[test]
+    fn visible_for_orders_live_then_static() {
+        let static_path = PathBuf::from("C:/w/static.jpg");
+        let with_live = visible_for("C:/w/anim.mp4", Some(static_path.clone()));
+        assert!(with_live.iter().any(|p| p == Path::new("C:/w/anim.mp4")));
+        assert!(with_live.iter().any(|p| p == &static_path));
+        let live_pos = with_live
+            .iter()
+            .position(|p| p == Path::new("C:/w/anim.mp4"));
+        let static_pos = with_live.iter().position(|p| p == &static_path);
+        assert!(live_pos < static_pos);
+
+        let without_live = visible_for("", Some(static_path.clone()));
+        assert!(without_live.contains(&static_path));
     }
 }

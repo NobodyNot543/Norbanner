@@ -25,6 +25,8 @@ const OFF = -1;
 
 interface GalleryProps {
   texts: WallpaperTexts;
+  /** Target monitor device path, or `null` for all screens. */
+  monitor: string | null;
   /** A video or GIF plays: no picture is the one shown. */
   animated: boolean;
   /** A picture (or none) is set: an animated wallpaper has to go. */
@@ -34,7 +36,7 @@ interface GalleryProps {
 }
 
 /** Mounted only in Wallpapers. No polling, full-size image decoding or remote URLs. */
-export function WallpaperGallery({ texts, animated, onApplied, onAnimated }: GalleryProps) {
+export function WallpaperGallery({ texts, monitor, animated, onApplied, onAnimated }: GalleryProps) {
   const [selected, setSelected] = useState<number | null>(null);
   const [pending, setPending] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -52,13 +54,13 @@ export function WallpaperGallery({ texts, animated, onApplied, onAnimated }: Gal
       const running = await wallpaperEngineRunning().catch(() => false);
       if (!alive) return;
       setEngine(running);
-      const id = await loadWallpaperSelection().catch(() => null);
+      const id = await loadWallpaperSelection(monitor).catch(() => null);
       // Wallpaper Engine owns the wallpaper: Norbanner's last pick is not
       // what is shown, so it is not marked.
       if (alive && revision.current === current && !running) setSelected(id);
     })();
     return () => { alive = false; mounted.current = false; };
-  }, []);
+  }, [monitor]);
 
   /** One change at a time: `action` sets the wallpaper and returns the
    * preview of it. */
@@ -83,7 +85,7 @@ export function WallpaperGallery({ texts, animated, onApplied, onAnimated }: Gal
   };
 
   const choose = (id: number, preview: string) =>
-    apply(id, async () => { await applyWallpaper(id, preview); return preview; });
+    apply(id, async () => { await applyWallpaper(id, preview, monitor); return preview; });
 
   /** A file from the computer: Windows' dialog, then what its kind needs. */
   const chooseFromPc = async () => {
@@ -95,11 +97,14 @@ export function WallpaperGallery({ texts, animated, onApplied, onAnimated }: Gal
       onAnimated(picked.path);
       return;
     }
-    await apply(FROM_PC, async () => { await applyWallpaperFile(picked.path); return loadWallpaperPreview(); });
+    await apply(FROM_PC, async () => {
+      await applyWallpaperFile(picked.path, monitor);
+      return loadWallpaperPreview(monitor);
+    });
   };
 
   /** Windows' own desktop again: no wallpaper picture at all. */
-  const chooseOff = () => apply(OFF, async () => { await clearWallpaper(); return null; });
+  const chooseOff = () => apply(OFF, async () => { await clearWallpaper(monitor); return null; });
 
   const chosen = animated ? null : selected;
 

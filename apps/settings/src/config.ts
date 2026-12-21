@@ -143,6 +143,8 @@ export interface Config {
     icons?: boolean;
     /** The GIF or video that plays as the wallpaper; empty for none. */
     liveWallpaper?: string;
+    /** Per-monitor animated wallpapers keyed by Windows' IDesktopWallpaper device path. */
+    liveWallpapers?: Record<string, string>;
     arrange?: "free" | "categories";
     widgets?: DeskWidget[];
     themes?: DeskTheme[];
@@ -183,19 +185,41 @@ export const pickFolder = () => invoke<string | null>("pick_folder");
  * user's pictures while none is chosen. */
 export interface WallpaperFolder { kind: "chosen" | "missing" | "pictures"; path: string; count: number }
 export const wallpaperFolder = (configured: string) => invoke<WallpaperFolder>("wallpaper_folder", { configured });
+export interface MonitorItem {
+  id: string;
+  number: number;
+  primary: boolean;
+  width: number;
+  height: number;
+}
+
+export const listMonitors = () => invoke<MonitorItem[]>("list_monitors");
+
+/** Resolves the effective animated wallpaper for `monitor` (`null` = global). */
+export function liveWallpaperFor(desktop: Config["desktop"], monitor: string | null): string {
+  if (monitor && desktop.liveWallpapers && Object.prototype.hasOwnProperty.call(desktop.liveWallpapers, monitor)) {
+    return desktop.liveWallpapers[monitor] ?? "";
+  }
+  return desktop.liveWallpaper ?? "";
+}
+
+/** Updates the animated wallpaper for `monitor` (`null` = all screens) via Rust config helpers. */
+export const setLiveWallpaper = (monitor: string | null, path: string) =>
+  invoke<Config>("set_live_wallpaper", { monitor, path });
+
 /** Sets an image file from the computer as the wallpaper. */
-export const applyWallpaperFile = async (path: string) => {
-  await invoke<void>("apply_wallpaper_file", { path });
-  wallpaperRequest = undefined;
-  wallpaperSelectionRequest = undefined;
+export const applyWallpaperFile = async (path: string, monitor: string | null = null) => {
+  await invoke<void>("apply_wallpaper_file", { path, monitor });
+  wallpaperRequests.clear();
+  wallpaperSelectionRequests.clear();
 };
 /** Whether Wallpaper Engine owns the visible wallpaper. */
 export const wallpaperEngineRunning = () => invoke<boolean>("wallpaper_engine_running");
 /** Puts Windows' own desktop back (a solid colour). */
-export const clearWallpaper = async () => {
-  await invoke<void>("clear_wallpaper");
-  wallpaperRequest = undefined;
-  wallpaperSelectionRequest = undefined;
+export const clearWallpaper = async (monitor: string | null = null) => {
+  await invoke<void>("clear_wallpaper", { monitor });
+  wallpaperRequests.clear();
+  wallpaperSelectionRequests.clear();
 };
 /** The font families installed on the computer. */
 export const listFonts = () => invoke<string[]>("list_fonts");
@@ -219,25 +243,37 @@ export const openRepository = () => invoke<void>("open_repository");
 /** Puts the desktop in edit mode (the shell must be running). */
 export const editDesktop = () => invoke<void>("edit_desktop");
 
-let wallpaperRequest: Promise<string | null> | undefined;
-/** One bounded native read per Settings process, including React StrictMode. */
-export const loadWallpaperPreview = () =>
-  wallpaperRequest ??= invoke<string | null>("wallpaper_preview").catch(() => null);
+const wallpaperRequests = new Map<string, Promise<string | null>>();
+/** One bounded native read per monitor per Settings process, including React StrictMode. */
+export const loadWallpaperPreview = (monitor: string | null = null) => {
+  const key = monitor ?? "";
+  let existing = wallpaperRequests.get(key);
+  if (!existing) {
+    existing = invoke<string | null>("wallpaper_preview", { monitor }).catch(() => null);
+    wallpaperRequests.set(key, existing);
+  }
+  return existing;
+};
 /** Reads the wallpaper again next time (it may have changed outside Settings). */
-export const forgetWallpaperPreview = () => { wallpaperRequest = undefined; };
-let wallpaperSelectionRequest: Promise<number | null> | undefined;
+export const forgetWallpaperPreview = () => { wallpaperRequests.clear(); };
+const wallpaperSelectionRequests = new Map<string, Promise<number | null>>();
 /** Share overlapping reads from StrictMode or quick section navigation. */
-export const loadWallpaperSelection = () => {
-  if (wallpaperSelectionRequest) return wallpaperSelectionRequest;
-  const request = invoke<number | null>("wallpaper_selection").finally(() => {
-    if (wallpaperSelectionRequest === request) wallpaperSelectionRequest = undefined;
+export const loadWallpaperSelection = (monitor: string | null = null) => {
+  const key = monitor ?? "";
+  const active = wallpaperSelectionRequests.get(key);
+  if (active) return active;
+  const request = invoke<number | null>("wallpaper_selection", { monitor }).finally(() => {
+    if (wallpaperSelectionRequests.get(key) === request) wallpaperSelectionRequests.delete(key);
   });
-  wallpaperSelectionRequest = request;
+  wallpaperSelectionRequests.set(key, request);
   return request;
 };
-export const applyWallpaper = async (id: number, preview: string) => {
-  await invoke<void>("apply_wallpaper", { id });
+export const applyWallpaper = async (id: number, preview: string, monitor: string | null = null) => {
+  await invoke<void>("apply_wallpaper", { id, monitor });
   // Original images stay in native storage; Settings uses only the small preview.
-  wallpaperRequest = Promise.resolve(preview);
-  wallpaperSelectionRequest = undefined;
+  if (monitor === null) {
+    wallpaperRequests.clear();
+  }
+  wallpaperRequests.set(monitor ?? "", Promise.resolve(preview));
+  wallpaperSelectionRequests.clear();
 };

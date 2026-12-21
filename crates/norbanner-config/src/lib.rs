@@ -862,6 +862,12 @@ section!(
         /// while it runs, always comes first.
         #[serde(skip_serializing_if = "String::is_empty")]
         live_wallpaper: String = String::new(),
+        /// Per-monitor animated wallpapers, keyed by Windows' `IDesktopWallpaper`
+        /// monitor device path. A non-empty value overrides `live_wallpaper` on
+        /// that monitor; an empty string disables the live wallpaper on that
+        /// monitor even when `live_wallpaper` is set globally.
+        #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        live_wallpapers: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new(),
         /// Arrangements the user saved as themes.
         themes: Vec<DesktopTheme> = Vec::new(),
         /// The widgets of each arrangement of screens (keyed by their sizes,
@@ -887,6 +893,41 @@ impl Desktop {
             "custom" => self.custom_icon_size,
             _ => 46,
         }
+    }
+
+    /// The animated wallpaper configured for `monitor_id` (`None` for the
+    /// global default). An explicit empty override disables the live wallpaper
+    /// on that monitor even when `live_wallpaper` is set.
+    #[must_use]
+    pub fn live_wallpaper_for(&self, monitor_id: Option<&str>) -> &str {
+        if let Some(id) = monitor_id
+            && let Some(path) = self.live_wallpapers.get(id)
+        {
+            return path.as_str();
+        }
+        self.live_wallpaper.as_str()
+    }
+
+    /// Sets the animated wallpaper for `monitor_id` (`None` applies to every
+    /// monitor and clears per-monitor overrides).
+    pub fn set_live_wallpaper_for(&mut self, monitor_id: Option<&str>, path: String) {
+        let Some(id) = monitor_id else {
+            self.live_wallpaper = path;
+            self.live_wallpapers.clear();
+            return;
+        };
+        if path == self.live_wallpaper {
+            self.live_wallpapers.remove(id);
+        } else {
+            self.live_wallpapers.insert(id.to_owned(), path);
+        }
+    }
+
+    /// Whether any monitor (globally or via per-monitor override) has an
+    /// animated wallpaper configured.
+    #[must_use]
+    pub fn has_any_live_wallpaper(&self) -> bool {
+        !self.live_wallpaper.is_empty() || self.live_wallpapers.values().any(|p| !p.is_empty())
     }
 }
 
@@ -1513,5 +1554,89 @@ mod tests {
     fn parses_hex() {
         assert_eq!(parse_hex("#9ccbfb"), Some(0x9ccbfb));
         assert_eq!(parse_hex("zz"), None);
+    }
+
+    #[test]
+    fn live_wallpaper_for_falls_back_to_global_and_respects_empty_override() {
+        let mut desktop = Desktop {
+            live_wallpaper: "C:\\wall\\global.mp4".into(),
+            ..Desktop::default()
+        };
+        desktop
+            .live_wallpapers
+            .insert("mon-2".into(), "C:\\wall\\second.gif".into());
+        desktop
+            .live_wallpapers
+            .insert("mon-3".into(), String::new());
+
+        assert_eq!(desktop.live_wallpaper_for(None), "C:\\wall\\global.mp4");
+        assert_eq!(
+            desktop.live_wallpaper_for(Some("mon-1")),
+            "C:\\wall\\global.mp4"
+        );
+        assert_eq!(
+            desktop.live_wallpaper_for(Some("mon-2")),
+            "C:\\wall\\second.gif"
+        );
+        assert_eq!(desktop.live_wallpaper_for(Some("mon-3")), "");
+    }
+
+    #[test]
+    fn set_live_wallpaper_for_minimizes_overrides_and_clears_on_all() {
+        let mut desktop = Desktop::default();
+        desktop.set_live_wallpaper_for(None, "C:\\wall\\global.mp4".into());
+        assert_eq!(desktop.live_wallpaper, "C:\\wall\\global.mp4");
+        assert!(desktop.live_wallpapers.is_empty());
+        assert!(desktop.has_any_live_wallpaper());
+
+        // Turn off live wallpaper on mon-2 only while global stays active.
+        desktop.set_live_wallpaper_for(Some("mon-2"), String::new());
+        assert_eq!(desktop.live_wallpaper_for(Some("mon-2")), "");
+        assert_eq!(
+            desktop.live_wallpaper_for(Some("mon-1")),
+            "C:\\wall\\global.mp4"
+        );
+        assert_eq!(
+            desktop.live_wallpapers.get("mon-2").map(String::as_str),
+            Some("")
+        );
+
+        // Setting mon-2 back to the global path removes the redundant override.
+        desktop.set_live_wallpaper_for(Some("mon-2"), "C:\\wall\\global.mp4".into());
+        assert!(desktop.live_wallpapers.is_empty());
+
+        // Setting a distinct live wallpaper on mon-2 stores it.
+        desktop.set_live_wallpaper_for(Some("mon-2"), "C:\\wall\\two.mp4".into());
+        assert_eq!(
+            desktop.live_wallpaper_for(Some("mon-2")),
+            "C:\\wall\\two.mp4"
+        );
+
+        // Clearing all removes global and every per-monitor override.
+        desktop.set_live_wallpaper_for(None, String::new());
+        assert!(desktop.live_wallpaper.is_empty());
+        assert!(desktop.live_wallpapers.is_empty());
+        assert!(!desktop.has_any_live_wallpaper());
+
+        // With no global live wallpaper, turning off a monitor does not store an empty override.
+        desktop.set_live_wallpaper_for(Some("mon-2"), String::new());
+        assert!(desktop.live_wallpapers.is_empty());
+    }
+
+    #[test]
+    fn live_wallpapers_omitted_when_empty_and_backward_compatible() -> Result<(), serde_json::Error>
+    {
+        let default_json = serde_json::to_value(Config::default())?;
+        assert!(default_json["desktop"].get("liveWallpapers").is_none());
+
+        let legacy: Config =
+            serde_json::from_str(r#"{"desktop":{"liveWallpaper":"C:\\wall\\a.mp4"}}"#)?;
+        assert_eq!(legacy.desktop.live_wallpaper, "C:\\wall\\a.mp4");
+        assert!(legacy.desktop.live_wallpapers.is_empty());
+        assert_eq!(
+            legacy.desktop.live_wallpaper_for(Some("mon-1")),
+            "C:\\wall\\a.mp4"
+        );
+        Ok(())
     }
 }

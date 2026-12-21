@@ -106,14 +106,6 @@ impl Live {
             .ok()
     }
 
-    /// The file it plays.
-    pub fn path(&self) -> &Path {
-        match self {
-            Self::Gif(gif) => &gif.path,
-            Self::Video(video) => &video.path,
-        }
-    }
-
     /// Pauses (covered desktops) or plays on.
     pub fn set_paused(&mut self, paused: bool) {
         match self {
@@ -192,7 +184,6 @@ type Frame = (IconImage, Duration);
 const FRAMES_AHEAD: usize = 2;
 
 pub struct Gif {
-    path: PathBuf,
     frames: mpsc::Receiver<Frame>,
     /// The picture shown, reused for every frame.
     bitmap: Option<(ID2D1Bitmap1, u32, u32)>,
@@ -222,7 +213,6 @@ impl Gif {
                 }
             })?;
         Ok(Self {
-            path: path.to_path_buf(),
             frames,
             bitmap: None,
             due: None,

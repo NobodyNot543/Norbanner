@@ -95,10 +95,20 @@ pub fn liquid(tint: f32, colour: Color) -> Liquid {
     }
 }
 
-/// Whether the still wallpaper is what shows behind the shell: a moving one
-/// (a GIF, a video, Wallpaper Engine) would not match its own picture.
+/// Whether the still wallpaper is what shows behind the shell on `monitor`:
+/// a moving one (a GIF, a video, Wallpaper Engine) would not match its own picture.
+pub fn still_wallpaper_on(config: &Config, state: &SystemState, monitor: isize) -> bool {
+    config
+        .desktop
+        .live_wallpaper_for(state.monitor_id(monitor))
+        .is_empty()
+        && (!state.engine || (config.desktop.sample_screen && !config.desktop.wallpaper))
+}
+
+/// Whether the still wallpaper is what shows behind the shell globally:
+/// `false` if any monitor has an animated wallpaper or Wallpaper Engine is active.
 pub fn still_wallpaper(config: &Config, state: &SystemState) -> bool {
-    config.desktop.live_wallpaper.is_empty()
+    !config.desktop.has_any_live_wallpaper()
         && (!state.engine || (config.desktop.sample_screen && !config.desktop.wallpaper))
 }
 
@@ -126,6 +136,13 @@ pub fn desktop_moves(config: &Config, state: &SystemState) -> bool {
     !still_wallpaper(config, state) || state.media.as_ref().is_some_and(|track| track.playing)
 }
 
+/// Whether the desktop on `monitor` moves: its wallpaper, or the widgets
+/// that follow a song.
+pub fn desktop_moves_on(config: &Config, state: &SystemState, monitor: isize) -> bool {
+    !still_wallpaper_on(config, state, monitor)
+        || state.media.as_ref().is_some_and(|track| track.playing)
+}
+
 pub struct Ui<'a, 'g> {
     pub p: &'a mut Painter<'g>,
     pub pal: &'a Palette,
@@ -139,6 +156,8 @@ pub struct Ui<'a, 'g> {
     pub now: Instant,
     /// Layer colour for cards inside drawers.
     pub layer: Color,
+    /// The monitor (`HMONITOR`) currently being drawn; `0` for previews/tests.
+    pub monitor: isize,
 }
 
 impl Ui<'_, '_> {

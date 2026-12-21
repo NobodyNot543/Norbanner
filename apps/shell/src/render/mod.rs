@@ -68,8 +68,8 @@ pub struct Gpu {
     blob: blob::Pipeline,
     /// The liquid that drips; `None` inside: it could not be made.
     gel: std::cell::OnceCell<Option<gel::Pipeline>>,
-    /// The sharp wallpaper for liquid glass, and its generation.
-    wallpaper: RefCell<Option<(u32, ID3D11ShaderResourceView)>>,
+    /// Cached sharp wallpapers for liquid glass, keyed by generation (bounded LRU).
+    wallpaper: RefCell<Vec<(u32, ID3D11ShaderResourceView)>>,
     /// What the frame being drawn goes to, for lenses among Direct2D's.
     target: RefCell<Option<(ID3D11RenderTargetView, u32, u32)>>,
 }
@@ -158,7 +158,7 @@ impl Gpu {
                 fonts,
                 blob,
                 gel: std::cell::OnceCell::new(),
-                wallpaper: RefCell::new(None),
+                wallpaper: RefCell::new(Vec::new()),
                 target: RefCell::new(None),
             })
         }
@@ -321,11 +321,17 @@ impl Gpu {
     ) -> Option<Picture> {
         let (generation, image) = wallpaper.as_ref()?;
         let mut cached = self.wallpaper.borrow_mut();
-        if cached.as_ref().is_none_or(|(made, _)| made != generation) {
+        let view = if let Some(pos) = cached.iter().position(|(made, _)| made == generation) {
+            let entry = cached.remove(pos);
+            let view = entry.1.clone();
+            cached.insert(0, entry);
+            view
+        } else {
             let view = blob::mipped(&self.d3d, &self.ctx, image).ok()?;
-            *cached = Some((*generation, view));
-        }
-        let view = cached.as_ref()?.1.clone();
+            cached.insert(0, (*generation, view.clone()));
+            cached.truncate(8);
+            view
+        };
         Some(Picture {
             view,
             cover: blob::cover(image.width, image.height, w, h),

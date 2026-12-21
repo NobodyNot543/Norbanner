@@ -169,6 +169,8 @@ pub enum Action {
     CalendarMonth(i32),
     /// Puts this picture, GIF or video on the desktop.
     SetWallpaper(std::path::PathBuf),
+    /// Toggles whether the wallpaper gallery applies to this screen or all screens.
+    ToggleWallpaperScope,
     /// The wallpaper after the one set now, in the wallpapers folder.
     NextWallpaper,
     /// Asks for a GIF or a video to play as the wallpaper.

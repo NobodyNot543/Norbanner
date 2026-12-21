@@ -185,7 +185,7 @@ enum Work {
     ),
     Avatar(IconImage),
     Logo(IconImage),
-    Backdrop(u64, IconImage),
+    MonitorBackdrops(u64, Vec<(isize, Arc<IconImage>)>, Option<Arc<IconImage>>),
     /// The colours beside the corners of the windows' hole, per monitor.
     Corners(Vec<(isize, [[f32; 4]; 4])>),
     /// Pictures of windows for the windows panel.
@@ -214,8 +214,8 @@ enum Work {
     Pins(Vec<norbanner_shell::pins::Pin>),
     /// An app to add to the bar's pins (asked for from its menu).
     Pinned(norbanner_shell::pins::Pin),
-    /// The wallpaper at the screens' size, for the desktop.
-    Wallpaper(u64, norbanner_shell::icons::IconImage),
+    /// The wallpapers at each screen's size, deduplicated as shared `Arc`s.
+    MonitorWallpapers(u64, Vec<(isize, Arc<IconImage>)>, Option<Arc<IconImage>>),
     /// The subject of the wallpaper with that number, if it has one.
     Subject(u32, Option<norbanner_shell::subject::Subject>),
     /// Claude Code's tokens, for the Claude widget.
@@ -224,8 +224,8 @@ enum Work {
     ShelfThumb(PathBuf, Option<IconImage>),
     /// A wallpaper's picture for the launcher's gallery.
     WallThumb(PathBuf, Option<IconImage>),
-    /// A wallpaper was set (or not).
-    WallpaperSet(PathBuf, bool),
+    /// A wallpaper was set (or not): target monitor (`None` = all), path, ok.
+    WallpaperSet(Option<String>, PathBuf, bool),
     /// What the Desktop folder holds, and (the first time) where Windows'
     /// desktop showed it.
     DeskItems(
@@ -583,12 +583,32 @@ pub(crate) fn take_focus(hwnd: HWND) {
     }
 }
 
-/// The wallpaper file and when it was written, to notice a new wallpaper
-/// even when Windows reuses the same path.
-fn wallpaper_stamp() -> Option<(PathBuf, Option<std::time::SystemTime>)> {
-    let path = norbanner_shell::wallpaper::current()?;
-    let written = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-    Some((path, written))
+/// Stamp of every monitor's current static wallpaper file and modification
+/// time, so changing any screen's wallpaper is detected even when Windows
+/// reuses a path.
+type WallpaperStamp = Vec<(String, Option<(PathBuf, Option<std::time::SystemTime>)>)>;
+
+fn wallpaper_stamp() -> WallpaperStamp {
+    let all = norbanner_shell::wallpaper::current_all();
+    if all.is_empty() {
+        let entry = norbanner_shell::wallpaper::current().map(|path| {
+            let written = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            (path, written)
+        });
+        return vec![(String::new(), entry)];
+    }
+    let mut out: WallpaperStamp = all
+        .into_iter()
+        .map(|(monitor, path)| {
+            let entry = path.map(|p| {
+                let written = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+                (p, written)
+            });
+            (monitor.id, entry)
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
 }
 
 fn wallpaper_result_is_current(current: u64, received: u64) -> bool {
@@ -1190,7 +1210,9 @@ pub struct App {
     wallpaper_forced: bool,
     /// The wallpaper the colours and the glass were last made from: its
     /// path and when the file was written.
-    wallpaper_stamp: Option<(PathBuf, Option<std::time::SystemTime>)>,
+    wallpaper_stamp: WallpaperStamp,
+    wallpaper_counter: u32,
+    backdrop_counter: u32,
     window_desktops: Option<WindowDesktops>,
     tracker: WindowTracker,
     sampler: Sampler,
@@ -1265,14 +1287,14 @@ pub struct App {
     /// The app folder the launcher's `>folder` renames, when asked from
     /// its menu; a new folder otherwise.
     renaming_folder: Option<usize>,
-    /// The animated wallpaper playing behind the desktop, if any.
-    live: Option<Live>,
+    /// Active animated wallpaper players keyed by lowercase normalized file path.
+    live_players: std::collections::HashMap<PathBuf, Live>,
     /// The launcher commands with a shortcut (id, keys), in the order they
     /// were registered, and the shortcuts Windows refused.
     shortcuts: Vec<(String, String)>,
     shortcuts_taken: Vec<String>,
-    /// The picture being set in Windows now: shown before it answers.
-    wall_setting: Option<PathBuf>,
+    /// The picture being set in Windows now (`target_monitor`, `path`): shown before Windows answers.
+    wall_setting: Option<(Option<String>, PathBuf)>,
     /// Since when the wallpaper's picture is being read.
     wall_reading: Option<Instant>,
     /// Whether liquid glass was on when the colours were last worked out.
@@ -1406,6 +1428,8 @@ impl App {
             rest_at: Some(Instant::now() + REST_AFTER),
             wallpaper_forced: false,
             wallpaper_stamp: wallpaper_stamp(),
+            wallpaper_counter: 0,
+            backdrop_counter: 0,
             window_desktops: WindowDesktops::new(),
             tracker: WindowTracker::default(),
             sampler: Sampler::default(),
@@ -1444,7 +1468,7 @@ impl App {
             gpu_lost: false,
             return_to_windows: false,
             renaming_folder: None,
-            live: None,
+            live_players: std::collections::HashMap::new(),
             shortcuts: Vec::new(),
             shortcuts_taken: Vec::new(),
             wall_setting: None,
@@ -1707,36 +1731,43 @@ impl App {
         self.load_backdrop(self.wallpaper_generation);
     }
 
-    /// Reads the wallpaper once, off the UI thread, for all that needs it:
-    /// the desktop and the lens (sharp), the frosted glass (blurred) and the
-    /// theme (its colours).
+    /// Reads the wallpaper(s) once per unique file, off the UI thread, for all
+    /// that needs them: the desktop and the lens (sharp), the frosted glass
+    /// (blurred) and the theme (its colours from the primary monitor).
     fn load_backdrop(&self, generation: u64) {
         let tx = self.work_tx.clone();
         let control = self.control.0 as isize;
-        // The desktop shows the wallpaper itself, at the largest screen's
-        // size - and the liquid glass lens needs it sharp even when a
-        // wallpaper program draws its own.
         let needed = self.config.desktop.enabled || self.config.theme.liquid_glass;
-        let full_side = needed.then(|| {
-            self.screens
-                .iter()
-                .map(|s| (s.rect.right - s.rect.left).max(s.rect.bottom - s.rect.top))
-                .max()
-                .unwrap_or(1920)
-                .max(640) as u32
-        });
-        // The screen itself is the source when the desktop does not paint
-        // the wallpaper: a wallpaper program draws its own picture, and a
-        // preview can look nothing like it.
         let from_screen = self.samples_screen();
-        let rect = self
+        let primary_rect = self
             .screens
             .iter()
             .find(|s| s.rect.left == 0 && s.rect.top == 0)
             .or(self.screens.first())
             .map_or(windows::Win32::Foundation::RECT::default(), |s| s.rect);
-        // Our own layers, out of the way while the screen is captured.
-        let files = self.wallpaper_files();
+        let screen_specs: Vec<(isize, Option<String>, u32, bool, String)> = self
+            .screens
+            .iter()
+            .map(|s| {
+                let side = (s.rect.right - s.rect.left)
+                    .max(s.rect.bottom - s.rect.top)
+                    .max(640) as u32;
+                let primary =
+                    s.rect.left <= 0 && s.rect.top <= 0 && s.rect.right > 0 && s.rect.bottom > 0;
+                let mon_id = self.state.monitor_id(s.monitor).map(str::to_owned);
+                let live = if self.config.desktop.enabled {
+                    self.config
+                        .desktop
+                        .live_wallpaper_for(mon_id.as_deref())
+                        .to_owned()
+                } else {
+                    String::new()
+                };
+                (s.monitor, mon_id, side, primary, live)
+            })
+            .collect();
+        let pending = self.wall_setting.clone();
+        let fallback_live = self.live_path().to_owned();
         let layers: Vec<isize> = if from_screen {
             self.desks.iter().map(|desk| desk.hwnd.0 as isize).collect()
         } else {
@@ -1748,49 +1779,178 @@ impl App {
                 // SAFETY: COM for this worker thread only.
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
                 use norbanner_shell::wallpaper;
-                let sharp = if from_screen {
-                    // A game in front is not what is behind the card: keep
-                    // the last picture instead of photographing it.
+                use std::collections::HashMap;
+                if from_screen {
                     if full_screen_app() {
                         return;
                     }
                     let layers = HiddenLayers::hide(layers);
                     std::thread::sleep(Duration::from_millis(120));
-                    // The capture is of this rect: scale it to its own
-                    // size, not the largest monitor's.
-                    let side = (rect.right - rect.left)
-                        .max(rect.bottom - rect.top)
+                    let side = (primary_rect.right - primary_rect.left)
+                        .max(primary_rect.bottom - primary_rect.top)
                         .max(640) as u32;
-                    let captured = wallpaper::capture(rect, side);
+                    let captured = wallpaper::capture(primary_rect, side);
                     drop(layers);
-                    captured
-                } else {
-                    // A file that cannot be read (a scene of Wallpaper
-                    // Engine's, a damaged one) leaves its place to the next.
-                    files().iter().find_map(|path| match full_side {
-                        Some(side) => wallpaper::full(path, side),
-                        None => wallpaper::thumbnail(path, 360),
-                    })
-                };
-                let glass = sharp.map(|sharp| {
+                    let Some(sharp) = captured else {
+                        return;
+                    };
+                    let sharp = Arc::new(sharp);
                     let small = crate::backdrop::shrink(&sharp, 360);
                     let colours = crate::backdrop::shrink(&small, 128);
                     let pixels = wallpaper::pixels_of(&colours);
                     if let Some(source) = norbanner_theme::source_from_pixels(&pixels) {
                         let _ = tx.send(Work::Theme(generation, source));
                     }
-                    if from_screen || full_side.is_some() {
-                        let _ = tx.send(Work::Wallpaper(generation, sharp));
-                    }
+                    let _ = tx.send(Work::MonitorWallpapers(generation, Vec::new(), Some(sharp)));
                     wake(control);
-                    small
-                });
-                let Some(mut image) = glass else {
+                    let mut blurred = small;
+                    let radius = (blurred.width.max(blurred.height) / 30).max(2) as usize;
+                    crate::backdrop::blur(&mut blurred, radius);
+                    let _ = tx.send(Work::MonitorBackdrops(
+                        generation,
+                        Vec::new(),
+                        Some(Arc::new(blurred)),
+                    ));
+                    wake(control);
+                    return;
+                }
+
+                // Read Windows' per-monitor static wallpapers once.
+                let all_static = wallpaper::current_all();
+                let legacy_static = all_static.is_empty().then(wallpaper::current).flatten();
+
+                // Resolve candidate files per monitor and compute max decode side per unique path.
+                let mut candidates: Vec<(isize, bool, Vec<PathBuf>)> =
+                    Vec::with_capacity(screen_specs.len());
+                let mut max_side_by_path: HashMap<String, u32> = HashMap::new();
+                for (hmon, mon_id, side, primary, live) in &screen_specs {
+                    let static_path = mon_id
+                        .as_deref()
+                        .and_then(|id| {
+                            all_static
+                                .iter()
+                                .find(|(m, _)| m.id == id)
+                                .and_then(|(_, p)| p.clone())
+                        })
+                        .or_else(|| legacy_static.clone())
+                        .or_else(|| all_static.first().and_then(|(_, p)| p.clone()));
+                    let files = match &pending {
+                        Some((None, path)) => vec![path.clone()],
+                        Some((Some(target_id), path))
+                            if mon_id.as_deref() == Some(target_id.as_str()) =>
+                        {
+                            vec![path.clone()]
+                        }
+                        _ => wallpaper::visible_for(live, static_path),
+                    };
+                    let decode_side = if needed { *side } else { 360 };
+                    for path in &files {
+                        let key = path.to_string_lossy().to_ascii_lowercase();
+                        let entry = max_side_by_path.entry(key).or_insert(decode_side);
+                        if decode_side > *entry {
+                            *entry = decode_side;
+                        }
+                    }
+                    candidates.push((*hmon, *primary, files));
+                }
+
+                // If no screens were enumerated yet, fall back to a single global read.
+                if candidates.is_empty() {
+                    let files = pending.as_ref().map_or_else(
+                        || wallpaper::visible(&fallback_live),
+                        |(_, p)| vec![p.clone()],
+                    );
+                    let decode_side = if needed { 1920 } else { 360 };
+                    for path in &files {
+                        let key = path.to_string_lossy().to_ascii_lowercase();
+                        max_side_by_path.entry(key).or_insert(decode_side);
+                    }
+                    candidates.push((0, true, files));
+                }
+
+                // Decode each unique file path at most once.
+                let mut decoded: HashMap<String, Option<Arc<IconImage>>> = HashMap::new();
+                let mut per_monitor: Vec<(isize, Arc<IconImage>)> = Vec::new();
+                let mut primary_img: Option<Arc<IconImage>> = None;
+
+                for (hmon, primary, files) in candidates {
+                    let mut chosen: Option<Arc<IconImage>> = None;
+                    for path in files {
+                        let key = path.to_string_lossy().to_ascii_lowercase();
+                        let side = max_side_by_path.get(&key).copied().unwrap_or(1920);
+                        let img = decoded
+                            .entry(key)
+                            .or_insert_with(|| {
+                                let raw = if needed {
+                                    wallpaper::full(&path, side)
+                                } else {
+                                    wallpaper::thumbnail(&path, 360)
+                                };
+                                raw.map(Arc::new)
+                            })
+                            .clone();
+                        if let Some(img) = img {
+                            chosen = Some(img);
+                            break;
+                        }
+                    }
+                    if let Some(img) = chosen {
+                        if primary || primary_img.is_none() {
+                            primary_img = Some(img.clone());
+                        }
+                        if hmon != 0 {
+                            per_monitor.push((hmon, img));
+                        }
+                    }
+                }
+
+                let Some(ref theme_source_img) = primary_img else {
                     return;
                 };
-                let radius = (image.width.max(image.height) / 30).max(2) as usize;
-                crate::backdrop::blur(&mut image, radius);
-                let _ = tx.send(Work::Backdrop(generation, image));
+
+                // Extract Material You theme once from the primary monitor's wallpaper.
+                let primary_small = crate::backdrop::shrink(theme_source_img, 360);
+                let colours = crate::backdrop::shrink(&primary_small, 128);
+                let pixels = wallpaper::pixels_of(&colours);
+                if let Some(source) = norbanner_theme::source_from_pixels(&pixels) {
+                    let _ = tx.send(Work::Theme(generation, source));
+                }
+                if needed {
+                    let _ = tx.send(Work::MonitorWallpapers(
+                        generation,
+                        per_monitor.clone(),
+                        primary_img.clone(),
+                    ));
+                }
+                wake(control);
+
+                // Blur once per unique `Arc<IconImage>`.
+                let mut blurred_by_ptr: HashMap<usize, Arc<IconImage>> = HashMap::new();
+                let blur_image = |img: &Arc<IconImage>,
+                                  cache: &mut HashMap<usize, Arc<IconImage>>|
+                 -> Arc<IconImage> {
+                    let ptr = Arc::as_ptr(img) as usize;
+                    if let Some(existing) = cache.get(&ptr) {
+                        return existing.clone();
+                    }
+                    let mut small = crate::backdrop::shrink(img, 360);
+                    let radius = (small.width.max(small.height) / 30).max(2) as usize;
+                    crate::backdrop::blur(&mut small, radius);
+                    let arc = Arc::new(small);
+                    cache.insert(ptr, arc.clone());
+                    arc
+                };
+
+                let primary_blur = Some(blur_image(theme_source_img, &mut blurred_by_ptr));
+                let per_monitor_blurs: Vec<(isize, Arc<IconImage>)> = per_monitor
+                    .iter()
+                    .map(|(hmon, img)| (*hmon, blur_image(img, &mut blurred_by_ptr)))
+                    .collect();
+                let _ = tx.send(Work::MonitorBackdrops(
+                    generation,
+                    per_monitor_blurs,
+                    primary_blur,
+                ));
                 wake(control);
             });
     }
@@ -1879,6 +2039,17 @@ impl App {
             screen.top_shared = rects.iter().any(|o| o.bottom == r.top && overlaps_h(o));
         }
         self.state.monitors = numbered(self.screens.iter().map(|s| s.monitor));
+        let desktop_monitors = norbanner_shell::wallpaper::monitors();
+        self.state.monitor_ids.clear();
+        for screen in &self.screens {
+            if let Some(m) =
+                norbanner_shell::wallpaper::match_monitor(&desktop_monitors, screen.rect)
+            {
+                self.state.monitor_ids.insert(screen.monitor, m.id.clone());
+            }
+        }
+        let active: Vec<isize> = self.screens.iter().map(|s| s.monitor).collect();
+        self.state.prune_monitors(&active);
         Ok(())
     }
 
@@ -4353,7 +4524,7 @@ impl App {
     fn engine_changed(&mut self, folder: Option<PathBuf>) {
         self.state.engine = folder.is_some();
         self.engine_wallpaper = None;
-        self.wallpaper_stamp = None;
+        self.wallpaper_stamp.clear();
         self.engine_watch = folder.and_then(|folder| {
             FileWatch::new(&folder, self.control.0 as isize, WM_ENGINE_WALLPAPER)
         });
@@ -4525,6 +4696,7 @@ impl App {
                             | Action::NextWallpaper
                             | Action::StopLiveWallpaper
                             | Action::SetWallpaper(_)
+                            | Action::ToggleWallpaperScope
                     );
                     if !stays && !matches!(action, Action::CopyText(_) | Action::Launch(_)) {
                         self.close_keyboard_drawers();
@@ -5201,7 +5373,34 @@ impl App {
                     }
                 }
             }
-            Action::SetWallpaper(path) => self.set_wallpaper(path),
+            Action::SetWallpaper(path) => {
+                let apply_all = self.launcher.gallery.as_ref().is_some_and(|g| g.apply_all);
+                let target = if !apply_all && self.screens.len() > 1 {
+                    self.screens
+                        .iter()
+                        .find(|s| s.launcher.wanted)
+                        .and_then(|s| self.state.monitor_id(s.monitor))
+                        .map(str::to_owned)
+                } else {
+                    None
+                };
+                self.set_wallpaper_for(target, path);
+            }
+            Action::ToggleWallpaperScope => {
+                if let Some(gallery) = &mut self.launcher.gallery {
+                    gallery.apply_all = !gallery.apply_all;
+                    let target = if !gallery.apply_all && self.screens.len() > 1 {
+                        self.screens
+                            .iter()
+                            .find(|s| s.launcher.wanted)
+                            .and_then(|s| self.state.monitor_id(s.monitor))
+                    } else {
+                        None
+                    };
+                    gallery.sync_target(&self.config, target);
+                    self.mark_all_dirty();
+                }
+            }
             Action::NextWallpaper => self.next_wallpaper(),
             Action::PickLiveWallpaper => {
                 self.close_keyboard_drawers();
@@ -6342,10 +6541,19 @@ impl App {
         self.mark_all_dirty();
     }
 
-    /// Lets go of the wallpaper that was shown before the one there is now.
+    /// Lets go of the wallpaper(s) that were shown before the ones there are now.
     fn drop_old_wallpaper(&mut self) {
+        let mut forgotten = std::collections::HashSet::new();
         if let Some((old, ..)) = self.state.wallpaper_before.take() {
-            paint::forget_image(crate::state::image_key(&format!("desk-wallpaper:{old}")));
+            forgotten.insert(old);
+        }
+        for (_, (old, ..)) in self.state.monitor_wallpapers_before.drain() {
+            forgotten.insert(old);
+        }
+        if !forgotten.is_empty() {
+            for old in forgotten {
+                paint::forget_image(crate::state::image_key(&format!("desk-wallpaper:{old}")));
+            }
             self.mark_desks_dirty();
         }
     }
@@ -6367,20 +6575,44 @@ impl App {
                     self.set_pins(pins);
                 }
                 Work::Pins(pins) => self.set_pins(pins),
-                Work::Wallpaper(generation, image) => {
+                Work::MonitorWallpapers(generation, per_monitor, primary) => {
                     if !wallpaper_result_is_current(self.wallpaper_generation, generation) {
                         continue;
                     }
-                    let next = self.state.wallpaper.as_ref().map_or(0, |(n, _)| n + 1);
                     self.drop_old_wallpaper();
-                    // The new one fades in over the old one.
+                    let mut ids_by_ptr: std::collections::HashMap<usize, u32> =
+                        std::collections::HashMap::new();
+                    let mut id_for = |img: &Arc<IconImage>| -> u32 {
+                        let ptr = Arc::as_ptr(img) as usize;
+                        *ids_by_ptr.entry(ptr).or_insert_with(|| {
+                            self.wallpaper_counter = self.wallpaper_counter.wrapping_add(1);
+                            self.wallpaper_counter
+                        })
+                    };
                     let fades = self.config.appearance.anim() > 0.0 && !self.state.live;
-                    self.state.wallpaper_before =
-                        self.state.wallpaper.take().map(|(n, old)| (n, old, now));
+                    if let Some(primary_img) = primary {
+                        let next = id_for(&primary_img);
+                        self.state.wallpaper_before =
+                            self.state.wallpaper.take().map(|(n, old)| (n, old, now));
+                        self.state.wallpaper = Some((next, primary_img));
+                    }
+                    let mut next_map = std::collections::HashMap::with_capacity(per_monitor.len());
+                    for (hmon, img) in per_monitor {
+                        let next = id_for(&img);
+                        if let Some((old_n, old_img)) = self.state.monitor_wallpapers.remove(&hmon)
+                            && fades
+                            && !self.state.is_live_on(hmon)
+                        {
+                            self.state
+                                .monitor_wallpapers_before
+                                .insert(hmon, (old_n, old_img, now));
+                        }
+                        next_map.insert(hmon, (next, img));
+                    }
+                    self.state.monitor_wallpapers = next_map;
                     if !fades {
                         self.drop_old_wallpaper();
                     }
-                    self.state.wallpaper = Some((next, Arc::new(image)));
                     self.rest_soon();
                     // The animated one it replaces can go now.
                     self.wall_reading = None;
@@ -6417,7 +6649,9 @@ impl App {
                         screen.dirty |= screen.launcher.wanted;
                     }
                 }
-                Work::WallpaperSet(path, ok) => self.wallpaper_set(&path, ok),
+                Work::WallpaperSet(target, path, ok) => {
+                    self.wallpaper_set(target.as_deref(), &path, ok)
+                }
                 Work::Claude(usage) => {
                     if self.state.claude.as_ref() != Some(&usage) {
                         self.state.claude = Some(usage);
@@ -6450,15 +6684,39 @@ impl App {
                         }
                     }
                 }
-                Work::Backdrop(generation, image) => {
+                Work::MonitorBackdrops(generation, per_monitor, primary) => {
                     if !wallpaper_result_is_current(self.wallpaper_generation, generation) {
                         continue;
                     }
-                    let next = self.state.backdrop.as_ref().map_or(0, |(n, _)| n + 1);
+                    let mut old_ids = std::collections::HashSet::new();
                     if let Some((old, _)) = &self.state.backdrop {
+                        old_ids.insert(*old);
+                    }
+                    for (old, _) in self.state.monitor_backdrops.values() {
+                        old_ids.insert(*old);
+                    }
+                    for old in old_ids {
                         paint::forget_image(crate::state::image_key(&format!("desk-glass:{old}")));
                     }
-                    self.state.backdrop = Some((next, Arc::new(image)));
+                    let mut ids_by_ptr: std::collections::HashMap<usize, u32> =
+                        std::collections::HashMap::new();
+                    let mut id_for = |img: &Arc<IconImage>| -> u32 {
+                        let ptr = Arc::as_ptr(img) as usize;
+                        *ids_by_ptr.entry(ptr).or_insert_with(|| {
+                            self.backdrop_counter = self.backdrop_counter.wrapping_add(1);
+                            self.backdrop_counter
+                        })
+                    };
+                    if let Some(primary_img) = primary {
+                        let next = id_for(&primary_img);
+                        self.state.backdrop = Some((next, primary_img));
+                    }
+                    let mut next_map = std::collections::HashMap::with_capacity(per_monitor.len());
+                    for (hmon, img) in per_monitor {
+                        let next = id_for(&img);
+                        next_map.insert(hmon, (next, img));
+                    }
+                    self.state.monitor_backdrops = next_map;
                     self.mark_all_dirty();
                 }
                 Work::Previews(pictures) => {
@@ -6712,7 +6970,7 @@ impl App {
         } else if self.rest_at.is_some_and(|at| now >= at) {
             self.rest_at = Some(now + REST_EVERY);
             // A video needs what it has.
-            if self.live.as_ref().is_none_or(Live::idle) {
+            if self.live_players.values().all(Live::idle) {
                 self.gpu.rest();
             }
             norbanner_shell::power::release_heap();

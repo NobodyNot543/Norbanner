@@ -52,6 +52,9 @@ pub struct Gallery {
     pub current: Option<PathBuf>,
     /// An animated wallpaper plays: setting a picture takes it off.
     live: bool,
+    /// When multiple monitors are connected, whether applying a wallpaper from
+    /// the gallery targets every screen instead of only the current screen.
+    pub apply_all: bool,
     thumbs: HashMap<PathBuf, Thumb>,
     selected_changed: Option<Instant>,
 }
@@ -75,19 +78,29 @@ fn same_file(a: &Path, b: &Path) -> bool {
 impl Gallery {
     /// Lists the wallpapers folder of `config`.
     pub fn open(config: &Config) -> Self {
+        Self::open_for(config, None)
+    }
+
+    /// Lists the wallpapers folder of `config`, highlighting the current
+    /// wallpaper of `monitor_id` (`None` = global/primary).
+    pub fn open_for(config: &Config, monitor_id: Option<&str>) -> Self {
         let folder = wallpaper::folder(&config.paths.wallpaper_dir);
         let files = folder.path().map(wallpaper::list).unwrap_or_default();
-        let live = &config.desktop.live_wallpaper;
+        let live = config.desktop.live_wallpaper_for(monitor_id);
+        let current = if live.is_empty() {
+            monitor_id
+                .and_then(wallpaper::current_for)
+                .or_else(wallpaper::current)
+        } else {
+            Some(PathBuf::from(live))
+        };
         Self {
             folder,
             configured: config.paths.wallpaper_dir.clone(),
             files,
-            current: if live.is_empty() {
-                wallpaper::current()
-            } else {
-                Some(PathBuf::from(live))
-            },
+            current,
             live: !live.is_empty(),
+            apply_all: false,
             thumbs: HashMap::new(),
             selected_changed: None,
         }
@@ -106,6 +119,19 @@ impl Gallery {
     pub fn applied(&mut self, path: &Path) {
         self.live = media(path).is_some_and(Media::moves);
         self.current = Some(path.to_path_buf());
+    }
+
+    /// Updates the highlighted current wallpaper for `monitor_id` (`None` = global).
+    pub fn sync_target(&mut self, config: &Config, monitor_id: Option<&str>) {
+        let live = config.desktop.live_wallpaper_for(monitor_id);
+        self.live = !live.is_empty();
+        self.current = if live.is_empty() {
+            monitor_id
+                .and_then(wallpaper::current_for)
+                .or_else(wallpaper::current)
+        } else {
+            Some(PathBuf::from(live))
+        };
     }
 
     /// The wallpapers whose name matches `filter`; without any in the
@@ -349,13 +375,43 @@ fn header(
         style,
         pal.primary,
     );
+    let mut right_edge = button.x;
+    if ui.state.monitors.len() > 1 {
+        let scope_label = word(if gallery.apply_all {
+            "wall_all_screens"
+        } else {
+            "wall_this_screen"
+        });
+        let (sw, _) = ui.p.measure(scope_label, style);
+        let scope_w = sw + 24.0 * d;
+        let scope_btn = Rect::new(right_edge - scope_w - 8.0 * d, r.y, scope_w, r.h);
+        let fill = if gallery.apply_all {
+            pal.primary.with_alpha(0.24)
+        } else {
+            pal.surface_container_highest.with_alpha(0.8)
+        };
+        let ink = if gallery.apply_all {
+            pal.primary
+        } else {
+            pal.on_surface_variant
+        };
+        ui.p.rect(scope_btn, r.h / 2.0, fill);
+        ui.button(
+            scope_btn,
+            r.h / 2.0,
+            pal.primary,
+            Action::ToggleWallpaperScope,
+        );
+        ui.p.text(scope_label, scope_btn, style.center(), ink);
+        right_edge = scope_btn.x;
+    }
     let count = format!(
         "{} / {}",
         (launcher.selected + 1).min(launcher.items.len()),
         launcher.items.len()
     );
     let (cw, _) = ui.p.measure(&count, style);
-    let count_r = Rect::new(button.x - cw - 14.0 * d, r.y, cw + 6.0 * d, r.h);
+    let count_r = Rect::new(right_edge - cw - 14.0 * d, r.y, cw + 6.0 * d, r.h);
     ui.p.text(&count, count_r, style, pal.on_surface_variant);
     // What the user should know, the most pressing first.
     let moves = selected.and_then(media).is_some_and(Media::moves);
@@ -505,6 +561,7 @@ mod tests {
                 .collect(),
             current: None,
             live: false,
+            apply_all: false,
             thumbs: HashMap::new(),
             selected_changed: None,
         };

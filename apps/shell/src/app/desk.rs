@@ -374,9 +374,9 @@ impl App {
 
     /// Whether something on the desktop moves besides its music widgets.
     fn desk_moving_else(&self, now: Instant) -> bool {
-        self.live
-            .as_ref()
-            .is_some_and(crate::live_wallpaper::Live::moving)
+        self.live_players
+            .values()
+            .any(crate::live_wallpaper::Live::moving)
             || self.desk_effects(now)
     }
 
@@ -415,7 +415,8 @@ impl App {
             .widgets
             .iter()
             .any(|w| w.kind == "clock" && crate::modules::clocks::flipping(w));
-        let wallpaper = self.state.wallpaper_before.is_some();
+        let wallpaper = self.state.wallpaper_before.is_some()
+            || !self.state.monitor_wallpapers_before.is_empty();
         // The drip card, while its shaders are made.
         let liquid = crate::render::gel::awaited();
         fading || dragging || flipping || wallpaper || liquid
@@ -449,9 +450,9 @@ impl App {
                 .any(|w| w.kind == "lyrics" && w.style == "beautiful");
         // A video wallpaper plays as smoothly as the screen allows.
         let video = self
-            .live
-            .as_ref()
-            .is_some_and(|l| matches!(l, crate::live_wallpaper::Live::Video(_)) && l.moving());
+            .live_players
+            .values()
+            .any(|l| matches!(l, crate::live_wallpaper::Live::Video(_)) && l.moving());
         let every = if video {
             16
         } else {
@@ -485,21 +486,28 @@ impl App {
     /// A frame of the desktop's animation: redraw the layers that show.
     pub(super) fn desk_anim_tick(&mut self) {
         let now = Instant::now();
-        if self
+        let wall_faded = self
             .state
             .wallpaper_before
             .as_ref()
             .is_some_and(|(_, _, since)| since.elapsed() >= widgets::WALLPAPER_FADE)
-        {
+            || self
+                .state
+                .monitor_wallpapers_before
+                .values()
+                .any(|(_, _, since)| since.elapsed() >= widgets::WALLPAPER_FADE);
+        if wall_faded {
             self.drop_old_wallpaper();
         }
         // The timer runs faster than a video or a GIF has frames: without a
         // new one, and with nothing else moving, there is nothing to draw.
-        if self.live.is_some() && !self.advance_live(now) && !self.desk_moves_besides_live(now) {
+        let other_moves = self.desk_moves_besides_live(now);
+        let changed_desks = self.advance_live(now);
+        if !self.live_players.is_empty() && changed_desks.is_empty() && !other_moves {
             return;
         }
-        for desk in &mut self.desks {
-            if !desk.covered || desk.raised() {
+        for (i, desk) in self.desks.iter_mut().enumerate() {
+            if (!desk.covered || desk.raised()) && (other_moves || changed_desks.contains(&i)) {
                 desk.tick = true;
             }
         }
@@ -654,12 +662,17 @@ impl App {
             desk.check_covered();
         }
         // Covered, the fade had no frames to end in.
-        if self
+        let stale_fade = self
             .state
             .wallpaper_before
             .as_ref()
             .is_some_and(|(_, _, since)| since.elapsed() > widgets::WALLPAPER_FADE * 2)
-        {
+            || self
+                .state
+                .monitor_wallpapers_before
+                .values()
+                .any(|(_, _, since)| since.elapsed() > widgets::WALLPAPER_FADE * 2);
+        if stale_fade {
             self.drop_old_wallpaper();
         }
         self.sync_live();
@@ -741,14 +754,14 @@ impl App {
         }
         // Where only widgets that follow the music move, only they are
         // drawn again.
-        let alone = !self.desk_editing
-            && self.live.is_none()
+        let alone_base = !self.desk_editing
             && self.desk_note.is_none()
             && self.desk_band.is_none()
-            && !self.desk_moving_else(now);
+            && !self.desk_effects(now);
         let mut drawn = drawn;
         for (i, whole) in drawn.iter_mut().enumerate() {
-            *whole = *whole && !self.draw_moving_widgets(i, alone, now);
+            let desk_live = self.live_for_desk(i).is_some();
+            *whole = *whole && !self.draw_moving_widgets(i, alone_base && !desk_live, now);
         }
         if !drawn.contains(&true) {
             return;
@@ -790,11 +803,16 @@ impl App {
             .as_ref()
             .map(|(id, since)| (id.clone(), 1.0 - fade(since)));
         let dragged_icon = self.desk_icon_drag.clone().filter(|d| d.moved);
-        let live = self.live.as_ref();
+        let live_keys: Vec<Option<std::path::PathBuf>> = (0..self.desks.len())
+            .map(|i| self.live_key_for_desk(i))
+            .collect();
         for (i, desk) in self.desks.iter_mut().enumerate() {
             if !drawn[i] {
                 continue;
             }
+            let live = live_keys[i]
+                .as_ref()
+                .and_then(|key| self.live_players.get(key));
             let (icons, fences) = &icon_sets[i];
             let band = bands[i];
             // Dragged items follow the pointer together.
@@ -830,12 +848,14 @@ impl App {
             };
             let mut glass = crate::ui::glass(config, &palette);
             if let Some((look, _)) = &mut glass
-                && crate::ui::still_wallpaper(config, state)
+                && crate::ui::still_wallpaper_on(config, state, desk.monitor)
             {
                 let surface = desk.surface();
                 let (w, h) = (surface.width, surface.height);
-                look.wallpaper = self.gpu.wallpaper_picture(&state.wallpaper, w, h);
+                let wall_entry = state.wallpaper_for(desk.monitor).cloned();
+                look.wallpaper = self.gpu.wallpaper_picture(&wall_entry, w, h);
             }
+            let desk_monitor = desk.monitor;
             let drawn = self.gpu.frame_clear(desk.surface(), 96.0 * scale, |p| {
                 p.glass = glass;
                 // The animated wallpaper first, under everything.
@@ -853,6 +873,7 @@ impl App {
                     pressed,
                     now,
                     layer: palette.surface_container,
+                    monitor: desk_monitor,
                 };
                 placed = widgets::draw(
                     &mut ui,
@@ -939,13 +960,15 @@ impl App {
         let tokens = Tokens::for_scale(config, scale);
         let mut glass = crate::ui::glass(config, &palettes.0);
         if let Some((look, _)) = &mut glass
-            && crate::ui::still_wallpaper(config, state)
+            && crate::ui::still_wallpaper_on(config, state, desk.monitor)
         {
             let surface = desk.surface();
             let (w, h) = (surface.width, surface.height);
-            look.wallpaper = self.gpu.wallpaper_picture(&state.wallpaper, w, h);
+            let wall_entry = state.wallpaper_for(desk.monitor).cloned();
+            look.wallpaper = self.gpu.wallpaper_picture(&wall_entry, w, h);
         }
         let pointer = desk.pointer;
+        let desk_monitor = desk.monitor;
         // What can be pressed on them does not move: the last whole frame's
         // regions stay.
         let mut hits = Vec::new();
@@ -964,6 +987,7 @@ impl App {
                     pressed: false,
                     now,
                     layer: palettes.0.surface_container,
+                    monitor: desk_monitor,
                 };
                 widgets::draw_moving(&mut ui, bounds, &config.desktop.widgets, &moving, palettes);
             });
@@ -1750,15 +1774,50 @@ impl App {
         ];
         // With more than one arrangement of screens saved: copy this one.
         let mut entries = entries;
-        if !self.config.desktop.live_wallpaper.is_empty()
-            && let Some(at) = entries
-                .iter()
-                .position(|e| matches!(e, Entry::Icon(12, ..)))
+        let desk_monitor_id = self
+            .state
+            .monitor_id(self.desks[i].monitor)
+            .map(str::to_owned);
+        let multi_monitor = self.desks.len() > 1 && desk_monitor_id.is_some();
+        let this_live = !self
+            .config
+            .desktop
+            .live_wallpaper_for(desk_monitor_id.as_deref())
+            .is_empty();
+        let any_live = self.config.desktop.has_any_live_wallpaper();
+        if let Some(at) = entries
+            .iter()
+            .position(|e| matches!(e, Entry::Icon(12, ..)))
         {
-            entries.insert(
-                at + 1,
-                Entry::Icon(13, word("live_wallpaper_off").into(), crate::icons::CLOSE),
-            );
+            let mut insert_at = at + 1;
+            if multi_monitor {
+                entries.insert(
+                    insert_at,
+                    Entry::Icon(
+                        15,
+                        word("live_wallpaper_all").into(),
+                        crate::icons::WALLPAPER,
+                    ),
+                );
+                insert_at += 1;
+            }
+            if this_live {
+                entries.insert(
+                    insert_at,
+                    Entry::Icon(13, word("live_wallpaper_off").into(), crate::icons::CLOSE),
+                );
+                insert_at += 1;
+            }
+            if multi_monitor && any_live {
+                entries.insert(
+                    insert_at,
+                    Entry::Icon(
+                        16,
+                        word("live_wallpaper_off_all").into(),
+                        crate::icons::CLOSE,
+                    ),
+                );
+            }
         }
         if self
             .config
@@ -1816,9 +1875,17 @@ impl App {
             14 => self.perform(Action::ToggleLiquidGlass),
             // An animated wallpaper: a GIF or a video, behind everything.
             12 => {
-                self.pick_live_wallpaper(self.desks[i].hwnd);
+                let target = multi_monitor.then_some(desk_monitor_id).flatten();
+                self.pick_live_wallpaper_for(self.desks[i].hwnd, target);
             }
-            13 => self.stop_live_wallpaper(),
+            15 => {
+                self.pick_live_wallpaper_for(self.desks[i].hwnd, None);
+            }
+            13 => {
+                let target = multi_monitor.then_some(desk_monitor_id).flatten();
+                self.stop_live_wallpaper_for(target.as_deref());
+            }
+            16 => self.stop_live_wallpaper_for(None),
             _ => {}
         }
     }

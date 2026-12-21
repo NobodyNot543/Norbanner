@@ -137,8 +137,8 @@ pub struct Pipeline {
     pub(super) over: ID3D11BlendState,
     pub(super) scissor: ID3D11RasterizerState,
     pub(super) sampler: ID3D11SamplerState,
-    /// The wallpaper texture and the generation it was made from.
-    wallpaper: RefCell<Option<(u32, ID3D11ShaderResourceView)>>,
+    /// Cached wallpaper textures keyed by generation (bounded LRU).
+    wallpaper: RefCell<Vec<(u32, ID3D11ShaderResourceView)>>,
 }
 
 /// A shader view of `image` on `device`.
@@ -346,7 +346,7 @@ impl Pipeline {
             sampler: sampler.context("no sampler")?,
             over: over.context("no blend state")?,
             scissor: scissor.context("no rasterizer")?,
-            wallpaper: RefCell::new(None),
+            wallpaper: RefCell::new(Vec::new()),
         })
     }
 
@@ -543,15 +543,17 @@ impl Pipeline {
             return None;
         }
         let mut cached = self.wallpaper.borrow_mut();
-        if let Some((made, view)) = cached.as_ref()
-            && made == generation
-        {
-            return Some(view.clone());
+        if let Some(pos) = cached.iter().position(|(made, _)| made == generation) {
+            let entry = cached.remove(pos);
+            let view = entry.1.clone();
+            cached.insert(0, entry);
+            return Some(view);
         }
         // SAFETY: The context belongs to a live device.
         let device = unsafe { ctx.GetDevice() }.ok()?;
         let view = texture(&device, image).ok()?;
-        *cached = Some((*generation, view.clone()));
+        cached.insert(0, (*generation, view.clone()));
+        cached.truncate(8);
         Some(view)
     }
 }

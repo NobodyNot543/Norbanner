@@ -1099,6 +1099,37 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
+        "live_wallpaper_all",
+        [
+            "Animated wallpaper (all screens)…",
+            "Fondo animado (todas las pantallas)…",
+            "Fond animé (tous les écrans)…",
+            "Fundo animado (todas as telas)…",
+        ],
+    ),
+    (
+        "live_wallpaper_off_all",
+        [
+            "Remove animated wallpaper (all screens)",
+            "Quitar el fondo animado (todas las pantallas)",
+            "Retirer le fond animé (tous les écrans)",
+            "Remover o fundo animado (todas as telas)",
+        ],
+    ),
+    (
+        "wall_this_screen",
+        ["This screen", "Esta pantalla", "Cet écran", "Esta tela"],
+    ),
+    (
+        "wall_all_screens",
+        [
+            "All screens",
+            "Todas las pantallas",
+            "Tous les écrans",
+            "Todas as telas",
+        ],
+    ),
+    (
         "shelf_empty",
         [
             "Drop files here to keep them at hand, then drag them anywhere",

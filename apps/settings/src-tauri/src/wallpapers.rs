@@ -14,12 +14,7 @@ use windows::{
             CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
             CoUninitialize,
         },
-        UI::{
-            Shell::{DesktopWallpaper, IDesktopWallpaper},
-            WindowsAndMessaging::{
-                SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
-            },
-        },
+        UI::Shell::{DesktopWallpaper, IDesktopWallpaper},
     },
     core::{HSTRING, PCWSTR, PWSTR},
 };
@@ -124,16 +119,57 @@ fn selected_path(root: &Path, current: &Path) -> Option<u8> {
         .map(|index| index as u8 + 1)
 }
 
+/// A connected display exposed to the Settings UI.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MonitorItem {
+    pub id: String,
+    pub number: u32,
+    pub primary: bool,
+    pub width: i32,
+    pub height: i32,
+}
+
+fn order_monitors(mut list: Vec<norbanner_shell::wallpaper::Monitor>) -> Vec<MonitorItem> {
+    // Primary monitor first, then left-to-right, top-to-bottom.
+    list.sort_by_key(|m| (!m.primary, m.rect.left, m.rect.top));
+    list.into_iter()
+        .enumerate()
+        .map(|(idx, m)| MonitorItem {
+            id: m.id,
+            number: idx as u32 + 1,
+            primary: m.primary,
+            width: m.rect.right - m.rect.left,
+            height: m.rect.bottom - m.rect.top,
+        })
+        .collect()
+}
+
+/// Lists connected displays for per-monitor wallpaper selection.
+#[tauri::command]
+pub async fn list_monitors() -> Result<Vec<MonitorItem>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let _apartment = Apartment::new()?;
+        Ok(order_monitors(norbanner_shell::wallpaper::monitors()))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// Read-only snapshot; an empty/multi-monitor/slideshow result is not a gallery selection.
 #[tauri::command]
-pub async fn wallpaper_selection() -> Result<Option<u8>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn wallpaper_selection(monitor: Option<String>) -> Result<Option<u8>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
         let root = cache_dir()?;
         with_desktop(|desktop| {
-            let text = Text(
-                unsafe { desktop.GetWallpaper(PCWSTR::null()) }
-                    .map_err(|error| error.to_string())?,
-            );
+            let raw = match monitor.as_deref() {
+                Some(id) => {
+                    let id = HSTRING::from(id);
+                    unsafe { desktop.GetWallpaper(&id) }
+                }
+                None => unsafe { desktop.GetWallpaper(PCWSTR::null()) },
+            }
+            .map_err(|error| error.to_string())?;
+            let text = Text(raw);
             if text.0.is_null() {
                 return Ok(None);
             }
@@ -199,18 +235,15 @@ fn apply_at(
 
 /// Only accepts a catalog ID, never a URL, caller-supplied path or executable.
 #[tauri::command]
-pub async fn apply_wallpaper(id: u8) -> Result<(), String> {
+pub async fn apply_wallpaper(id: u8, monitor: Option<String>) -> Result<(), String> {
     entry(id)?;
     let guard = ApplyGuard::acquire()?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
         apply_at(id, &cache_dir()?, |path| {
-            with_desktop(|desktop| {
-                let path = HSTRING::from(path.as_os_str());
-                // NULL selects all monitors. Windows persists and broadcasts the change.
-                unsafe { desktop.SetWallpaper(PCWSTR::null(), &path) }
-                    .map_err(|error| error.to_string())
-            })
+            let _apartment = Apartment::new()?;
+            norbanner_shell::wallpaper::set_for(monitor.as_deref(), path)
+                .map_err(|error| error.to_string())
         })
     })
     .await
@@ -221,7 +254,7 @@ pub async fn apply_wallpaper(id: u8) -> Result<(), String> {
 /// wallpaper. Only an existing image file is accepted, never a URL or a
 /// program; the shell then takes its colours from it.
 #[tauri::command]
-pub async fn apply_wallpaper_file(path: String) -> Result<(), String> {
+pub async fn apply_wallpaper_file(path: String, monitor: Option<String>) -> Result<(), String> {
     let path = PathBuf::from(path);
     if !is_image_file(&path) {
         return Err("Not an image file".into());
@@ -229,12 +262,9 @@ pub async fn apply_wallpaper_file(path: String) -> Result<(), String> {
     let guard = ApplyGuard::acquire()?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
-        with_desktop(|desktop| {
-            let path = HSTRING::from(path.as_os_str());
-            // NULL selects all monitors. Windows persists and broadcasts the change.
-            unsafe { desktop.SetWallpaper(PCWSTR::null(), &path) }
-                .map_err(|error| error.to_string())
-        })
+        let _apartment = Apartment::new()?;
+        norbanner_shell::wallpaper::set_for(monitor.as_deref(), &path)
+            .map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -251,21 +281,12 @@ pub fn wallpaper_engine_running() -> bool {
 /// Not refused while Wallpaper Engine runs: turning the desktop picture off
 /// is exactly what a user may want then.
 #[tauri::command]
-pub async fn clear_wallpaper() -> Result<(), String> {
+pub async fn clear_wallpaper(monitor: Option<String>) -> Result<(), String> {
     let guard = ApplyGuard::acquire()?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
-        let mut empty = [0u16];
-        // SAFETY: An empty, null-terminated image path and documented flags.
-        unsafe {
-            SystemParametersInfoW(
-                SPI_SETDESKWALLPAPER,
-                0,
-                Some(empty.as_mut_ptr().cast()),
-                SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
-            )
-        }
-        .map_err(|error| error.to_string())
+        let _apartment = Apartment::new()?;
+        norbanner_shell::wallpaper::clear_for(monitor.as_deref()).map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -370,6 +391,42 @@ mod tests {
         drop(guard);
         drop(ApplyGuard::acquire()?);
         Ok(())
+    }
+
+    #[test]
+    fn order_monitors_places_primary_first_and_numbers_from_one() {
+        let rect = |left, top, right, bottom| windows::Win32::Foundation::RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let ordered = order_monitors(vec![
+            norbanner_shell::wallpaper::Monitor {
+                id: "right".into(),
+                rect: rect(1920, 0, 4480, 1440),
+                primary: false,
+            },
+            norbanner_shell::wallpaper::Monitor {
+                id: "primary".into(),
+                rect: rect(0, 0, 1920, 1080),
+                primary: true,
+            },
+            norbanner_shell::wallpaper::Monitor {
+                id: "left".into(),
+                rect: rect(-1920, 0, 0, 1080),
+                primary: false,
+            },
+        ]);
+        assert_eq!(ordered.len(), 3);
+        assert_eq!(ordered[0].id, "primary");
+        assert_eq!(ordered[0].number, 1);
+        assert_eq!(ordered[0].width, 1920);
+        assert_eq!(ordered[1].id, "left");
+        assert_eq!(ordered[1].number, 2);
+        assert_eq!(ordered[2].id, "right");
+        assert_eq!(ordered[2].number, 3);
+        assert_eq!(ordered[2].width, 2560);
     }
 
     #[test]

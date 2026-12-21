@@ -799,8 +799,8 @@ pub fn liquid(ui: &mut Ui, widget: &Widget, r: Rect, bounds: Rect) {
         bounds.w * zoom,
         bounds.h * zoom,
     );
-    let wall = crate::ui::still_wallpaper(ui.config, ui.state)
-        .then(|| ui.state.wallpaper.clone())
+    let wall = crate::ui::still_wallpaper_on(ui.config, ui.state, ui.monitor)
+        .then(|| ui.state.wallpaper_for(ui.monitor).cloned())
         .flatten();
     let wall = wall.as_ref().map(|(number, image)| {
         let key = crate::state::image_key(&format!("desk-wallpaper:{number}"));
@@ -899,10 +899,10 @@ pub fn draw_free_date(
 
 /// Why a clock at `r` with its depth on shows none, as a word's key.
 pub fn depth_note(ui: &Ui, r: Rect, bounds: Rect) -> Option<&'static str> {
-    if !crate::ui::still_wallpaper(ui.config, ui.state) {
+    if !crate::ui::still_wallpaper_on(ui.config, ui.state, ui.monitor) {
         return Some("depth_moving");
     }
-    let Some((number, _)) = &ui.state.wallpaper else {
+    let Some((number, _)) = ui.state.wallpaper_for(ui.monitor) else {
         return Some("depth_missing");
     };
     match &ui.state.subject {
@@ -933,7 +933,7 @@ fn subject_under(subject: &norbanner_shell::subject::Subject, r: Rect, bounds: R
 /// `bounds`) has it: what was drawn there ends up behind it.
 pub fn subject_over(ui: &mut Ui, r: Rect, bounds: Rect) {
     if let (Some((of, Some(subject))), Some((number, wall))) =
-        (&ui.state.subject, &ui.state.wallpaper)
+        (&ui.state.subject, ui.state.wallpaper_for(ui.monitor))
         && of == number
     {
         ui.p.image_window_of(
