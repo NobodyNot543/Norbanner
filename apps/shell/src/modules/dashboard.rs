@@ -1748,8 +1748,8 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
             pal.on_surface_variant,
         );
 
-        let percent = values[index]
-            .map_or_else(|| "—".to_string(), |value| format!("{:.0}%", value * 100.0));
+        let percent =
+            values[index].map_or_else(|| "—".to_string(), |value| format!("{:.0}%", value * 100.0));
         let percent_y = column.y + t.padding.medium + icon_size + t.spacing.small;
         ui.p.text(
             &percent,
@@ -1767,12 +1767,7 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
         let track_bottom = column.bottom() - t.padding.medium;
         let track_h = (track_bottom - track_top).max(1.0);
         let bar_w = (column.w * 0.30).clamp(3.0, t.dash_progress.max(4.0));
-        let bar = Rect::new(
-            column.center().0 - bar_w * 0.5,
-            track_top,
-            bar_w,
-            track_h,
-        );
+        let bar = Rect::new(column.center().0 - bar_w * 0.5, track_top, bar_w, track_h);
         ui.p.rect(bar, bar_w * 0.5, pal.on_surface.with_alpha(0.14));
         if let Some(value) = values[index] {
             let fill_h = (bar.h * value.clamp(0.0, 1.0)).clamp(0.0, bar.h);
