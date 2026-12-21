@@ -1723,16 +1723,9 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     let radius = t.rounding.extra_large * 1.5;
     card(ui, rect, radius);
     let area = rect.inset(t.padding.large);
-    let media_link = Rect::new(area.x, area.y, t.icon.small * 1.9, t.icon.small * 1.9);
-    ui.icon_button(
-        media_link,
-        icons::MUSIC_NOTE,
-        t.icon.small * 0.78,
-        1.0,
-        Some(pal.primary.with_alpha(0.14)),
-        pal.primary,
-        Action::DashboardPage(Page::Media),
-    );
+    // The complete card is a navigation surface; transport and seek hit
+    // targets are registered later and retain their own direct actions.
+    ui.click(rect, Action::DashboardPage(Page::Media));
     let track = ui.state.media.as_ref();
     let accent = ui.state.cover_color.unwrap_or(pal.primary);
     // Reserve a compact lane for BongoCat below the transport controls.
@@ -1740,26 +1733,28 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     let bongo_lane = show_bongo;
     let controls_h = (t.icon.large * 1.55).min(area.h * 0.12).max(t.icon.medium);
     let controls_gap = t.spacing.small;
+    // Keep the transport directly below track metadata and ABOVE the
+    // mascot. The mascot gets a larger dedicated lane at the bottom.
     let cat_h = if bongo_lane {
-        (area.h * 0.25)
-            .min(t.font.normal * 7.2)
-            .max(t.font.normal * 4.2)
+        (area.h * 0.31)
+            .min(t.font.normal * 9.0)
+            .max(t.font.normal * 5.8)
     } else {
         0.0
     };
     let cat_gap = if bongo_lane {
-        t.spacing.extra_small
+        t.spacing.small
     } else {
         0.0
     };
-    let controls_top = area.bottom() - controls_h - t.spacing.small;
-    let cat_bottom = controls_top - controls_gap;
+    let cat_bottom = area.bottom() - t.spacing.extra_small;
     let cat_top = cat_bottom - cat_h;
-    let content_bottom = if bongo_lane {
-        cat_top - cat_gap
+    let controls_top = if bongo_lane {
+        cat_top - controls_h - cat_gap
     } else {
-        controls_top - controls_gap
+        area.bottom() - controls_h - t.spacing.small
     };
+    let content_bottom = controls_top - controls_gap;
     let content_h = (content_bottom - area.y).max(1.0);
     let cover = (area.w * 0.48)
         .min(content_h * 0.31)
@@ -1788,7 +1783,6 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
             cover_rect,
             cover * 0.5,
         );
-        ui.click(cover_rect, Action::OpenPlayer);
     } else {
         ui.p.circle(cx, cover_y, cover * 0.5, accent.with_alpha(0.16));
         ui.p.icon(
@@ -1800,6 +1794,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
             pal.on_surface_variant.with_alpha(0.7),
         );
     }
+    ui.click(cover_rect, Action::DashboardPage(Page::Media));
 
     let text_w = (area.w - t.padding.small * 2.0).max(1.0);
     let title_y = cover_y + cover * 0.60 + t.spacing.extra_small;
@@ -1915,9 +1910,11 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
             (area.w - t.padding.small * 2.0).max(1.0),
             cat_h,
         );
-        // Match the album-art width so the two visual anchors have equal
-        // weight. The GIF keeps its native aspect ratio inside that square lane.
-        let cat_w = cover.min(cat_area.w * 0.94).min(cat_area.h * super::bongo::ASPECT);
+        // Give the mascot a stronger visual presence while matching the
+        // album cover's width. Preserve the source GIF's native aspect ratio.
+        let cat_w = (cover * 1.12)
+            .min(cat_area.w * 0.98)
+            .min(cat_area.h * super::bongo::ASPECT);
         let cat_image_h = cat_w / super::bongo::ASPECT;
         let cat = Rect::new(
             cat_area.center().0 - cat_w * 0.5,
@@ -1927,6 +1924,7 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
         );
         let avatar_path = ui.config.dashboard.bongo_avatar.clone();
         super::bongo::draw(ui, cat, bongo_anim(ui), &avatar_path);
+        ui.click(cat, Action::DashboardPage(Page::Media));
 
         let edit_size = (t.icon.small * 1.15).max(t.font.normal * 1.6);
         let edit = Rect::new(
@@ -1946,9 +1944,9 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
         );
     }
 
-    // A single, centered transport group sits beneath the mascot. The
-    // primary action has a solid accent surface and the skip actions use
-    // larger, softly filled hit targets for reliable pointer interaction.
+    // A single, centered transport group sits between the track details
+    // and the mascot. The primary action is the visual focal point; skip
+    // actions retain generous pointer targets.
     let controls = Rect::new(
         area.x + t.padding.small,
         controls_top,
