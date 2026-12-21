@@ -4499,7 +4499,8 @@ impl App {
             Action::OpenWeather => self.open_weather(),
             Action::SelectWeatherDay(index) => {
                 if let Some(report) = self.state.weather.report.as_ref() {
-                    self.state.weather.selected_day = index.min(report.forecast.len().saturating_sub(1));
+                    self.state.weather.selected_day =
+                        index.min(report.forecast.len().saturating_sub(1));
                 }
                 if let Some(i) = self.pointer_screen() {
                     self.screens[i].dirty = true;
