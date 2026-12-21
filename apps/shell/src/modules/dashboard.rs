@@ -1139,12 +1139,30 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
         row.w * 0.88,
         row.h * 0.78,
     );
+    let liquid_glass = ui.config.theme.liquid_glass;
+    // Liquid Glass needs a deliberate control surface: low-alpha fills
+    // disappear against bright wallpapers and the lens behind the dashboard.
+    let rail_fill = if liquid_glass { 0.88 } else { 0.62 };
+    let rail_edge = if liquid_glass { 0.24 } else { 0.08 };
+    if liquid_glass {
+        ui.p.glow(
+            rail,
+            rail.h / 2.0,
+            accent.with_alpha(0.16),
+            10.0,
+        );
+    }
     ui.p.rect(
         rail,
         rail.h / 2.0,
-        pal.surface_container_high.with_alpha(0.62),
+        pal.surface_container_high.with_alpha(rail_fill),
     );
-    ui.p.outline(rail, rail.h / 2.0, 1.0, pal.on_surface.with_alpha(0.08));
+    ui.p.outline(
+        rail,
+        rail.h / 2.0,
+        if liquid_glass { 1.4 } else { 1.0 },
+        pal.on_surface.with_alpha(rail_edge),
+    );
 
     if track.is_some_and(|track| track.toggle) {
         ui.p.glow(play, size / 2.0, accent.with_alpha(0.4), 8.0);
@@ -1186,7 +1204,7 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 glyph,
                 small * 0.72,
                 1.0,
-                Some(pal.surface_container_high.with_alpha(0.78)),
+                Some(pal.surface_container_high.with_alpha(if liquid_glass { 0.96 } else { 0.78 })),
                 pal.on_surface,
                 Action::Media(control),
             );
@@ -1195,7 +1213,7 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 cx + dx,
                 cy,
                 small * 0.5,
-                pal.surface_container_high.with_alpha(0.28),
+                pal.surface_container_high.with_alpha(if liquid_glass { 0.70 } else { 0.28 }),
             );
             ui.p.icon(
                 glyph,
@@ -1203,7 +1221,7 @@ fn dashboard_transport(ui: &mut Ui, row: Rect, accent: norbanner_theme::Color) {
                 cy,
                 small * 0.68,
                 1.0,
-                pal.on_surface_variant.with_alpha(0.58),
+                pal.on_surface.with_alpha(if liquid_glass { 0.86 } else { 0.58 }),
             );
         }
     }
