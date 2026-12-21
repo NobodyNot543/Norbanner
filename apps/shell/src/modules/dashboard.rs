@@ -1757,14 +1757,21 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     // Reserve a dedicated, larger BongoCat lane beneath the transport controls.
     // Keeping it stable avoids a first-frame layout jump while the GIF decodes.
     let bongo_lane = show_bongo;
-    let controls_h = (t.icon.large * 1.55).min(area.h * 0.12).max(t.icon.medium);
+    // Scale transport with the available player height instead of keeping it
+    // at a small icon-derived size on large dashboards.
+    let controls_h = (area.h * 0.145)
+        .min(t.icon.large * 2.15)
+        .max(t.icon.medium * 1.35);
     let controls_gap = t.spacing.small;
     // Keep the transport directly below track metadata and ABOVE the
     // mascot. The mascot gets a larger dedicated lane at the bottom.
     let cat_h = if bongo_lane {
-        (area.h * 0.31)
-            .min(t.font.normal * 9.0)
+        // Give the mascot a real visual lane. The upper bound remains
+        // proportional to the card so compact dashboards do not overflow.
+        (area.h * 0.37)
+            .min(t.font.normal * 11.5)
             .max(t.font.normal * 5.8)
+            .min(area.h * 0.42)
     } else {
         0.0
     };
@@ -1778,9 +1785,12 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     };
     let content_bottom = controls_top - controls_gap;
     let content_h = (content_bottom - area.y).max(1.0);
-    let cover = (area.w * 0.48)
-        .min(content_h * 0.31)
-        .min(t.dash_cover * 0.96)
+    // Album art is the primary focal point. Let it use more of the media
+    // column, while keeping both width and height constraints for narrow or
+    // short dashboard windows.
+    let cover = (area.w * 0.66)
+        .min(content_h * 0.43)
+        .min(t.dash_cover * 1.35)
         .max(1.0);
     let cx = area.center().0;
     let cover_y = area.y + cover * 0.58;
@@ -1934,8 +1944,11 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
         );
         // Match the album-art width so the two visual anchors have equal
         // weight. The GIF keeps its native aspect ratio inside that square lane.
+        // Keep BongoCat visually equal in width to the album artwork.
+        // Its native aspect ratio determines the height, not a tiny fixed
+        // mascot scale.
         let cat_w = cover
-            .min(cat_area.w * 0.94)
+            .min(cat_area.w * 0.98)
             .min(cat_area.h * super::bongo::ASPECT);
         let cat_image_h = cat_w / super::bongo::ASPECT;
         let cat = Rect::new(
