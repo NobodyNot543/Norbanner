@@ -475,8 +475,8 @@ fn layout(ui: &Ctx) -> Layout {
             + t.font.large * 2.0
             + t.padding.large * 2.0,
         date_w,
-        calendar_w: (cell * 7.0 + t.padding.large * 2.0) * d.calendar_scale.clamp(0.75, 1.4) * 1.08,
-        resources_w: t.font.normal * 7.6 + t.padding.large * 2.0,
+        calendar_w: (cell * 7.0 + t.padding.large * 2.0) * d.calendar_scale.clamp(0.75, 1.4) * 1.12,
+        resources_w: t.font.normal * 6.4 + t.padding.large * 2.0,
         media_w,
         footer_h,
         bongo_h,
@@ -1701,11 +1701,8 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
     } else {
         targets
     };
-    let details = [
-        String::new(),
-        usage_pair_short(usage.memory_used, usage.memory_total),
-        usage_pair_short(usage.disk_used, usage.disk_total),
-    ];
+    // Icon-only resource identity keeps the narrow summary free of repeated
+    // labels and capacity strings; the detailed values remain on Performance.
     let glyphs = [icons::MEMORY, icons::MEMORY_ALT, icons::HARD_DRIVE];
     let accents = [
         pal.primary,
@@ -1721,8 +1718,8 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
         },
     ];
 
-    // Narrow vertical gauges keep the resource summary readable without
-    // taking width away from the calendar. Icons replace repeated labels.
+    // Three narrow vertical progress meters. This keeps the calendar as the
+    // primary element and avoids horizontal labels competing for its width.
     let area = rect.inset(t.padding.small);
     let gap = t.spacing.extra_small;
     let column_w = ((area.w - gap * 2.0) / 3.0).max(1.0);
@@ -1741,7 +1738,7 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
             );
         }
 
-        let icon_size = t.icon.small.min(column_w * 0.48).max(t.font.smaller);
+        let icon_size = t.icon.small.min(column_w * 0.52).max(t.font.smaller * 0.82);
         ui.p.icon(
             glyphs[index],
             column.center().0,
@@ -1760,31 +1757,16 @@ fn short_resources(ui: &mut Ui, rect: Rect, dash: &DashState) {
                 column.x + t.padding.extra_small,
                 percent_y,
                 (column.w - t.padding.extra_small * 2.0).max(1.0),
-                t.font.normal * 1.35,
+                t.font.normal * 1.25,
             ),
-            TextStyle::new(t.font.normal * 0.92).weight(700.0).center(),
+            TextStyle::new(t.font.normal * 0.88).weight(700.0).center(),
             accents[index],
         );
 
-        let detail = &details[index];
-        if !detail.is_empty() {
-            ui.p.text(
-                detail,
-                Rect::new(
-                    column.x + t.padding.extra_small,
-                    percent_y + t.font.normal * 1.25,
-                    (column.w - t.padding.extra_small * 2.0).max(1.0),
-                    t.font.smaller * 1.3,
-                ),
-                TextStyle::new(t.font.smaller * 0.78).center(),
-                pal.on_surface_variant,
-            );
-        }
-
-        let track_top = column.y + column.h * 0.43;
+        let track_top = (percent_y + t.font.normal * 1.35).max(column.y + column.h * 0.40);
         let track_bottom = column.bottom() - t.padding.medium;
         let track_h = (track_bottom - track_top).max(1.0);
-        let bar_w = (column.w * 0.26).clamp(3.0, t.dash_progress.max(4.0));
+        let bar_w = (column.w * 0.30).clamp(3.0, t.dash_progress.max(4.0));
         let bar = Rect::new(
             column.center().0 - bar_w * 0.5,
             track_top,
