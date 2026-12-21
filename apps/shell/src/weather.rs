@@ -535,6 +535,28 @@ mod tests {
     }
 
     #[test]
+    fn hourly_forecast_is_scoped_to_the_selected_local_date() {
+        let json = serde_json::json!({
+            "hourly": {
+                "time": [
+                    "2026-12-20T21:00",
+                    "2026-12-21T00:00",
+                    "2026-12-21T03:00",
+                    "2026-12-22T00:00"
+                ],
+                "weather_code": [3, 0, 61, 2],
+                "temperature_2m": [-1.0, -2.0, -3.0, 1.0]
+            }
+        });
+
+        let hours = hourly_for_day(&json, "2026-12-21");
+        assert_eq!(hours.len(), 2);
+        assert_eq!(hours[0].hour, 0);
+        assert_eq!(hours[1].code, 61);
+        assert_eq!(hours[1].temperature, -3.0);
+    }
+
+    #[test]
     fn every_kind_has_words() {
         for kind in [
             Kind::Clear,
