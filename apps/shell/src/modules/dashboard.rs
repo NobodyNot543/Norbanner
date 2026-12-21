@@ -1048,77 +1048,11 @@ fn dashboard_page(ui: &mut Ui, area: Rect, dash: &DashState) {
     if let Some(media) = media {
         // The music card opens the dedicated player when its controls are not hit.
         dashboard_media(ui, media, l.bongo_in_media);
-        ui.click(media, Action::DashboardPage(Page::Media));
     }
 }
 
 fn bongo_anim(ui: &Ui) -> bool {
     ui.config.dashboard.animations && ui.config.dashboard.bongo_animation
-}
-
-/// Draw the shared circular album-art visualizer used by the compact
-/// dashboard player and the full Media page. Spectrum samples drive the
-/// radial bars; the outer progress arc follows the actual media timeline.
-struct CoverVisualizer<'a> {
-    accent: norbanner_theme::Color,
-    muted: norbanner_theme::Color,
-    bands: &'a [f32],
-    playing: bool,
-}
-
-fn draw_cover_visualizer(
-    ui: &mut Ui,
-    center: (f32, f32),
-    cover_side: f32,
-    visualizer: CoverVisualizer<'_>,
-) {
-    let CoverVisualizer {
-        accent,
-        muted,
-        bands,
-        playing,
-    } = visualizer;
-    let (cx, cy) = center;
-
-    // One restrained circular outline frames a single audio-reactive ring.
-    // Playback progress remains on the seek bar, avoiding a second orbit.
-    let outline_radius = cover_side * 0.78;
-    ui.p.arc(
-        cx,
-        cy,
-        outline_radius,
-        0.0,
-        std::f32::consts::TAU,
-        (cover_side * 0.012).max(1.2),
-        muted.with_alpha(0.24),
-    );
-
-    // The single spectrum ring is sampled from the live audio bands.
-    let count = 80;
-    for index in 0..count {
-        let angle =
-            std::f32::consts::TAU * index as f32 / count as f32 - std::f32::consts::FRAC_PI_2;
-        let sample = if bands.is_empty() {
-            0.0
-        } else {
-            bands[index * bands.len() / count].clamp(0.0, 1.0)
-        };
-        let level = if playing { sample } else { 0.025 };
-        let inner = cover_side * 0.55;
-        let outer = inner + cover_side * (0.035 + level * 0.14);
-        let width = (cover_side * 0.013).max(1.2);
-        let colour = accent.with_alpha(if playing && level > 0.06 {
-            0.66 + level * 0.30
-        } else {
-            0.22
-        });
-        ui.p.line(
-            (cx + angle.cos() * inner, cy + angle.sin() * inner),
-            (cx + angle.cos() * outer, cy + angle.sin() * outer),
-            width,
-            colour,
-        );
-    }
 }
 
 /// The dashboard's compact media controls. Kept local because the shared
@@ -1209,18 +1143,6 @@ fn media_page(ui: &mut Ui, area: Rect) {
         cy - cover_side * 0.5,
         cover_side,
         cover_side,
-    );
-    let bands = &ui.state.spectrum.bands;
-    draw_cover_visualizer(
-        ui,
-        (cx, cy),
-        cover_side,
-        CoverVisualizer {
-            accent,
-            muted: pal.on_surface,
-            bands,
-            playing: track.is_some_and(|track| track.playing),
-        },
     );
     if let Some(art) = track.and_then(|track| track.artwork.as_ref()) {
         ui.p.image(
@@ -1737,6 +1659,16 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     let radius = t.rounding.extra_large * 1.5;
     card(ui, rect, radius);
     let area = rect.inset(t.padding.large);
+    let media_link = Rect::new(area.x, area.y, t.icon.small * 1.9, t.icon.small * 1.9);
+    ui.icon_button(
+        media_link,
+        icons::MUSIC_NOTE,
+        t.icon.small * 0.78,
+        1.0,
+        Some(pal.primary.with_alpha(0.14)),
+        pal.primary,
+        Action::DashboardPage(Page::Media),
+    );
     let track = ui.state.media.as_ref();
     let accent = ui.state.cover_color.unwrap_or(pal.primary);
     let bongo_when_media = show_bongo && super::bongo::ready();
@@ -1756,17 +1688,6 @@ fn dashboard_media(ui: &mut Ui, rect: Rect, show_bongo: bool) {
     let cx = area.center().0;
     let cover_y = area.y + cover * 0.84;
     let cover_rect = Rect::new(cx - cover / 2.0, cover_y - cover / 2.0, cover, cover);
-    draw_cover_visualizer(
-        ui,
-        (cx, cover_y),
-        cover,
-        CoverVisualizer {
-            accent,
-            muted: pal.on_surface,
-            bands: &ui.state.spectrum.bands,
-            playing: track.is_some_and(|track| track.playing),
-        },
-    );
     if let Some(artwork) = track.and_then(|track| track.artwork.as_ref()) {
         ui.p.image(
             state::image_key(&format!(
@@ -1972,12 +1893,19 @@ fn workspaces_page(ui: &mut Ui, area: Rect) {
             card.inset(t.padding.medium),
             t.rounding.large,
             if selected {
-                pal.primary_container
-                    .with_alpha(theme::WORKSPACE_ACTIVE_ALPHA)
+                pal.primary_container.with_alpha(0.10)
             } else {
-                pal.surface_container_high.with_alpha(theme::TILE_ALPHA)
+                pal.surface_container_high.with_alpha(0.24)
             },
         );
+        if selected {
+            ui.p.outline(
+                card.inset(t.padding.medium + 0.5),
+                t.rounding.large,
+                1.0,
+                pal.primary.with_alpha(0.34),
+            );
+        }
         ui.click(card, Action::StepDesktop(index as i32 - current as i32));
         ui.p.text(
             &format!("{} {}", word("workspace"), index + 1),
