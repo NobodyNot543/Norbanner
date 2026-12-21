@@ -119,6 +119,8 @@ export interface Config {
     animations?: boolean; responsive?: boolean;
     /** Where the bongo cat sits and whether its frames move. */
     bongoPosition?: "footer" | "media"; bongoAnimation?: boolean;
+    /** Custom BongoCat image or animated GIF; empty restores the bundled mascot. */
+    bongoAvatar?: string;
   };
   launcher: {
     enabled: boolean; showOnHover: boolean; dragThreshold: number;
