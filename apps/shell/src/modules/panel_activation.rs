@@ -25,6 +25,19 @@ impl PanelRect {
     }
 }
 
+/// Converts the shell's shared geometry rectangle into the panel state
+/// machine's screen-space representation without changing its bounds.
+impl From<norbanner_core::geom::Rect> for PanelRect {
+    fn from(rect: norbanner_core::geom::Rect) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            width: rect.w,
+            height: rect.h,
+        }
+    }
+}
+
 /// Independent visibility state for one floating panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PanelActivation {
@@ -41,11 +54,14 @@ impl PanelActivation {
     pub fn update(
         &mut self,
         pointer: (f32, f32),
-        trigger: PanelRect,
-        panel: PanelRect,
+        trigger: impl Into<PanelRect>,
+        panel: impl Into<PanelRect>,
         now: Instant,
         hide_delay: Duration,
     ) -> bool {
+        let trigger = trigger.into();
+        let panel = panel.into();
+
         if trigger.contains(pointer) || panel.contains(pointer) {
             self.hide_at = None;
             return self.set_visible(true);
@@ -89,6 +105,24 @@ mod tests {
             PanelRect { x: 900.0, y: 900.0, width: 100.0, height: 100.0 },
             PanelRect { x: 700.0, y: 700.0, width: 300.0, height: 200.0 },
         )
+    }
+
+    #[test]
+    fn core_rect_conversion_preserves_panel_bounds() {
+        let source = norbanner_core::geom::Rect::new(12.0, 34.0, 56.0, 78.0);
+        let converted = PanelRect::from(source);
+
+        assert_eq!(
+            converted,
+            PanelRect {
+                x: 12.0,
+                y: 34.0,
+                width: 56.0,
+                height: 78.0,
+            }
+        );
+        assert!(converted.contains((12.0, 34.0)));
+        assert!(!converted.contains((68.0, 112.0)));
     }
 
     #[test]
