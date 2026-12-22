@@ -56,7 +56,8 @@ impl PanelActivation {
         self.visible
     }
 
-    /// Opens the drawer explicitly, e.g. from a hotkey or a pinned action.
+    /// Opens the drawer explicitly in unit tests.
+    #[cfg(test)]
     pub fn open(&mut self) -> bool {
         self.hide_at = None;
         self.hover_since = None;
