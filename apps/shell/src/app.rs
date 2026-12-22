@@ -4648,10 +4648,40 @@ impl App {
         };
         let now = Instant::now();
         let delay = Duration::from_millis(u64::from(self.config.osd.hide_delay));
+        let scale = self.config.appearance.anim();
+        let control_config = &self.config.control_center;
         let screen = &mut self.screens[i];
+        let ((_, quick_panel), (_, notice_panel), _) =
+            crate::modules::floating_panels::regions(
+                screen.placements.size,
+                screen.placements.inner,
+                control_config,
+            );
+        let osd = screen.placements.osd_open;
+        let overlaps_osd = |panel: norbanner_core::geom::Rect| {
+            osd.x < panel.right()
+                && osd.right() > panel.x
+                && osd.y < panel.bottom()
+                && osd.bottom() > panel.y
+        };
+
+        if overlaps_osd(quick_panel) {
+            screen.quick_activation.close();
+            screen.quick_actions.set(false, scale, now);
+            screen.dirty = true;
+        }
+        let hide_notifications = overlaps_osd(notice_panel);
+        if hide_notifications {
+            screen.notification_activation.close();
+            screen.notifications.set(false, scale, now);
+            screen.dirty = true;
+        }
         screen.osd_state.until = Some(now + delay);
-        screen.osd.set(true, self.config.appearance.anim(), now);
+        screen.osd.set(true, scale, now);
         screen.dirty = true;
+        if hide_notifications {
+            self.notification_service.set_visible(false);
+        }
         // SAFETY: One-shot timer on our window (re-armed on every change).
         unsafe {
             SetTimer(
