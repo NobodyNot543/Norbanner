@@ -124,29 +124,6 @@ fn draw_tile(
     ui.p.text(status, Rect::new(text_x, rect.y + rect.h * 0.52, text_width, (rect.h * 0.38).max(9.0)), TextStyle::new(font * 0.82), if status.starts_with("FAILED") { pal.error } else { pal.on_surface_variant });
 }
 
-fn draw_toggle(
-    ui: &mut Ui<'_, '_>,
-    rect: Rect,
-    kind: ToggleKind,
-    glyph: char,
-    label: &str,
-    state: &SystemState,
-) {
-    let view = state.quick_toggles.view(kind);
-    let (status, active, enabled) = if view.busy {
-        ("WORKING...", view.active(), false)
-    } else if view.failed {
-        ("FAILED - RETRY", view.active(), true)
-    } else {
-        match view.value {
-            ToggleValue::State { on: true } => ("ON", true, true),
-            ToggleValue::State { on: false } => ("OFF", false, true),
-            ToggleValue::SettingsShortcut => ("OPEN SETTINGS", false, true),
-            ToggleValue::Unavailable => ("UNAVAILABLE", false, false),
-        }
-    };
-    draw_tile(ui, rect, glyph, label, status, active, enabled, Action::QuickToggle(kind));
-}
 
 fn draw_control_center(
     ui: &mut Ui<'_, '_>,
@@ -293,7 +270,7 @@ fn draw_control_center(
         if !view.busy && !matches!(view.value, ToggleValue::Unavailable) {
             let _ = ui.button(rect, 15.0, pal.primary, Action::QuickToggle(kind));
         }
-        ui.p.icon(glyph, rect.center().0, rect.y + 19.0, 19.0, 0.0, if active { pal.primary } else { pal.on_surface_variant });
+        ui.p.icon(glyph, rect.x + rect.w * 0.5, rect.y + 19.0, 19.0, 0.0, if active { pal.primary } else { pal.on_surface_variant });
         ui.p.text(label, Rect::new(rect.x + 2.0, rect.y + 32.0, rect.w - 4.0, 12.0),
             TextStyle::new(t.font.small * 0.62).weight(600.0), pal.on_surface_variant);
     }
@@ -489,117 +466,6 @@ fn draw_notifications_panel(
     ui.p.opacity = previous_opacity;
 }
 
-fn draw_recorder_panel(
-    ui: &mut Ui<'_, '_>,
-    rect: Rect,
-    progress: f32,
-    state: &crate::screen_recorder::RecorderSnapshot,
-) {
-    let pal = *ui.pal;
-    let t = *ui.t;
-    let previous_opacity = ui.p.opacity;
-    ui.p.opacity = previous_opacity * progress.clamp(0.0, 1.0);
-    let radius = t.rounding.large_increased;
-    let pad = 14.0;
-    let inner_w = (rect.w - pad * 2.0).max(1.0);
-
-    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.34), 24.0);
-    ui.p.rect(rect, radius, pal.surface_container_high.fade(0.88));
-    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.48));
-    ui.p.text("Screen Recorder", Rect::new(rect.x + pad, rect.y + 9.0, inner_w, 22.0), TextStyle::new(t.font.normal).weight(700.0), pal.on_surface);
-    ui.p.rect(Rect::new(rect.x + pad, rect.y + 36.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.38));
-
-    let status_y = rect.y + 44.0;
-    let elapsed = state.elapsed.as_secs();
-    let time = format!("{:02}:{:02}", elapsed / 60, elapsed % 60);
-    let (status_text, status_color) = match state.status {
-        RecorderStatus::Idle => ("READY".to_string(), pal.on_surface_variant),
-        RecorderStatus::Starting => ("STARTING CAPTURE…".to_string(), pal.primary),
-        RecorderStatus::Recording => (format!("● REC  {time}"), pal.error),
-        RecorderStatus::Paused => (format!("PAUSED  {time}"), pal.primary),
-        RecorderStatus::Finalizing => ("FINALIZING MP4…".to_string(), pal.primary),
-        RecorderStatus::Completed => (format!("SAVED  {time}"), pal.primary),
-        RecorderStatus::Cancelled => ("CANCELLED".to_string(), pal.on_surface_variant),
-        RecorderStatus::Failed => ("RECORDING FAILED".to_string(), pal.error),
-    };
-    ui.p.text(&status_text, Rect::new(rect.x + pad, status_y, inner_w, 18.0), TextStyle::new(t.font.small).weight(700.0), status_color);
-    let button_y = rect.y + 75.0;
-    let gap = 7.0;
-    let button_w = ((inner_w - gap * 2.0) / 3.0).max(1.0);
-    let button_h = 34.0;
-
-    if matches!(
-        state.status,
-        RecorderStatus::Idle
-            | RecorderStatus::Completed
-            | RecorderStatus::Cancelled
-            | RecorderStatus::Failed
-    ) {
-        for (index, (label, _source)) in [
-            ("Screen", RecorderSource::Display),
-            ("Window", RecorderSource::Window),
-            ("Region", RecorderSource::Region),
-        ].into_iter().enumerate() {
-            let button = Rect::new(rect.x + pad + index as f32 * (button_w + gap), button_y, button_w, button_h);
-            ui.p.rect(button, 8.0, pal.surface_container);
-            ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.38));
-            let _ = ui.button(button, 8.0, pal.primary, Action::ScreenRecorderStart(_source));
-            ui.p.text(label, Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.88).weight(650.0), pal.on_surface);
-        }
-    } else if state.status == RecorderStatus::Starting {
-        let button = Rect::new(rect.x + pad, button_y, inner_w, button_h);
-        ui.p.rect(button, 8.0, pal.surface_container);
-        ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
-        let _ = ui.button(button, 8.0, pal.error, Action::ScreenRecorderStop);
-        ui.p.text("Cancel", Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.9).weight(650.0), pal.on_surface);
-    } else if matches!(state.status, RecorderStatus::Recording | RecorderStatus::Paused) {
-        let controls = if state.status == RecorderStatus::Recording {
-            [("Pause", Action::ScreenRecorderPause), ("Stop", Action::ScreenRecorderStop)]
-        } else {
-            [("Resume", Action::ScreenRecorderResume), ("Stop", Action::ScreenRecorderStop)]
-        };
-        let control_w = ((inner_w - gap) / 2.0).max(1.0);
-        for (index, (label, _action)) in controls.into_iter().enumerate() {
-            let button = Rect::new(rect.x + pad + index as f32 * (control_w + gap), button_y, control_w, button_h);
-            ui.p.rect(button, 8.0, pal.surface_container);
-            ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
-            let _ = ui.button(button, 8.0, pal.primary, _action);
-            ui.p.text(label, Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.9).weight(650.0), pal.on_surface);
-        }
-    }
-
-    let detail_y = rect.y + 119.0;
-    if let Some(error) = state.error.as_deref() {
-        ui.p.text(error, Rect::new(rect.x + pad, detail_y, inner_w, (rect.bottom() - detail_y - 8.0).max(16.0)), TextStyle::new(t.font.small * 0.82).wrap(), pal.error);
-    } else if let Some(output) = state.output.as_ref() {
-        let name = output.file_name().map_or_else(
-            || output.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
-        if state.status == RecorderStatus::Completed {
-            let open = Rect::new(rect.right() - pad - 48.0, detail_y, 48.0, 23.0);
-            let file_name = Rect::new(rect.x + pad, detail_y, (inner_w - 56.0).max(1.0), 28.0);
-            ui.p.text(&name, file_name, TextStyle::new(t.font.small * 0.78).wrap(), pal.on_surface_variant);
-            let _ = ui.button(open, 7.0, pal.primary, Action::OpenPath(output.clone()));
-            ui.p.text(
-                "Open",
-                Rect::new(open.x + 3.0, open.y + 4.0, open.w - 6.0, 15.0),
-                TextStyle::new(t.font.small * 0.76).weight(650.0),
-                pal.on_surface,
-            );
-        } else {
-            ui.p.text(
-                &name,
-                Rect::new(rect.x + pad, detail_y, inner_w, 30.0),
-                TextStyle::new(t.font.small * 0.82).wrap(),
-                pal.on_surface_variant,
-            );
-        }
-    } else {
-        ui.p.text("MP4 · H.264 · 30 FPS", Rect::new(rect.x + pad, detail_y, inner_w, 20.0), TextStyle::new(t.font.small * 0.82), pal.on_surface_variant);
-    }
-    ui.p.opacity = previous_opacity;
-}
 
 /// Draws the unified Control Center and the independent Notification Center.
 pub fn draw(
@@ -614,10 +480,15 @@ pub fn draw(
     let ((_, control_panel), (_, notice_panel), _) = regions(size, config);
     if control_progress > 0.001 && config.enabled {
         let progress = control_progress.clamp(0.0, 1.0);
-        let (left, top) = if config.corner.ends_with("Left") {
-            (control_panel.x - control_panel.w * (1.0 - progress), control_panel.y)
+        let left = if config.corner.ends_with("Left") {
+            control_panel.x - control_panel.w * (1.0 - progress)
         } else {
-            (control_panel.x + control_panel.w * (1.0 - progress), control_panel.y)
+            control_panel.x + control_panel.w * (1.0 - progress)
+        };
+        let top = if config.corner.starts_with("top") {
+            control_panel.y - control_panel.h * (1.0 - progress)
+        } else {
+            control_panel.y + control_panel.h * (1.0 - progress)
         };
         let shifted = Rect::new(left, top, control_panel.w, control_panel.h);
         draw_clipped_panel(ui, clips.0, |ui| {
@@ -652,8 +523,8 @@ mod tests {
                     "out of bounds: {rect:?} on {size:?}");
             }
             assert!(trigger.w <= 5.0 && trigger.h <= 64.0, "activation must be unobtrusive");
-            assert!(panel.right() <= size.0 - 17.0 + 0.01);
-            assert!(panel.bottom() <= size.1 - 17.0 + 0.01);
+            assert!(panel.right() <= size.0 - 8.0 + 0.01);
+            assert!(panel.bottom() <= size.1 - 8.0 + 0.01);
         }
     }
 
