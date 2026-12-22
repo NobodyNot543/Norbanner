@@ -28,8 +28,8 @@ pub fn regions(size: (f32, f32)) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
     // The recorder trigger sits between the notification and recorder surfaces;
     // Quick Actions keeps its trigger at the bottom edge.
     let gap = 8.0_f32;
-    let usable_h = (h - margin * 2.0 - trigger_h * 2.0 - gap * 5.0).max(1.0);
-    let desired = [270.0_f32, 200.0_f32, 330.0_f32];
+    let usable_h = (h - margin * 2.0 - trigger_h * 3.0 - gap * 5.0).max(1.0);
+    let desired = [300.0_f32, 230.0_f32, 360.0_f32];
     let scale = (usable_h / desired.iter().sum::<f32>()).min(1.0);
     let notice_h = (desired[0] * scale).max(1.0);
     let recorder_h = (desired[1] * scale).max(1.0);
@@ -174,8 +174,8 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
     ui.p.text("KEEP AWAKE", Rect::new(rect.x + pad, keep_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
     let tile_h = if compact { 24.0 } else { 40.0 };
     let keep_y = keep_label_y + 14.0;
-    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half_w, tile_h), '☾', "Prevent sleep", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" }, state.keep_awake.prevent_sleep, true, Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep));
-    draw_tile(ui, Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h), '▣', "Display on", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" }, state.keep_awake.keep_display_on, true, Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on));
+    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half_w, tile_h), 'Z', "Prevent sleep", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" }, state.keep_awake.prevent_sleep, true, Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep));
+    draw_tile(ui, Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h), 'D', "Display on", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" }, state.keep_awake.keep_display_on, true, Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on));
 
     let quick_label_y = keep_y + tile_h + section_gap;
     ui.p.text("QUICK TOGGLES", Rect::new(rect.x + pad, quick_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
@@ -183,11 +183,11 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
     let controls_h = if compact { 22.0 } else { 38.0 };
     let row_gap = if compact { 3.0 } else { 8.0 };
     let row_step = controls_h + row_gap;
-    draw_toggle(ui, Rect::new(rect.x + pad, controls_y, half_w, controls_h), ToggleKind::Wifi, '◉', "Wi-Fi", state);
-    draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y, half_w, controls_h), ToggleKind::Bluetooth, 'ᛒ', "Bluetooth", state);
-    draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step, half_w, controls_h), ToggleKind::Microphone, '●', "Microphone", state);
-    draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y + row_step, half_w, controls_h), ToggleKind::Focus, '◐', "Focus", state);
-    draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step * 2.0, inner_w, controls_h), ToggleKind::WindowsSettings, '⚙', "Windows Settings", state);
+    draw_toggle(ui, Rect::new(rect.x + pad, controls_y, half_w, controls_h), ToggleKind::Wifi, 'W', "Wi-Fi", state);
+    draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y, half_w, controls_h), ToggleKind::Bluetooth, 'B', "Bluetooth", state);
+    draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step, half_w, controls_h), ToggleKind::Microphone, 'M', "Microphone", state);
+    draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y + row_step, half_w, controls_h), ToggleKind::Focus, 'F', "Focus", state);
+    draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step * 2.0, inner_w, controls_h), ToggleKind::WindowsSettings, 'S', "Windows Settings", state);
     ui.p.opacity = previous_opacity;
 }
 
@@ -494,9 +494,9 @@ pub fn draw(
         let label_x = preferred_x.clamp(0.0, (size.0 - 60.0).max(0.0));
         ui.p.text(label, Rect::new(label_x, rect.y + 8.0, 60.0, 18.0), subtitle, pal.on_surface_variant);
     };
-    trigger(ui, quick_trigger, '⌘', "Quick", true);
-    trigger(ui, notice_trigger, '♢', "Alerts", true);
-    trigger(ui, recorder_trigger, '◉', "Record", true);
+    trigger(ui, quick_trigger, 'Q', "Quick", true);
+    trigger(ui, notice_trigger, 'A', "Alerts", true);
+    trigger(ui, recorder_trigger, 'R', "Record", true);
 
     if quick_progress > 0.001 {
         draw_clipped_panel(ui, clips.0, |ui| draw_quick_panel(ui, quick_panel, quick_progress, state));
