@@ -18,47 +18,50 @@ pub fn regions(size: (f32, f32)) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
     let (w, h) = (size.0.max(1.0), size.1.max(1.0));
     let margin = 18.0_f32.min((w * 0.05).max(1.0)).min((h * 0.05).max(1.0));
     let content_w = (w - margin * 2.0).max(1.0);
+    let panel_w = 360.0_f32.min(content_w);
+    let panel_x = (w - margin - panel_w).max(0.0);
     let trigger_w = 42.0_f32.min(content_w);
     let trigger_h = 34.0_f32.min((h - margin * 2.0).max(1.0));
     let trigger_x = (w - margin - trigger_w).max(0.0);
-    let trigger_y = (h - margin - trigger_h).max(0.0);
-    let quick_trigger = Rect::new(trigger_x, trigger_y, trigger_w, trigger_h);
+
+    // One coherent right-side stack: alerts, recorder, then quick actions.
+    // The recorder trigger sits between the notification and recorder surfaces;
+    // Quick Actions keeps its trigger at the bottom edge.
+    let gap = 8.0_f32;
+    let usable_h = (h - margin * 2.0 - trigger_h * 2.0 - gap * 5.0).max(1.0);
+    let desired = [270.0_f32, 200.0_f32, 330.0_f32];
+    let scale = (usable_h / desired.iter().sum::<f32>()).min(1.0);
+    let notice_h = (desired[0] * scale).max(1.0);
+    let recorder_h = (desired[1] * scale).max(1.0);
+    let quick_h = (desired[2] * scale).max(1.0);
+
     let notice_trigger = Rect::new(trigger_x, margin, trigger_w, trigger_h);
-    let recorder_trigger = Rect::new(margin, trigger_y, trigger_w, trigger_h);
-
-    // Reserve an explicit gap between the top Notification Center and the
-    // bottom Quick Actions trigger. The trigger must remain visible while its
-    // panel is open, and the two panels must never collide on short displays.
-    let panel_top = notice_trigger.bottom() + 8.0;
-    let panel_bottom = (quick_trigger.y - 8.0).max(panel_top);
-    let stack_height = (panel_bottom - panel_top).max(0.0);
-    let stack_gap = 8.0_f32.min(stack_height);
-    let stacked_panel_height = ((stack_height - stack_gap) * 0.5).max(1.0);
-    let quick_h = 330.0_f32.min(stacked_panel_height);
-    let notice_h = 300.0_f32.min(stacked_panel_height);
-
-    // Keep the left recorder separate from the right-aligned panels even on
-    // narrow/portrait monitors; do not create overlapping hit regions.
-    let horizontal_gap = 12.0_f32.min(content_w * 0.1);
-    let recorder_w = 300.0_f32.min(((content_w - horizontal_gap) * 0.5).max(1.0));
-    let panel_w = 320.0_f32.min((content_w - recorder_w - horizontal_gap).max(1.0));
-    let panel_x = (w - margin - panel_w).max(0.0);
-    let recorder_bottom = (recorder_trigger.y - 8.0).max(margin);
-    let recorder_h = 190.0_f32.min((recorder_bottom - margin).max(1.0));
-
+    let notice_panel = Rect::new(panel_x, notice_trigger.bottom() + gap, panel_w, notice_h);
+    let recorder_trigger = Rect::new(
+        trigger_x,
+        notice_panel.bottom() + gap,
+        trigger_w,
+        trigger_h,
+    );
+    let recorder_panel = Rect::new(
+        panel_x,
+        recorder_trigger.bottom() + gap,
+        panel_w,
+        recorder_h,
+    );
     let quick_panel = Rect::new(
         panel_x,
-        (panel_bottom - quick_h).max(panel_top),
+        recorder_panel.bottom() + gap,
         panel_w,
         quick_h,
     );
-    let notice_panel = Rect::new(panel_x, panel_top, panel_w, notice_h);
-    let recorder_panel = Rect::new(
-        margin,
-        (recorder_bottom - recorder_h).max(0.0),
-        recorder_w,
-        recorder_h,
+    let quick_trigger = Rect::new(
+        trigger_x,
+        (quick_panel.bottom() + gap).min((h - margin - trigger_h).max(margin)),
+        trigger_w,
+        trigger_h,
     );
+
     (
         (quick_trigger, quick_panel),
         (notice_trigger, notice_panel),
@@ -109,10 +112,10 @@ fn draw_tile(
 ) {
     let pal = *ui.pal;
     let t = *ui.t;
-    let radius = 9.0;
+    let radius = 12.0;
     let background = if active { pal.primary.with_alpha(0.14) } else { pal.surface_container };
     ui.p.rect(rect, radius, background);
-    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.52));
+    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.42));
     if enabled {
         let _ = ui.button(rect, radius, pal.primary, action);
     }
@@ -154,22 +157,22 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
     let previous_opacity = ui.p.opacity;
     ui.p.opacity = previous_opacity * progress.clamp(0.0, 1.0);
     let radius = t.rounding.large_increased;
-    let compact = rect.h < 270.0;
-    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.28), 18.0);
-    ui.p.rect(rect, radius, pal.surface_container_high.fade(0.97));
-    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.72));
+    let compact = rect.h < 250.0;
+    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.34), 24.0);
+    ui.p.rect(rect, radius, pal.surface_container_high.fade(0.88));
+    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.48));
 
-    let pad = 10.0;
+    let pad = 14.0;
     let inner_w = (rect.w - pad * 2.0).max(1.0);
     ui.p.text("Quick Actions", Rect::new(rect.x + pad, rect.y + 7.0, inner_w, 20.0), TextStyle::new(t.font.normal).weight(700.0), pal.on_surface);
-    ui.p.rect(Rect::new(rect.x + pad, rect.y + 32.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.5));
+    ui.p.rect(Rect::new(rect.x + pad, rect.y + 32.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.38));
 
     let gap = 6.0;
     let half_w = (inner_w - gap) * 0.5;
     let section_gap = if compact { 3.0 } else { 6.0 };
     let keep_label_y = rect.y + 37.0;
     ui.p.text("KEEP AWAKE", Rect::new(rect.x + pad, keep_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
-    let tile_h = if compact { 29.0 } else { 36.0 };
+    let tile_h = if compact { 24.0 } else { 40.0 };
     let keep_y = keep_label_y + 14.0;
     draw_tile(ui, Rect::new(rect.x + pad, keep_y, half_w, tile_h), '☾', "Prevent sleep", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" }, state.keep_awake.prevent_sleep, true, Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep));
     draw_tile(ui, Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h), '▣', "Display on", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" }, state.keep_awake.keep_display_on, true, Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on));
@@ -177,8 +180,8 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
     let quick_label_y = keep_y + tile_h + section_gap;
     ui.p.text("QUICK TOGGLES", Rect::new(rect.x + pad, quick_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
     let controls_y = quick_label_y + 14.0;
-    let controls_h = if compact { 27.0 } else { 35.0 };
-    let row_gap = if compact { 4.0 } else { 6.0 };
+    let controls_h = if compact { 22.0 } else { 38.0 };
+    let row_gap = if compact { 3.0 } else { 8.0 };
     let row_step = controls_h + row_gap;
     draw_toggle(ui, Rect::new(rect.x + pad, controls_y, half_w, controls_h), ToggleKind::Wifi, '◉', "Wi-Fi", state);
     draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y, half_w, controls_h), ToggleKind::Bluetooth, 'ᛒ', "Bluetooth", state);
@@ -256,7 +259,7 @@ fn draw_notifications_panel(
     let previous_opacity = ui.p.opacity;
     ui.p.opacity = previous_opacity * progress.clamp(0.0, 1.0);
     let radius = t.rounding.large_increased;
-    let pad = 11.0;
+    let pad = 14.0;
     let inner_w = (rect.w - pad * 2.0).max(1.0);
 
     ui.p.glow(rect, radius, pal.shadow.with_alpha(0.28), 18.0);
@@ -363,7 +366,7 @@ fn draw_recorder_panel(
     let previous_opacity = ui.p.opacity;
     ui.p.opacity = previous_opacity * progress.clamp(0.0, 1.0);
     let radius = t.rounding.large_increased;
-    let pad = 12.0;
+    let pad = 14.0;
     let inner_w = (rect.w - pad * 2.0).max(1.0);
 
     ui.p.glow(rect, radius, pal.shadow.with_alpha(0.28), 18.0);
@@ -480,8 +483,8 @@ pub fn draw(
     let radius = t.rounding.large_increased;
     let subtitle = TextStyle::new(t.font.small);
     let trigger = |ui: &mut Ui<'_, '_>, rect: Rect, glyph: char, label: &str, label_left: bool| {
-        ui.p.rect(rect, radius, pal.surface_container_high.fade(0.94));
-        ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.55));
+        ui.p.rect(rect, radius, pal.surface_container_high.fade(0.86));
+        ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.42));
         if ui.hovered(rect) {
             ui.p.rect(rect, radius, pal.primary.with_alpha(0.12));
         }
@@ -491,9 +494,9 @@ pub fn draw(
         let label_x = preferred_x.clamp(0.0, (size.0 - 60.0).max(0.0));
         ui.p.text(label, Rect::new(label_x, rect.y + 8.0, 60.0, 18.0), subtitle, pal.on_surface_variant);
     };
-    trigger(ui, quick_trigger, '⚙', "Quick", true);
-    trigger(ui, notice_trigger, '◉', "Alerts", true);
-    trigger(ui, recorder_trigger, '●', "Record", false);
+    trigger(ui, quick_trigger, '⌘', "Quick", true);
+    trigger(ui, notice_trigger, '♢', "Alerts", true);
+    trigger(ui, recorder_trigger, '◉', "Record", true);
 
     if quick_progress > 0.001 {
         draw_clipped_panel(ui, clips.0, |ui| draw_quick_panel(ui, quick_panel, quick_progress, state));
@@ -524,11 +527,13 @@ mod tests {
                 assert!(rect.right() <= size.0 + 0.01 && rect.bottom() <= size.1 + 0.01,
                     "out of bounds: {rect:?} on {size:?}");
             }
-            assert!(quick.bottom() <= quick_trigger.y, "Quick Actions covers its trigger");
             assert!(notices.y >= notice_trigger.bottom(), "Notification Center covers its trigger");
-            assert!(recorder.bottom() <= record_trigger.y, "Recorder covers its trigger");
-            assert!(notices.bottom() <= quick.y, "top and bottom panels overlap");
-            assert!(recorder.right() + 8.0 <= quick.x, "left and right panels overlap");
+            assert!(recorder.y >= record_trigger.bottom(), "Recorder covers its trigger");
+            assert!(quick.bottom() <= quick_trigger.y, "Quick Actions covers its trigger");
+            assert!(notices.bottom() <= record_trigger.y, "Notification Center overlaps recorder trigger");
+            assert!(recorder.bottom() <= quick.y, "Recorder must sit above Quick Actions");
+            assert!((quick.x - recorder.x).abs() < 0.01 && (recorder.x - notices.x).abs() < 0.01,
+                "all panels must share one right-aligned column");
         }
     }
 
