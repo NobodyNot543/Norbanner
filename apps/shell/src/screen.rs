@@ -457,26 +457,6 @@ fn floating_placement_from_corner(
     }
 }
 
-fn floating_placement(rect: Rect, progress: f32, radius: f32) -> Placement {
-    let progress = progress.clamp(0.0, 1.0);
-    if progress <= 0.001 || rect.w <= 1.0 || rect.h <= 1.0 {
-        return Placement::default();
-    }
-
-    let width = rect.w * progress;
-    // The SDF shape follows the panel as it slides in from the right. The
-    // content is clipped to its final bounds and translated by the same amount.
-    let visible = Rect::new(rect.right() - width, rect.y, width, rect.h);
-
-    Placement {
-        content: rect,
-        clip: rect,
-        blob: Some(Blob {
-            rect: visible,
-            radius: radius.min(width.min(rect.h) * 0.5),
-        }),
-    }
-}
 
 impl Screen {
     /// Whether a point (logical) is over the bar's edge strip, where a
