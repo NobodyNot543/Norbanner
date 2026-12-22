@@ -298,7 +298,6 @@ fn draw_control_center(
         "glassDark" => (0.88, 0.68, 0.14),
         _ => (0.84, 0.72, 0.22),
     };
-    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.38), 30.0);
     if glow_alpha > 0.0 {
         ui.p.glow(rect, radius, pal.primary.with_alpha(glow_alpha), 22.0);
     }
@@ -677,7 +676,6 @@ fn draw_notifications_panel(
     let pad = 14.0;
     let inner_w = (rect.w - pad * 2.0).max(1.0);
 
-    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.34), 24.0);
     draw_corner_surface(
         ui,
         rect,
