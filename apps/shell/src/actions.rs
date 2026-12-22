@@ -23,6 +23,18 @@ pub enum Action {
     ScreenRecorderResume,
     /// Stops capture and finalizes the MP4 file.
     ScreenRecorderStop,
+    /// Asks Windows on the UI thread for permission to read other apps' toasts.
+    RequestNotificationAccess,
+    /// Opens Windows notification privacy settings.
+    OpenNotificationSettings,
+    /// Refreshes the notification snapshot.
+    RefreshNotifications,
+    /// Removes one notification from Action Center.
+    DismissNotification(u32),
+    /// Clears all notifications exposed by Windows' listener.
+    ClearNotifications,
+    /// Scrolls the Notification Center list; positive moves toward older items.
+    NotificationScroll(i32),
     ToggleDashboard,
     /// Switches the dashboard category.
     DashboardPage(crate::modules::dashboard::Page),

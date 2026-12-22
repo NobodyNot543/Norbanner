@@ -1,0 +1,423 @@
+//! Windows Action Center notification access.
+//!
+//! RequestAccessAsync is initiated on the shell's UI thread, as required by
+//! Windows. Snapshot reads and mutations run on a dedicated MTA worker.
+//! Unpackaged Windows 11 processes can read notifications after consent, but
+//! NotificationChanged is not dependable for them, so this service polls:
+//! frequently while the panel is visible and slowly while it is hidden.
+
+use std::{
+    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use anyhow::{Context, Result};
+use windows::{
+    ApplicationModel::AppInfo,
+    Foundation::TypedEventHandler,
+    System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
+    UI::Notifications::{
+        KnownNotificationBindings, NotificationKinds,
+    },
+    UI::Notifications::Management::{
+        UserNotificationListener, UserNotificationListenerAccessStatus,
+    },
+    Win32::{
+        Foundation::{HWND, LPARAM, WPARAM},
+        UI::WindowsAndMessaging::PostMessageW,
+    },
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NotificationAccess {
+    #[default]
+    Unspecified,
+    Requesting,
+    Allowed,
+    Denied,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NotificationItem {
+    pub id: u32,
+    pub application: String,
+    pub title: String,
+    pub body: String,
+    /// Unix seconds in UTC, derived from Windows FILETIME-based DateTime.
+    pub created_unix_seconds: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NotificationState {
+    pub access: NotificationAccess,
+    pub items: Vec<NotificationItem>,
+    pub refreshing: bool,
+    pub error: Option<String>,
+    /// Number of rows scrolled from the newest notification.
+    pub scroll: usize,
+}
+
+impl NotificationState {
+    #[must_use]
+    pub fn visible_rows(&self, row_height: usize) -> usize {
+        row_height.max(1)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum NotificationEvent {
+    Access(NotificationAccess),
+    Items(Vec<NotificationItem>),
+    Error(String),
+}
+
+enum Job {
+    CheckAccess,
+    Enable,
+    SetVisible(bool),
+    Refresh,
+    Dismiss(u32),
+    Clear,
+    Stop,
+}
+
+pub struct NotificationService {
+    jobs: Sender<Job>,
+    events: Receiver<NotificationEvent>,
+    worker: Option<JoinHandle<()>>,
+    control_hwnd: isize,
+}
+
+impl NotificationService {
+    pub fn start(control_hwnd: isize) -> Result<Self> {
+        let (job_tx, job_rx) = mpsc::channel::<Job>();
+        let (event_tx, event_rx) = mpsc::channel::<NotificationEvent>();
+
+        let worker = thread::Builder::new()
+            .name("norbanner-notifications".into())
+            .spawn(move || {
+                // SAFETY: COM initialization is scoped to this dedicated worker.
+                let com_initialized = unsafe {
+                    CoInitializeEx(None, COINIT_MULTITHREADED).is_ok()
+                };
+                let mut listener: Option<UserNotificationListener> = None;
+                let mut visible = false;
+                let mut last_access = NotificationAccess::Unspecified;
+
+                let publish = |event: NotificationEvent| {
+                    let _ = event_tx.send(event);
+                    notify(control_hwnd);
+                };
+
+                let check_listener = || UserNotificationListener::Current();
+
+                let ensure_listener = |listener: &mut Option<UserNotificationListener>| -> Result<()> {
+                    if listener.is_none() {
+                        *listener = Some(check_listener().context(
+                            "Windows UserNotificationListener is unavailable in this session",
+                        )?);
+                    }
+                    Ok(())
+                };
+
+                let poll = |listener: &UserNotificationListener,
+                            last_access: &mut NotificationAccess| {
+                    match listener.GetAccessStatus() {
+                        Ok(status) if status == UserNotificationListenerAccessStatus::Allowed => {
+                            if *last_access != NotificationAccess::Allowed {
+                                *last_access = NotificationAccess::Allowed;
+                                publish(NotificationEvent::Access(NotificationAccess::Allowed));
+                            }
+                            match read_snapshot(listener) {
+                                Ok(items) => publish(NotificationEvent::Items(items)),
+                                Err(error) => publish(NotificationEvent::Error(error)),
+                            }
+                        }
+                        Ok(status) => {
+                            let access = access_from_status(status);
+                            if *last_access != access {
+                                *last_access = access;
+                                publish(NotificationEvent::Access(access));
+                            }
+                        }
+                        Err(error) => publish(NotificationEvent::Error(format!(
+                            "could not read notification access status: {error}"
+                        ))),
+                    }
+                };
+
+                publish(NotificationEvent::Access(NotificationAccess::Unspecified));
+                let mut stop = false;
+                while !stop {
+                    let interval = if visible {
+                        Duration::from_secs(4)
+                    } else {
+                        Duration::from_secs(30)
+                    };
+
+                    match job_rx.recv_timeout(interval) {
+                        Ok(Job::Stop) => stop = true,
+                        Ok(Job::CheckAccess | Job::Enable | Job::Refresh) => {
+                            if let Err(error) = ensure_listener(&mut listener) {
+                                last_access = NotificationAccess::Unavailable;
+                                publish(NotificationEvent::Access(NotificationAccess::Unavailable));
+                                publish(NotificationEvent::Error(format!("{error:#}")));
+                            } else if let Some(current) = listener.as_ref() {
+                                poll(current, &mut last_access);
+                            }
+                        }
+                        Ok(Job::SetVisible(is_visible)) => {
+                            visible = is_visible;
+                            if visible {
+                                if let Err(error) = ensure_listener(&mut listener) {
+                                    last_access = NotificationAccess::Unavailable;
+                                    publish(NotificationEvent::Access(NotificationAccess::Unavailable));
+                                    publish(NotificationEvent::Error(format!("{error:#}")));
+                                } else if let Some(current) = listener.as_ref() {
+                                    poll(current, &mut last_access);
+                                }
+                            }
+                        }
+                        Ok(Job::Dismiss(id)) => {
+                            if let Some(current) = listener.as_ref() {
+                                match current.RemoveNotification(id) {
+                                    Ok(()) => poll(current, &mut last_access),
+                                    Err(error) => publish(NotificationEvent::Error(format!(
+                                        "could not dismiss notification {id}: {error}"
+                                    ))),
+                                }
+                            }
+                        }
+                        Ok(Job::Clear) => {
+                            if let Some(current) = listener.as_ref() {
+                                match current.ClearNotifications() {
+                                    Ok(()) => poll(current, &mut last_access),
+                                    Err(error) => publish(NotificationEvent::Error(format!(
+                                        "could not clear Windows notifications: {error}"
+                                    ))),
+                                }
+                            }
+                        }
+                        Err(RecvTimeoutError::Timeout) => {
+                            if let Some(current) = listener.as_ref() {
+                                poll(current, &mut last_access);
+                            } else if let Err(error) = ensure_listener(&mut listener) {
+                                if last_access != NotificationAccess::Unavailable {
+                                    last_access = NotificationAccess::Unavailable;
+                                    publish(NotificationEvent::Access(NotificationAccess::Unavailable));
+                                    publish(NotificationEvent::Error(format!("{error:#}")));
+                                }
+                            }
+                        }
+                        Err(RecvTimeoutError::Disconnected) => stop = true,
+                    }
+                }
+
+                if com_initialized {
+                    // SAFETY: Balances CoInitializeEx on this worker thread.
+                    unsafe { CoUninitialize() };
+                }
+            })
+            .context("could not start Windows notification worker")?;
+
+        let service = Self {
+            jobs: job_tx,
+            events: event_rx,
+            worker: Some(worker),
+            control_hwnd,
+        };
+        let _ = service.jobs.send(Job::CheckAccess);
+        Ok(service)
+    }
+
+    /// Must be called on the shell UI thread. Windows displays the consent
+    /// prompt from this asynchronous operation.
+    pub fn request_access(&self) -> Result<()> {
+        let listener = UserNotificationListener::Current()
+            .context("Windows notification listener is unavailable")?;
+        let operation = listener
+            .RequestAccessAsync()
+            .context("could not request notification access")?;
+
+        let jobs = self.jobs.clone();
+        let control = self.control_hwnd;
+        operation
+            .when(move |result| {
+                match result {
+                    Ok(status) => {
+                        let access = access_from_status(status);
+                        if access == NotificationAccess::Allowed {
+                            let _ = jobs.send(Job::Enable);
+                        }
+                    }
+                    Err(error) => {
+                        let _ = jobs.send(Job::CheckAccess);
+                        norbanner_shell::log::line(&format!(
+                            "notification permission request failed: {error}"
+                        ));
+                    }
+                }
+                notify(control);
+            })
+            .context("could not register Windows permission completion callback")?;
+        Ok(())
+    }
+
+    pub fn set_visible(&self, visible: bool) {
+        let _ = self.jobs.send(Job::SetVisible(visible));
+    }
+
+    pub fn refresh(&self) {
+        let _ = self.jobs.send(Job::Refresh);
+    }
+
+    pub fn dismiss(&self, id: u32) {
+        let _ = self.jobs.send(Job::Dismiss(id));
+    }
+
+    pub fn clear(&self) {
+        let _ = self.jobs.send(Job::Clear);
+    }
+
+    pub fn drain_events(&self) -> Vec<NotificationEvent> {
+        let mut events = Vec::new();
+        while let Ok(event) = self.events.try_recv() {
+            events.push(event);
+        }
+        events
+    }
+}
+
+impl Drop for NotificationService {
+    fn drop(&mut self) {
+        let _ = self.jobs.send(Job::Stop);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn access_from_status(status: UserNotificationListenerAccessStatus) -> NotificationAccess {
+    if status == UserNotificationListenerAccessStatus::Allowed {
+        NotificationAccess::Allowed
+    } else if status == UserNotificationListenerAccessStatus::Denied {
+        NotificationAccess::Denied
+    } else {
+        NotificationAccess::Unspecified
+    }
+}
+
+fn read_snapshot(listener: &UserNotificationListener) -> Result<Vec<NotificationItem>> {
+    let notifications = listener
+        .GetNotificationsAsync(NotificationKinds::Toast)
+        .context("could not request Windows notifications")?
+        .join()
+        .context("Windows notification query did not complete")?;
+
+    let mut items = Vec::new();
+    for index in 0..notifications.Size()? {
+        let notification = notifications.GetAt(index)?;
+        let id = notification.Id()?;
+        let created = notification.CreationTime()?;
+        let created_unix_seconds = created.UniversalTime / 10_000_000 - 11_644_473_600;
+
+        let application = notification
+            .AppInfo()
+            .and_then(|app| {
+                app.DisplayInfo()
+                    .and_then(|info| info.DisplayName())
+                    .or_else(|_| app.AppUserModelId())
+            })
+            .map(|value| value.to_string())
+            .unwrap_or_else(|_| "Windows app".to_string());
+
+        let (title, body) = notification_text(&notification)
+            .unwrap_or_else(|_| ("Notification".to_string(), String::new()));
+
+        items.push(NotificationItem {
+            id,
+            application: bounded(application, 72),
+            title: bounded(title, 180),
+            body: bounded(body, 420),
+            created_unix_seconds,
+        });
+    }
+
+    items.sort_by(|left, right| {
+        right
+            .created_unix_seconds
+            .cmp(&left.created_unix_seconds)
+            .then_with(|| right.id.cmp(&left.id))
+    });
+    Ok(items)
+}
+
+fn notification_text(
+    notification: &windows::UI::Notifications::UserNotification,
+) -> Result<(String, String)> {
+    let visual = notification.Notification()?.Visual()?;
+    let template = KnownNotificationBindings::ToastGeneric()?;
+    let binding = visual.GetBinding(&template)?;
+    let elements = binding.GetTextElements()?;
+
+    let mut parts = Vec::new();
+    for index in 0..elements.Size()?.min(8) {
+        let text = elements.GetAt(index)?.Text()?.to_string();
+        let text = text.trim();
+        if !text.is_empty() {
+            parts.push(text.to_string());
+        }
+    }
+
+    let mut parts = parts.into_iter();
+    let title = parts.next().unwrap_or_else(|| "Notification".to_string());
+    let body = parts.collect::<Vec<_>>().join("\n");
+    Ok((title, body))
+}
+
+fn bounded(text: String, max_chars: usize) -> String {
+    let mut chars = text.chars();
+    let mut output = chars.by_ref().take(max_chars).collect::<String>();
+    if chars.next().is_some() {
+        output.push('…');
+    }
+    output
+}
+
+fn notify(hwnd: isize) {
+    // SAFETY: Posting to a possibly destroyed control window is harmless.
+    unsafe {
+        let _ = PostMessageW(
+            Some(HWND(hwnd as *mut _)),
+            crate::app::WM_WORKER,
+            WPARAM(0),
+            LPARAM(0),
+        );
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_text_does_not_split_unicode_scalars() {
+        assert_eq!(bounded("Привет".to_string(), 3), "При…");
+        assert_eq!(bounded("OK".to_string(), 3), "OK");
+    }
+
+    #[test]
+    fn access_mapping_keeps_unspecified_distinct_from_denied() {
+        assert_eq!(
+            access_from_status(UserNotificationListenerAccessStatus::Denied),
+            NotificationAccess::Denied
+        );
+        assert_eq!(
+            access_from_status(UserNotificationListenerAccessStatus::Unspecified),
+            NotificationAccess::Unspecified
+        );
+    }
+}

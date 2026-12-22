@@ -1190,6 +1190,8 @@ pub struct App {
     keep_awake: norbanner_shell::keep_awake::KeepAwake,
     /// Owns the WGC/MF worker and finalizes active recordings on shutdown.
     recorder: crate::screen_recorder::RecorderController,
+    /// Reads and manages Windows Action Center notifications off the UI thread.
+    notification_service: crate::notifications::NotificationService,
     audio: Option<AudioWatch>,
     _network: Option<NetworkWatch>,
     bluetooth: Option<bluetooth::Monitor>,
@@ -1425,6 +1427,7 @@ impl App {
             session: SessionState::default(),
             keep_awake: norbanner_shell::keep_awake::KeepAwake::new(),
             recorder: crate::screen_recorder::RecorderController::new(control.0 as isize),
+            notification_service: crate::notifications::NotificationService::start(control.0 as isize)?,
             audio: AudioWatch::new(control.0 as isize, WM_AUDIO),
             _network: NetworkWatch::new(control.0 as isize, WM_NETWORK),
             bluetooth: bluetooth::Monitor::new(control.0 as isize, WM_BLUETOOTH).ok(),
@@ -4744,6 +4747,38 @@ impl App {
                     self.mark_all_dirty();
                 }
             }
+            Action::RequestNotificationAccess => {
+                self.state.notifications.access = crate::notifications::NotificationAccess::Requesting;
+                self.state.notifications.error = None;
+                if let Err(error) = self.notification_service.request_access() {
+                    self.state.notifications.access = crate::notifications::NotificationAccess::Unavailable;
+                    self.state.notifications.error = Some(format!("{error:#}"));
+                }
+                self.mark_all_dirty();
+            }
+            Action::OpenNotificationSettings => {
+                open_uri("ms-settings:privacy-notifications");
+            }
+            Action::RefreshNotifications => {
+                self.state.notifications.refreshing = true;
+                self.notification_service.refresh();
+                self.mark_all_dirty();
+            }
+            Action::DismissNotification(id) => {
+                self.notification_service.dismiss(id);
+            }
+            Action::ClearNotifications => {
+                self.state.notifications.refreshing = true;
+                self.notification_service.clear();
+            }
+            Action::NotificationScroll(delta) => {
+                let visible = self.state.notifications.visible_rows(4);
+                let max_scroll = self.state.notifications.items.len().saturating_sub(visible);
+                let next = (self.state.notifications.scroll as i64 + i64::from(delta))
+                    .clamp(0, max_scroll as i64);
+                self.state.notifications.scroll = next as usize;
+                self.mark_all_dirty();
+            }
             Action::ScreenRecorderStop => {
                 if matches!(
                     self.state.recorder.status,
@@ -6681,6 +6716,33 @@ impl App {
             self.state.recorder = snapshot;
             self.mark_all_dirty();
         }
+        for event in self.notification_service.drain_events() {
+            match event {
+                crate::notifications::NotificationEvent::Access(access) => {
+                    self.state.notifications.access = access;
+                    self.state.notifications.refreshing = access == crate::notifications::NotificationAccess::Allowed;
+                    if access != crate::notifications::NotificationAccess::Allowed {
+                        self.state.notifications.items.clear();
+                        self.state.notifications.scroll = 0;
+                    }
+                    self.mark_all_dirty();
+                }
+                crate::notifications::NotificationEvent::Items(items) => {
+                    self.state.notifications.items = items;
+                    self.state.notifications.refreshing = false;
+                    self.state.notifications.error = None;
+                    let visible = self.state.notifications.visible_rows(4);
+                    let max_scroll = self.state.notifications.items.len().saturating_sub(visible);
+                    self.state.notifications.scroll = self.state.notifications.scroll.min(max_scroll);
+                    self.mark_all_dirty();
+                }
+                crate::notifications::NotificationEvent::Error(error) => {
+                    self.state.notifications.refreshing = false;
+                    self.state.notifications.error = Some(error);
+                    self.mark_all_dirty();
+                }
+            }
+        }
         while let Ok(work) = self.work_rx.try_recv() {
             match work {
                 Work::QuickToggles(values) => {
@@ -7357,6 +7419,11 @@ impl App {
             }
             if notice_visible != screen.notifications.wanted {
                 screen.notifications.set(notice_visible, scale, now);
+                self.notification_service.set_visible(notice_visible);
+                if notice_visible {
+                    self.state.notifications.refreshing = true;
+                    self.notification_service.refresh();
+                }
                 screen.dirty = true;
             }
             if recorder_visible != screen.recorder.wanted {

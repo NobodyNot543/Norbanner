@@ -40,6 +40,7 @@ mod media;
 mod menu;
 mod modules;
 mod notes;
+mod notifications;
 mod pace;
 mod picker;
 mod popup;

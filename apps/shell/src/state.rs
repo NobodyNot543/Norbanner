@@ -262,6 +262,8 @@ pub struct SystemState {
     pub keep_awake_failed: bool,
     /// Latest Screen Recorder lifecycle and progress.
     pub recorder: crate::screen_recorder::RecorderSnapshot,
+    /// Windows Action Center snapshot and listener permission state.
+    pub notifications: crate::notifications::NotificationState,
     /// The charger was just plugged in (`true`) or out, and when: the
     /// battery's short animation and notice. Only real changes set it.
     pub plug: Option<(bool, Instant)>,
