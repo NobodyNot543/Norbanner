@@ -18,51 +18,61 @@ use crate::{
 /// Trigger and panel bounds in logical monitor coordinates.
 pub fn regions(
     size: (f32, f32),
+    inner: Rect,
     config: &norbanner_config::ControlCenter,
 ) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
     let (w, h) = (size.0.max(1.0), size.1.max(1.0));
-    let margin = 18.0_f32.min(w * 0.04).min(h * 0.04).max(2.0);
-    let panel_w = 420.0_f32.min((w - margin * 2.0).max(1.0));
-    let panel_h = 430.0_f32.min((h - margin * 2.0).max(1.0));
+    let inner = Rect::new(
+        inner.x.clamp(0.0, w),
+        inner.y.clamp(0.0, h),
+        inner.w.max(0.0).min(w),
+        inner.h.max(0.0).min(h),
+    );
     let corner = config.corner.as_str();
     let left = corner.ends_with("Left");
     let top = corner.starts_with("top");
+    let panel_w = 420.0_f32.min(inner.w.max(1.0));
+    let panel_h = 430.0_f32.min(inner.h.max(1.0));
     let offset_x = config.offset_x.max(0.0);
     let offset_y = config.offset_y.max(0.0);
     let x = if left {
-        (margin + offset_x).min((w - panel_w - margin).max(0.0))
+        (inner.x + offset_x).min((inner.right() - panel_w).max(inner.x))
     } else {
-        (w - margin - panel_w - offset_x).max(0.0)
+        (inner.right() - panel_w - offset_x).max(inner.x)
     };
     let y = if top {
-        (margin + offset_y).min((h - panel_h - margin).max(0.0))
+        (inner.y + offset_y).min((inner.bottom() - panel_h).max(inner.y))
     } else {
-        (h - margin - panel_h - offset_y).max(0.0)
+        (inner.bottom() - panel_h - offset_y).max(inner.y)
     };
     let control = Rect::new(x, y, panel_w, panel_h);
 
-    // The activation strip hugs the selected corner, not the whole screen edge.
+    // The pointer trigger is on the physical monitor edge, while the surface
+    // itself snaps to the existing Norbanner frame's inner boundary.
     let edge_w = 5.0_f32.min(w);
     let edge_h = 64.0_f32.min(h);
-    let trigger_x = if left { 0.0 } else { (w - edge_w).max(0.0) };
-    let trigger_y = if top { 0.0 } else { (h - edge_h).max(0.0) };
-    let control_trigger = Rect::new(trigger_x, trigger_y, edge_w, edge_h);
-
-    // Notifications stay independent and occupy the opposite vertical corner.
-    let notice_w = 380.0_f32.min((w - margin * 2.0).max(1.0));
-    let notice_h = 260.0_f32.min((h - margin * 2.0).max(1.0));
-    let notice_x = if left { margin } else { (w - margin - notice_w).max(0.0) };
-    let notice_y = if top { (h - margin - notice_h).max(0.0) } else { margin };
-    let notices = Rect::new(notice_x, notice_y, notice_w, notice_h);
-    let notice_trigger = Rect::new(
+    let control_trigger = Rect::new(
         if left { 0.0 } else { (w - edge_w).max(0.0) },
-        if top { (h - edge_h).max(0.0) } else { 0.0 },
+        if top { 0.0 } else { (h - edge_h).max(0.0) },
         edge_w,
         edge_h,
     );
 
-    // The third tuple is retained for callers during migration; the recorder
-    // is rendered inside the unified Control Center, never as a second window.
+    // Notifications use the opposite vertical corner and the same frame edge.
+    let notice_w = 380.0_f32.min(inner.w.max(1.0));
+    let notice_h = 260.0_f32.min(inner.h.max(1.0));
+    let notice_x = if left { inner.x } else { inner.right() - notice_w };
+    let notice_top = !top;
+    let notice_y = if notice_top { inner.y } else { inner.bottom() - notice_h };
+    let notices = Rect::new(notice_x, notice_y, notice_w, notice_h);
+    let notice_trigger = Rect::new(
+        if left { 0.0 } else { (w - edge_w).max(0.0) },
+        if notice_top { 0.0 } else { (h - edge_h).max(0.0) },
+        edge_w,
+        edge_h,
+    );
+
+    // Recorder is rendered inside Control Center; keep this legacy tuple stable.
     ((control_trigger, control), (notice_trigger, notices), (control_trigger, control))
 }
 
@@ -97,6 +107,7 @@ fn draw_clipped_panel(
     ui.p.unclip();
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_tile(
     ui: &mut Ui<'_, '_>,
     palette: &Palette,
@@ -133,6 +144,7 @@ fn draw_control_center(
     progress: f32,
     state: &SystemState,
     style: &str,
+    corner: &str,
 ) {
     let mut pal = *ui.pal;
     let t = *ui.t;
@@ -189,7 +201,20 @@ fn draw_control_center(
     if glow_alpha > 0.0 {
         ui.p.glow(rect, radius, pal.primary.with_alpha(glow_alpha), 22.0);
     }
-    ui.p.rect(rect, radius, pal.surface_container_high.fade(surface_alpha));
+    let surface = pal.surface_container_high.fade(surface_alpha);
+    ui.p.rect(rect, radius, surface);
+    // Square only the edges that physically meet Norbanner's frame. This
+    // removes the floating-card gap without changing the free corner radius.
+    if corner.ends_with("Right") {
+        ui.p.rect(Rect::new(rect.right() - radius, rect.y, radius, rect.h), 0.0, surface);
+    } else {
+        ui.p.rect(Rect::new(rect.x, rect.y, radius, rect.h), 0.0, surface);
+    }
+    if corner.starts_with("top") {
+        ui.p.rect(Rect::new(rect.x, rect.y, rect.w, radius), 0.0, surface);
+    } else {
+        ui.p.rect(Rect::new(rect.x, rect.bottom() - radius, rect.w, radius), 0.0, surface);
+    }
     ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(border_alpha));
 
     let header_y = rect.y + 12.0;
@@ -516,7 +541,7 @@ pub fn draw(
     clips: (Rect, Rect),
     config: &norbanner_config::ControlCenter,
 ) {
-    let ((_, control_panel), (_, notice_panel), _) = regions(size, config);
+    let ((_, control_panel), (_, notice_panel), _) = regions(size, Rect::new(0.0, 0.0, size.0, size.1), config);
     if control_progress > 0.001 && config.enabled {
         let progress = control_progress.clamp(0.0, 1.0);
         let left = if config.corner.ends_with("Left") {
@@ -531,7 +556,7 @@ pub fn draw(
         };
         let shifted = Rect::new(left, top, control_panel.w, control_panel.h);
         draw_clipped_panel(ui, clips.0, |ui| {
-            draw_control_center(ui, shifted, progress, state, &config.style)
+            draw_control_center(ui, shifted, progress, state, &config.style, &config.corner)
         });
     }
     if notice_progress > 0.001 {
