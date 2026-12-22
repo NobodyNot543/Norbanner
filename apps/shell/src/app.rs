@@ -213,9 +213,17 @@ enum Work {
     /// words' key for when it did not.
     BluetoothDone(String, bool, &'static str),
     /// Confirmed snapshots from the Quick Actions worker.
-    QuickToggles(Vec<(norbanner_shell::quick_toggles::ToggleKind, norbanner_shell::quick_toggles::ToggleValue)>),
+    QuickToggles(
+        Vec<(
+            norbanner_shell::quick_toggles::ToggleKind,
+            norbanner_shell::quick_toggles::ToggleValue,
+        )>,
+    ),
     /// Completion of one requested Quick Actions operation.
-    QuickToggleResult(norbanner_shell::quick_toggles::ToggleKind, Result<norbanner_shell::quick_toggles::ToggleValue, String>),
+    QuickToggleResult(
+        norbanner_shell::quick_toggles::ToggleKind,
+        Result<norbanner_shell::quick_toggles::ToggleValue, String>,
+    ),
     Brightness(isize, f32),
     Weather(Result<crate::weather::Report, String>),
     /// The bar's pins, rebuilt after `bar.pins` changed.
@@ -1408,7 +1416,9 @@ impl App {
             session: SessionState::default(),
             keep_awake: norbanner_shell::keep_awake::KeepAwake::new(),
             recorder: crate::screen_recorder::RecorderController::new(control.0 as isize),
-            notification_service: crate::notifications::NotificationService::start(control.0 as isize)?,
+            notification_service: crate::notifications::NotificationService::start(
+                control.0 as isize,
+            )?,
             audio: AudioWatch::new(control.0 as isize, WM_AUDIO),
             _network: NetworkWatch::new(control.0 as isize, WM_NETWORK),
             bluetooth: bluetooth::Monitor::new(control.0 as isize, WM_BLUETOOTH).ok(),
@@ -1592,9 +1602,7 @@ impl App {
             .name("quick-actions".into())
             .spawn(move || {
                 // SAFETY: COM is initialized for this worker thread only.
-                let com_initialized = unsafe {
-                    CoInitializeEx(None, COINIT_MULTITHREADED).is_ok()
-                };
+                let com_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
                 let refresh = || {
                     let values = norbanner_shell::quick_toggles::read_states()
                         .into_iter()
@@ -1611,10 +1619,15 @@ impl App {
                             use norbanner_shell::quick_toggles::ToggleKind;
                             let result = match kind {
                                 ToggleKind::Wifi => norbanner_shell::quick_toggles::set_wifi(on),
-                                ToggleKind::Bluetooth => norbanner_shell::quick_toggles::set_bluetooth(on),
-                                ToggleKind::Microphone => norbanner_shell::quick_toggles::set_microphone_on(on),
+                                ToggleKind::Bluetooth => {
+                                    norbanner_shell::quick_toggles::set_bluetooth(on)
+                                }
+                                ToggleKind::Microphone => {
+                                    norbanner_shell::quick_toggles::set_microphone_on(on)
+                                }
                                 ToggleKind::WindowsSettings | ToggleKind::Focus => {
-                                    Err("this action does not support a binary state change".to_string())
+                                    Err("this action does not support a binary state change"
+                                        .to_string())
                                 }
                             };
                             let _ = quick_work_tx.send(Work::QuickToggleResult(kind, result));
@@ -3750,10 +3763,17 @@ impl App {
             .pointer_screen()
             .and_then(|index| self.screens.get(index))
             .filter(|screen| screen.notifications.wanted)
-            .or_else(|| self.screens.iter().find(|screen| screen.notifications.wanted));
+            .or_else(|| {
+                self.screens
+                    .iter()
+                    .find(|screen| screen.notifications.wanted)
+            });
         let visible = screen.map_or(1, |screen| {
-            let (_, (_, panel), _) =
-                crate::modules::floating_panels::regions(screen.placements.size, screen.placements.inner, &self.config.control_center);
+            let (_, (_, panel), _) = crate::modules::floating_panels::regions(
+                screen.placements.size,
+                screen.placements.inner,
+                &self.config.control_center,
+            );
             crate::modules::floating_panels::notification_visible_rows(panel.h)
         });
         self.state.notifications.items.len().saturating_sub(visible)
@@ -4660,7 +4680,9 @@ impl App {
             }
             Action::KeepAwakeDisplay(on) => {
                 if let Err(error) = self.keep_awake.set_keep_display_on(on) {
-                    norbanner_shell::log::line(&format!("could not update Keep Awake display state: {error}"));
+                    norbanner_shell::log::line(&format!(
+                        "could not update Keep Awake display state: {error}"
+                    ));
                 }
                 self.state.keep_awake = self.keep_awake.state();
                 self.state.keep_awake_failed = self.keep_awake.last_failed();
@@ -4680,9 +4702,10 @@ impl App {
                     }
                     ToggleValue::State { on } if !view.busy => {
                         self.state.quick_toggles.begin(kind);
-                        let queued = self.quick_toggle_tx.as_ref().is_some_and(|tx| {
-                            tx.send(QuickToggleJob::Set(kind, !on)).is_ok()
-                        });
+                        let queued = self
+                            .quick_toggle_tx
+                            .as_ref()
+                            .is_some_and(|tx| tx.send(QuickToggleJob::Set(kind, !on)).is_ok());
                         if !queued {
                             self.state.quick_toggles.complete(
                                 kind,
@@ -4742,10 +4765,12 @@ impl App {
                 }
             }
             Action::RequestNotificationAccess => {
-                self.state.notifications.access = crate::notifications::NotificationAccess::Requesting;
+                self.state.notifications.access =
+                    crate::notifications::NotificationAccess::Requesting;
                 self.state.notifications.error = None;
                 if let Err(error) = self.notification_service.request_access() {
-                    self.state.notifications.access = crate::notifications::NotificationAccess::Unavailable;
+                    self.state.notifications.access =
+                        crate::notifications::NotificationAccess::Unavailable;
                     self.state.notifications.error = Some(format!("{error:#}"));
                 }
                 self.mark_all_dirty();
@@ -6733,9 +6758,10 @@ impl App {
         for event in self.notification_service.drain_events() {
             match event {
                 crate::notifications::NotificationEvent::Access(access) => {
-                    let preserve_explicit_state =
-                        access == crate::notifications::NotificationAccess::Unspecified
-                            && self.state.notifications.access != crate::notifications::NotificationAccess::Unspecified;
+                    let preserve_explicit_state = access
+                        == crate::notifications::NotificationAccess::Unspecified
+                        && self.state.notifications.access
+                            != crate::notifications::NotificationAccess::Unspecified;
                     if !preserve_explicit_state {
                         self.state.notifications.access = access;
                         self.state.notifications.refreshing =
@@ -6763,7 +6789,8 @@ impl App {
                     self.state.notifications.refreshing = false;
                     self.state.notifications.error = None;
                     let max_scroll = self.notification_max_scroll();
-                    self.state.notifications.scroll = self.state.notifications.scroll.min(max_scroll);
+                    self.state.notifications.scroll =
+                        self.state.notifications.scroll.min(max_scroll);
                     self.mark_all_dirty();
                 }
                 crate::notifications::NotificationEvent::Error(error) => {
@@ -6783,7 +6810,9 @@ impl App {
                 }
                 Work::QuickToggleResult(kind, result) => {
                     if let Err(error) = &result {
-                        norbanner_shell::log::line(&format!("quick action {kind:?} failed: {error}"));
+                        norbanner_shell::log::line(&format!(
+                            "quick action {kind:?} failed: {error}"
+                        ));
                     }
                     self.state.quick_toggles.complete(kind, result);
                     self.mark_all_dirty();
@@ -7440,22 +7469,30 @@ impl App {
                 let point = pointer.unwrap_or((-1.0, -1.0));
                 if config.control_center.enabled {
                     screen.quick_activation.update(
-                        point, quick_trigger, quick_panel, now,
+                        point,
+                        quick_trigger,
+                        quick_panel,
+                        now,
                         Duration::from_millis(config.control_center.open_delay as u64),
                         Duration::from_millis(config.control_center.hide_delay as u64),
                     );
                 } else {
                     screen.quick_activation.close();
                 }
-                screen.notification_activation.update(point, notice_trigger, notice_panel, now, open_delay, hide_delay);
+                screen.notification_activation.update(
+                    point,
+                    notice_trigger,
+                    notice_panel,
+                    now,
+                    open_delay,
+                    hide_delay,
+                );
             }
             let quick_visible = screen.quick_activation.visible();
             let notice_visible = screen.notification_activation.visible();
             if quick_visible != screen.quick_actions.wanted {
                 screen.quick_actions.set(quick_visible, scale, now);
-                if quick_visible
-                    && let Some(tx) = &self.quick_toggle_tx
-                {
+                if quick_visible && let Some(tx) = &self.quick_toggle_tx {
                     let _ = tx.send(QuickToggleJob::Refresh);
                 }
                 screen.dirty = true;

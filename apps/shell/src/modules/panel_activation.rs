@@ -19,9 +19,12 @@ impl PanelRect {
     #[must_use]
     pub fn contains(self, point: (f32, f32)) -> bool {
         let (x, y) = point;
-        self.width > 0.0 && self.height > 0.0
-            && x >= self.x && y >= self.y
-            && x < self.x + self.width && y < self.y + self.height
+        self.width > 0.0
+            && self.height > 0.0
+            && x >= self.x
+            && y >= self.y
+            && x < self.x + self.width
+            && y < self.y + self.height
     }
 }
 
@@ -130,7 +133,9 @@ impl PanelActivation {
     }
 
     fn set_visible(&mut self, visible: bool) -> bool {
-        if self.visible == visible { return false; }
+        if self.visible == visible {
+            return false;
+        }
         self.visible = visible;
         true
     }
@@ -142,8 +147,18 @@ mod tests {
 
     fn regions() -> (PanelRect, PanelRect) {
         (
-            PanelRect { x: 996.0, y: 450.0, width: 4.0, height: 54.0 },
-            PanelRect { x: 620.0, y: 350.0, width: 360.0, height: 240.0 },
+            PanelRect {
+                x: 996.0,
+                y: 450.0,
+                width: 4.0,
+                height: 54.0,
+            },
+            PanelRect {
+                x: 620.0,
+                y: 350.0,
+                width: 360.0,
+                height: 240.0,
+            },
         )
     }
 
@@ -151,7 +166,15 @@ mod tests {
     fn core_rect_conversion_preserves_panel_bounds() {
         let source = norbanner_core::geom::Rect::new(12.0, 34.0, 56.0, 78.0);
         let converted = PanelRect::from(source);
-        assert_eq!(converted, PanelRect { x: 12.0, y: 34.0, width: 56.0, height: 78.0 });
+        assert_eq!(
+            converted,
+            PanelRect {
+                x: 12.0,
+                y: 34.0,
+                width: 56.0,
+                height: 78.0
+            }
+        );
         assert!(converted.contains((12.0, 34.0)));
         assert!(!converted.contains((68.0, 112.0)));
     }
@@ -165,7 +188,14 @@ mod tests {
         let hide = Duration::from_millis(680);
 
         assert!(!state.update((998.0, 470.0), trigger, panel, now, open, hide));
-        assert!(!state.update((998.0, 470.0), trigger, panel, now + Duration::from_millis(180), open, hide));
+        assert!(!state.update(
+            (998.0, 470.0),
+            trigger,
+            panel,
+            now + Duration::from_millis(180),
+            open,
+            hide
+        ));
         assert!(state.update((998.0, 470.0), trigger, panel, now + open, open, hide));
         assert!(state.visible());
     }
@@ -179,9 +209,30 @@ mod tests {
         let hide = Duration::from_millis(680);
 
         assert!(!state.update((998.0, 470.0), trigger, panel, now, open, hide));
-        assert!(!state.update((998.0, 475.0), trigger, panel, now + Duration::from_millis(180), open, hide));
-        assert!(!state.update((998.0, 475.0), trigger, panel, now + Duration::from_millis(300), open, hide));
-        assert!(state.update((998.0, 475.0), trigger, panel, now + Duration::from_millis(421), open, hide));
+        assert!(!state.update(
+            (998.0, 475.0),
+            trigger,
+            panel,
+            now + Duration::from_millis(180),
+            open,
+            hide
+        ));
+        assert!(!state.update(
+            (998.0, 475.0),
+            trigger,
+            panel,
+            now + Duration::from_millis(300),
+            open,
+            hide
+        ));
+        assert!(state.update(
+            (998.0, 475.0),
+            trigger,
+            panel,
+            now + Duration::from_millis(421),
+            open,
+            hide
+        ));
     }
 
     #[test]
@@ -189,7 +240,14 @@ mod tests {
         let now = Instant::now();
         let (trigger, panel) = regions();
         let mut state = PanelActivation::default();
-        assert!(!state.update((800.0, 450.0), trigger, panel, now, Duration::from_millis(240), Duration::from_millis(680)));
+        assert!(!state.update(
+            (800.0, 450.0),
+            trigger,
+            panel,
+            now,
+            Duration::from_millis(240),
+            Duration::from_millis(680)
+        ));
         assert!(!state.visible());
     }
 
@@ -199,9 +257,30 @@ mod tests {
         let (trigger, panel) = regions();
         let mut state = PanelActivation::default();
         assert!(state.open());
-        assert!(!state.update((800.0, 450.0), trigger, panel, now, Duration::from_millis(240), Duration::from_millis(680)));
-        assert!(!state.update((100.0, 100.0), trigger, panel, now, Duration::from_millis(240), Duration::from_millis(680)));
-        assert!(!state.update((800.0, 450.0), trigger, panel, now + Duration::from_millis(300), Duration::from_millis(240), Duration::from_millis(680)));
+        assert!(!state.update(
+            (800.0, 450.0),
+            trigger,
+            panel,
+            now,
+            Duration::from_millis(240),
+            Duration::from_millis(680)
+        ));
+        assert!(!state.update(
+            (100.0, 100.0),
+            trigger,
+            panel,
+            now,
+            Duration::from_millis(240),
+            Duration::from_millis(680)
+        ));
+        assert!(!state.update(
+            (800.0, 450.0),
+            trigger,
+            panel,
+            now + Duration::from_millis(300),
+            Duration::from_millis(240),
+            Duration::from_millis(680)
+        ));
         assert!(state.visible());
     }
 
@@ -212,9 +291,30 @@ mod tests {
         let mut state = PanelActivation::default();
         state.visible = true;
         let hide = Duration::from_millis(680);
-        assert!(!state.update((100.0, 100.0), trigger, panel, now, Duration::from_millis(240), hide));
-        assert!(!state.update((100.0, 100.0), trigger, panel, now + Duration::from_millis(600), Duration::from_millis(240), hide));
-        assert!(state.update((100.0, 100.0), trigger, panel, now + Duration::from_millis(681), Duration::from_millis(240), hide));
+        assert!(!state.update(
+            (100.0, 100.0),
+            trigger,
+            panel,
+            now,
+            Duration::from_millis(240),
+            hide
+        ));
+        assert!(!state.update(
+            (100.0, 100.0),
+            trigger,
+            panel,
+            now + Duration::from_millis(600),
+            Duration::from_millis(240),
+            hide
+        ));
+        assert!(state.update(
+            (100.0, 100.0),
+            trigger,
+            panel,
+            now + Duration::from_millis(681),
+            Duration::from_millis(240),
+            hide
+        ));
         assert!(!state.visible());
     }
 
@@ -223,7 +323,14 @@ mod tests {
         let now = Instant::now();
         let (trigger, panel) = regions();
         let mut state = PanelActivation::default();
-        assert!(!state.update((998.0, 470.0), trigger, panel, now, Duration::from_millis(240), Duration::from_millis(680)));
+        assert!(!state.update(
+            (998.0, 470.0),
+            trigger,
+            panel,
+            now,
+            Duration::from_millis(240),
+            Duration::from_millis(680)
+        ));
         assert!(!state.close());
         assert!(!state.visible());
     }

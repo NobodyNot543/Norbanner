@@ -445,8 +445,16 @@ fn floating_placement_from_corner(
     }
     let width = rect.w * progress;
     let height = rect.h * progress;
-    let x = if corner.ends_with("Left") { rect.x } else { rect.right() - width };
-    let y = if corner.starts_with("top") { rect.y } else { rect.bottom() - height };
+    let x = if corner.ends_with("Left") {
+        rect.x
+    } else {
+        rect.right() - width
+    };
+    let y = if corner.starts_with("top") {
+        rect.y
+    } else {
+        rect.bottom() - height
+    };
     Placement {
         content: rect,
         clip: rect,
@@ -456,7 +464,6 @@ fn floating_placement_from_corner(
         }),
     }
 }
-
 
 impl Screen {
     /// Whether a point (logical) is over the bar's edge strip, where a

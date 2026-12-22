@@ -14,10 +14,10 @@ use std::{
 
 use anyhow::{Context, Result};
 use windows::{
-    UI::Notifications::{KnownNotificationBindings, NotificationKinds},
     UI::Notifications::Management::{
         UserNotificationListener, UserNotificationListenerAccessStatus,
     },
+    UI::Notifications::{KnownNotificationBindings, NotificationKinds},
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
         System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
@@ -93,13 +93,10 @@ impl NotificationService {
             .name("norbanner-notifications".into())
             .spawn(move || {
                 // SAFETY: COM initialization is scoped to this dedicated worker.
-                let com_initialized = unsafe {
-                    CoInitializeEx(None, COINIT_MULTITHREADED).is_ok()
-                };
+                let com_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
                 if !com_initialized {
-                    let _ = worker_event_tx.send(NotificationEvent::Access(
-                        NotificationAccess::Unavailable,
-                    ));
+                    let _ = worker_event_tx
+                        .send(NotificationEvent::Access(NotificationAccess::Unavailable));
                     let _ = worker_event_tx.send(NotificationEvent::Error(
                         "Windows COM could not be initialized for notification access".into(),
                     ));
@@ -117,14 +114,15 @@ impl NotificationService {
 
                 let check_listener = || UserNotificationListener::Current();
 
-                let ensure_listener = |listener: &mut Option<UserNotificationListener>| -> Result<()> {
-                    if listener.is_none() {
-                        *listener = Some(check_listener().context(
-                            "Windows UserNotificationListener is unavailable in this session",
-                        )?);
-                    }
-                    Ok(())
-                };
+                let ensure_listener =
+                    |listener: &mut Option<UserNotificationListener>| -> Result<()> {
+                        if listener.is_none() {
+                            *listener = Some(check_listener().context(
+                                "Windows UserNotificationListener is unavailable in this session",
+                            )?);
+                        }
+                        Ok(())
+                    };
 
                 let poll = |listener: &UserNotificationListener,
                             last_access: &mut NotificationAccess| {
@@ -177,7 +175,9 @@ impl NotificationService {
                             if visible {
                                 if let Err(error) = ensure_listener(&mut listener) {
                                     last_access = NotificationAccess::Unavailable;
-                                    publish(NotificationEvent::Access(NotificationAccess::Unavailable));
+                                    publish(NotificationEvent::Access(
+                                        NotificationAccess::Unavailable,
+                                    ));
                                     publish(NotificationEvent::Error(format!("{error:#}")));
                                 } else if let Some(current) = listener.as_ref() {
                                     poll(current, &mut last_access);
@@ -260,7 +260,9 @@ impl NotificationService {
                         }
                     }
                     Err(error) => {
-                        let _ = events.send(NotificationEvent::Permission(NotificationAccess::Unavailable));
+                        let _ = events.send(NotificationEvent::Permission(
+                            NotificationAccess::Unavailable,
+                        ));
                         let _ = events.send(NotificationEvent::Error(format!(
                             "notification permission request failed: {error}"
                         )));
@@ -411,7 +413,6 @@ fn notify(hwnd: isize) {
         );
     }
 }
-
 
 #[cfg(test)]
 mod tests {

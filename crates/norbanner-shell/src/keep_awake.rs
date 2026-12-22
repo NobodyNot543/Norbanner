@@ -33,7 +33,9 @@ pub struct Win32ExecutionState;
 impl ExecutionStateSetter for Win32ExecutionState {
     fn set(&mut self, flags: u32) -> Option<u32> {
         // SAFETY: Plain thread flag call on the caller's own thread.
-        let previous = unsafe { SetThreadExecutionState(windows::Win32::System::Power::EXECUTION_STATE(flags)) };
+        let previous = unsafe {
+            SetThreadExecutionState(windows::Win32::System::Power::EXECUTION_STATE(flags))
+        };
         (previous.0 != 0).then_some(previous.0)
     }
 }
@@ -200,7 +202,8 @@ mod tests {
     }
 
     #[test]
-    fn toggling_off_restores_continuous_without_touching_other_flag() -> Result<(), KeepAwakeError> {
+    fn toggling_off_restores_continuous_without_touching_other_flag() -> Result<(), KeepAwakeError>
+    {
         let (mut awake, inner) = mock();
         awake.set_prevent_sleep(true)?;
         awake.set_keep_display_on(true)?;

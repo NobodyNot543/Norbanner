@@ -7,11 +7,11 @@
 
 use windows::Win32::{
     Media::Audio::{
-        Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole,
+        Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture,
+        eConsole,
     },
     System::Com::{CLSCTX_ALL, CoCreateInstance},
 };
-
 
 /// Identifies one quick toggle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -149,8 +149,12 @@ fn mic_endpoint() -> Option<IAudioEndpointVolume> {
     unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        let device = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok()?;
-        device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
+        let device = enumerator
+            .GetDefaultAudioEndpoint(eCapture, eConsole)
+            .ok()?;
+        device
+            .Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+            .ok()
     }
 }
 
@@ -177,16 +181,13 @@ pub fn set_microphone_on(on: bool) -> Result<ToggleValue, String> {
 }
 
 pub fn wifi_value() -> ToggleValue {
-    crate::wifi::radio_state_checked().map_or(ToggleValue::Unavailable, |on| ToggleValue::State {
-        on,
-    })
+    crate::wifi::radio_state_checked()
+        .map_or(ToggleValue::Unavailable, |on| ToggleValue::State { on })
 }
 
 pub fn bluetooth_value() -> ToggleValue {
-    crate::bluetooth::radio_state_checked().map_or(
-        ToggleValue::Unavailable,
-        |on| ToggleValue::State { on },
-    )
+    crate::bluetooth::radio_state_checked()
+        .map_or(ToggleValue::Unavailable, |on| ToggleValue::State { on })
 }
 
 pub fn set_wifi(on: bool) -> Result<ToggleValue, String> {
@@ -211,14 +212,12 @@ pub fn read_states() -> [(ToggleKind, ToggleValue); 5] {
     [
         (ToggleKind::Wifi, wifi_value()),
         (ToggleKind::Bluetooth, bluetooth_value()),
-        (ToggleKind::Microphone, microphone_on().map_or(ToggleValue::Unavailable, |on| {
-            ToggleValue::State { on }
-        })),
-        (ToggleKind::Focus, focus_value()),
         (
-            ToggleKind::WindowsSettings,
-            ToggleValue::SettingsShortcut,
+            ToggleKind::Microphone,
+            microphone_on().map_or(ToggleValue::Unavailable, |on| ToggleValue::State { on }),
         ),
+        (ToggleKind::Focus, focus_value()),
+        (ToggleKind::WindowsSettings, ToggleValue::SettingsShortcut),
     ]
 }
 
@@ -299,5 +298,4 @@ mod tests {
         assert!(!view.active());
         assert_eq!(view.switch_checked(), None);
     }
-
 }

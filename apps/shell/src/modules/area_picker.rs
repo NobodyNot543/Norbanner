@@ -10,25 +10,23 @@ use windows::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, FrameRect,
-            GetMonitorInfoW, HDC, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-            HMONITOR, MonitorFromPoint, PAINTSTRUCT,
+            GetMonitorInfoW, HDC, HMONITOR, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+            MonitorFromPoint, PAINTSTRUCT,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Input::KeyboardAndMouse::{
-                ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT,
-                TrackMouseEvent, VK_ESCAPE, VK_RETURN,
+                ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+                VK_ESCAPE, VK_RETURN,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
-                GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GWLP_USERDATA, IDC_CROSS,
-                LWA_ALPHA, LoadCursorW, RegisterClassW, SetCursor, SetForegroundWindow,
-                SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, SW_SHOW,
-                SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-                WM_DESTROY, WM_KEYDOWN,
-                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
-                WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-                WS_POPUP,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
+                GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, IDC_CROSS,
+                LWA_ALPHA, LoadCursorW, RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+                SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW, SetCursor, SetForegroundWindow,
+                SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, WM_DESTROY, WM_KEYDOWN,
+                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR,
+                WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -74,7 +72,12 @@ impl PickerState {
         let top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
         let right = left + unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
         let bottom = top + unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
-        let virtual_screen = RECT { left, top, right, bottom };
+        let virtual_screen = RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
 
         let class = WNDCLASSW {
             lpfnWndProc: Some(Self::wndproc),
@@ -119,7 +122,8 @@ impl PickerState {
     }
 
     fn bounds(&self) -> RECT {
-        self.capture_monitor.map_or(self.virtual_screen, |(_, rect)| rect)
+        self.capture_monitor
+            .map_or(self.virtual_screen, |(_, rect)| rect)
     }
 
     fn pointer(&self) -> (f32, f32) {
@@ -135,7 +139,10 @@ impl PickerState {
         if self.capture_monitor.is_none() {
             let monitor = unsafe {
                 MonitorFromPoint(
-                    POINT { x: x as i32, y: y as i32 },
+                    POINT {
+                        x: x as i32,
+                        y: y as i32,
+                    },
                     MONITOR_DEFAULTTONEAREST,
                 )
             };
@@ -152,8 +159,7 @@ impl PickerState {
             self.capture_monitor = Some((monitor, info.rcMonitor));
         }
 
-        let too_small =
-            self.selection.w < MIN_SELECTION || self.selection.h < MIN_SELECTION;
+        let too_small = self.selection.w < MIN_SELECTION || self.selection.h < MIN_SELECTION;
         let near_edge = (x - self.selection.x).abs() <= 14.0
             || (x - self.selection.right()).abs() <= 14.0
             || (y - self.selection.y).abs() <= 14.0
@@ -178,12 +184,17 @@ impl PickerState {
         let height = (bounds.bottom - bounds.top).max(1) as f32;
         self.selection.w = self.selection.w.clamp(0.0, width);
         self.selection.h = self.selection.h.clamp(0.0, height);
-        self.selection.x = self.selection.x.clamp(left, left + width - self.selection.w);
+        self.selection.x = self
+            .selection
+            .x
+            .clamp(left, left + width - self.selection.w);
         self.selection.y = self.selection.y.clamp(top, top + height - self.selection.h);
     }
 
     fn drag_to(&mut self, x: f32, y: f32) {
-        let Some((start_x, start_y)) = self.drag_start else { return };
+        let Some((start_x, start_y)) = self.drag_start else {
+            return;
+        };
         match self.grab {
             Grab::Create => {
                 let bounds = self.bounds();
@@ -191,12 +202,8 @@ impl PickerState {
                 let y2 = y.clamp(bounds.top as f32, bounds.bottom as f32);
                 let sx = start_x.clamp(bounds.left as f32, bounds.right as f32);
                 let sy = start_y.clamp(bounds.top as f32, bounds.bottom as f32);
-                self.selection = Rect::new(
-                    sx.min(x2),
-                    sy.min(y2),
-                    (x2 - sx).abs(),
-                    (y2 - sy).abs(),
-                );
+                self.selection =
+                    Rect::new(sx.min(x2), sy.min(y2), (x2 - sx).abs(), (y2 - sy).abs());
             }
             Grab::Move(offset_x, offset_y) => {
                 self.selection.x = x - offset_x;
@@ -216,10 +223,16 @@ impl PickerState {
                 let mut top = old.y;
                 let mut right = old.right();
                 let mut bottom = old.bottom();
-                if near_left { left = x.min(right - MIN_SELECTION); }
-                else if near_right { right = x.max(left + MIN_SELECTION); }
-                if near_top { top = y.min(bottom - MIN_SELECTION); }
-                else if near_bottom { bottom = y.max(top + MIN_SELECTION); }
+                if near_left {
+                    left = x.min(right - MIN_SELECTION);
+                } else if near_right {
+                    right = x.max(left + MIN_SELECTION);
+                }
+                if near_top {
+                    top = y.min(bottom - MIN_SELECTION);
+                } else if near_bottom {
+                    bottom = y.max(top + MIN_SELECTION);
+                }
                 self.selection = Rect::new(left, top, right - left, bottom - top);
                 self.clamp_to_monitor();
             }
@@ -252,9 +265,7 @@ impl PickerState {
             bottom: self.virtual_screen.bottom - self.virtual_screen.top,
         };
         unsafe {
-            let background = CreateSolidBrush(
-                COLORREF(0x00202024),
-            );
+            let background = CreateSolidBrush(COLORREF(0x00202024));
             let _ = FillRect(dc, &bounds, background);
             let _ = DeleteObject(background.into());
 
@@ -265,9 +276,7 @@ impl PickerState {
                     right: (self.selection.right() - self.virtual_screen.left as f32) as i32,
                     bottom: (self.selection.bottom() - self.virtual_screen.top as f32) as i32,
                 };
-                let outline = CreateSolidBrush(
-                    COLORREF(0x00E7C56A),
-                );
+                let outline = CreateSolidBrush(COLORREF(0x00E7C56A));
                 let _ = FrameRect(dc, &selected, outline);
                 let _ = DeleteObject(outline.into());
             }
@@ -314,11 +323,12 @@ impl PickerState {
         }
 
         let selected = if self.confirmed {
-            self.capture_monitor.map(|(monitor, monitor_rect)| RegionSelection {
-                monitor: monitor.0 as isize,
-                monitor_rect,
-                rect: self.selection,
-            })
+            self.capture_monitor
+                .map(|(monitor, monitor_rect)| RegionSelection {
+                    monitor: monitor.0 as isize,
+                    monitor_rect,
+                    rect: self.selection,
+                })
         } else {
             None
         };
@@ -345,11 +355,15 @@ impl PickerState {
                     hwndTrack: hwnd,
                     dwHoverTime: 0,
                 };
-                unsafe { let _ = TrackMouseEvent(&mut track); }
+                unsafe {
+                    let _ = TrackMouseEvent(&mut track);
+                }
                 if state.drag_start.is_some() {
                     let (x, y) = state.pointer();
                     state.drag_to(x, y);
-                    unsafe { let _ = InvalidateRect(Some(hwnd), None, false); }
+                    unsafe {
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
                 }
                 LRESULT(0)
             }
@@ -376,22 +390,30 @@ impl PickerState {
             }
             WM_RBUTTONDOWN => {
                 state.cancel();
-                unsafe { let _ = DestroyWindow(hwnd); }
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
                 LRESULT(0)
             }
             WM_KEYDOWN if wparam.0 as u32 == VK_ESCAPE.0 as u32 => {
                 state.cancel();
-                unsafe { let _ = DestroyWindow(hwnd); }
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
                 LRESULT(0)
             }
             WM_KEYDOWN if wparam.0 as u32 == VK_RETURN.0 as u32 => {
                 state.confirm();
-                unsafe { let _ = DestroyWindow(hwnd); }
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
                 LRESULT(0)
             }
             WM_SETCURSOR => {
                 if let Ok(cursor) = unsafe { LoadCursorW(None, IDC_CROSS) } {
-                    unsafe { SetCursor(Some(cursor)); }
+                    unsafe {
+                        SetCursor(Some(cursor));
+                    }
                 }
                 LRESULT(1)
             }
@@ -399,7 +421,9 @@ impl PickerState {
                 let mut paint = PAINTSTRUCT::default();
                 let dc = unsafe { BeginPaint(hwnd, &mut paint) };
                 state.paint(dc);
-                unsafe { let _ = EndPaint(hwnd, &paint); }
+                unsafe {
+                    let _ = EndPaint(hwnd, &paint);
+                }
                 LRESULT(0)
             }
             WM_DESTROY => {

@@ -20,18 +20,17 @@ use windows::{
         Foundation::{HWND, LPARAM, WPARAM},
         Graphics::Gdi::HMONITOR,
         Media::MediaFoundation::{
-            MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL,
-            MFShutdown, MFStartup, MFSTARTUP_FULL, MF_VERSION, MF_MT_AVG_BITRATE,
-            MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE,
-            MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MFMediaType_Video,
+            IMFSinkWriter, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
+            MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
+            MF_VERSION, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
+            MFCreateSinkWriterFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFShutdown, MFStartup,
             MFVideoFormat_H264, MFVideoFormat_RGB32, MFVideoInterlace_Progressive,
-            IMFSinkWriter,
         },
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
             Threading::GetCurrentThreadId,
         },
-        UI::WindowsAndMessaging::{PeekMessageW, PM_NOREMOVE, PostThreadMessageW, WM_QUIT},
+        UI::WindowsAndMessaging::{PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_QUIT},
     },
     core::PCWSTR,
 };
@@ -126,7 +125,9 @@ impl RecorderController {
             bail!("a screen recording is already active");
         }
         if let Some(worker) = self.worker.take() {
-            worker.join().map_err(|_| anyhow!("previous recorder worker panicked"))?;
+            worker
+                .join()
+                .map_err(|_| anyhow!("previous recorder worker panicked"))?;
         }
 
         let output = default_output_path()?;
@@ -150,8 +151,7 @@ impl RecorderController {
         let spawned = thread::Builder::new()
             .name("norbanner-screen-recorder".into())
             .spawn(move || {
-                let com_status =
-                    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                let com_status = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
                 if com_status.is_err() {
                     let _ = updates.send(RecorderSnapshot {
                         status: RecorderStatus::Failed,
@@ -403,8 +403,12 @@ fn run_recording(
                 return Ok((Duration::ZERO, 0));
             };
             let monitor = HMONITOR(selected.monitor as *mut std::ffi::c_void);
-            let left = (selected.rect.x - selected.monitor_rect.left as f32).round().max(0.0) as u32;
-            let top = (selected.rect.y - selected.monitor_rect.top as f32).round().max(0.0) as u32;
+            let left = (selected.rect.x - selected.monitor_rect.left as f32)
+                .round()
+                .max(0.0) as u32;
+            let top = (selected.rect.y - selected.monitor_rect.top as f32)
+                .round()
+                .max(0.0) as u32;
             let width = selected.rect.w.round().max(0.0) as u32 & !1;
             let height = selected.rect.h.round().max(0.0) as u32 & !1;
             if width < 2 || height < 2 {
@@ -485,8 +489,7 @@ fn run_recording(
         } else {
             frame.pixels_fitted(source_size)?
         };
-        let (left, top, width, height) =
-            crop.unwrap_or((0, 0, output_width, output_height));
+        let (left, top, width, height) = crop.unwrap_or((0, 0, output_width, output_height));
         pixels = crop_bgra(
             &pixels,
             source_size.width,
@@ -519,10 +522,15 @@ fn run_recording(
         }
     }
 
-    let pause_state = timeline.lock().map(|state| {
-        state.total_paused
-            + state.paused_since.map_or(Duration::ZERO, |started| started.elapsed())
-    }).unwrap_or_default();
+    let pause_state = timeline
+        .lock()
+        .map(|state| {
+            state.total_paused
+                + state
+                    .paused_since
+                    .map_or(Duration::ZERO, |started| started.elapsed())
+        })
+        .unwrap_or_default();
     if let Some(start) = origin {
         final_elapsed = Instant::now()
             .saturating_duration_since(start)
@@ -549,8 +557,12 @@ fn crop_bgra(
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>> {
-    if left.checked_add(width).is_none_or(|right| right > source_width)
-        || top.checked_add(height).is_none_or(|bottom| bottom > source_height)
+    if left
+        .checked_add(width)
+        .is_none_or(|right| right > source_width)
+        || top
+            .checked_add(height)
+            .is_none_or(|bottom| bottom > source_height)
     {
         bail!("the selected region no longer fits the captured monitor");
     }
@@ -589,7 +601,9 @@ impl MediaFoundation {
 
 impl Drop for MediaFoundation {
     fn drop(&mut self) {
-        unsafe { let _ = MFShutdown(); }
+        unsafe {
+            let _ = MFShutdown();
+        }
     }
 }
 
@@ -605,9 +619,7 @@ impl SinkWriter {
         let foundation = MediaFoundation::start()?;
         let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
         wide.push(0);
-        let writer = unsafe {
-            MFCreateSinkWriterFromURL(PCWSTR(wide.as_ptr()), None, None)?
-        };
+        let writer = unsafe { MFCreateSinkWriterFromURL(PCWSTR(wide.as_ptr()), None, None)? };
 
         let output_type = unsafe { MFCreateMediaType()? };
         unsafe {

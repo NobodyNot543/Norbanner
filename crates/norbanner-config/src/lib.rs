@@ -1106,10 +1106,14 @@ impl Config {
         self.control_center.offset_y = self.control_center.offset_y.clamp(0.0, 600.0);
         self.control_center.open_delay = self.control_center.open_delay.clamp(180, 1200);
         self.control_center.hide_delay = self.control_center.hide_delay.clamp(400, 2500);
-        if !["topLeft", "topRight", "bottomLeft", "bottomRight"].contains(&self.control_center.corner.as_str()) {
+        if !["topLeft", "topRight", "bottomLeft", "bottomRight"]
+            .contains(&self.control_center.corner.as_str())
+        {
             self.control_center.corner = "bottomRight".into();
         }
-        if !["glassDark", "glassLight", "white", "neon", "liquidDark"].contains(&self.control_center.style.as_str()) {
+        if !["glassDark", "glassLight", "white", "neon", "liquidDark"]
+            .contains(&self.control_center.style.as_str())
+        {
             self.control_center.style = "liquidDark".into();
         }
         self.bar.workspaces.shown = self.bar.workspaces.shown.clamp(1, 20);

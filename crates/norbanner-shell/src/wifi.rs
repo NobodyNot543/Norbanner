@@ -121,12 +121,12 @@ pub fn set_radio_checked(on: bool) -> Result<bool, String> {
         .join()
         .map_err(|e| e.to_string())?;
     if status != RadioAccessStatus::Allowed {
-        return Err(format!("Wi-Fi radio change not allowed (status {})", status.0));
+        return Err(format!(
+            "Wi-Fi radio change not allowed (status {})",
+            status.0
+        ));
     }
-    let actual = radio
-        .State()
-        .map_err(|e| e.to_string())?
-        == target;
+    let actual = radio.State().map_err(|e| e.to_string())? == target;
     if actual != on {
         return Err("Wi-Fi radio state did not change".to_string());
     }
