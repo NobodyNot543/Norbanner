@@ -1,32 +1,57 @@
-//! Independent floating Quick Actions and Notification Center panels.
+//! Independent floating Quick Actions, Notification Center and Screen Recorder panels.
 use norbanner_core::geom::Rect;
 use norbanner_shell::quick_toggles::{ToggleKind, ToggleValue};
-use crate::{actions::Action, render::paint::TextStyle, state::SystemState, ui::Ui};
+
+use crate::{
+    actions::Action,
+    render::paint::TextStyle,
+    screen_recorder::{RecorderSource, RecorderStatus},
+    state::SystemState,
+    ui::Ui,
+};
 
 /// Trigger and panel bounds in logical monitor coordinates.
-pub fn regions(size: (f32, f32)) -> ((Rect, Rect), (Rect, Rect)) {
+pub fn regions(
+    size: (f32, f32),
+) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
     let (w, h) = size;
     let margin = 18.0;
     let trigger_w = 42.0;
     let trigger_h = 34.0;
     let panel_w = (w - margin * 2.0).min(320.0).max(120.0);
     let available = (h - margin * 2.0 - trigger_h - 32.0).max(180.0);
-    let panel_h = (available * 0.48).min(330.0);
+    let quick_h = 330.0_f32.min(available * 0.48);
+    let notice_h = 300.0_f32.min(available * 0.48);
+
     let quick_panel = Rect::new(
         (w - panel_w - margin).max(margin),
-        (h - panel_h - margin).max(margin),
+        (h - quick_h - margin).max(margin),
         panel_w,
-        panel_h,
+        quick_h,
     );
     let notice_panel = Rect::new(
         (w - panel_w - margin).max(margin),
         margin + trigger_h + 8.0,
         panel_w,
-        panel_h.min(300.0),
+        notice_h,
+    );
+    let recorder_w = (w - margin * 2.0).min(300.0).max(120.0);
+    let recorder_h = 190.0_f32.min((h - margin * 2.0 - trigger_h - 8.0).max(120.0));
+    let recorder_panel = Rect::new(
+        margin,
+        (h - margin - trigger_h - 8.0 - recorder_h).max(margin),
+        recorder_w,
+        recorder_h,
     );
     let quick_trigger = Rect::new(w - trigger_w - margin, h - trigger_h - margin, trigger_w, trigger_h);
     let notice_trigger = Rect::new(w - trigger_w - margin, margin, trigger_w, trigger_h);
-    ((quick_trigger, quick_panel), (notice_trigger, notice_panel))
+    let recorder_trigger = Rect::new(margin, h - trigger_h - margin, trigger_w, trigger_h);
+
+    (
+        (quick_trigger, quick_panel),
+        (notice_trigger, notice_panel),
+        (recorder_trigger, recorder_panel),
+    )
 }
 
 fn draw_tile(
@@ -136,13 +161,7 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
         Rect::new(rect.x + pad, keep_y, half_w, tile_h),
         '☾',
         "Prevent sleep",
-        if state.keep_awake_failed {
-            "FAILED · RETRY"
-        } else if state.keep_awake.prevent_sleep {
-            "ON"
-        } else {
-            "OFF"
-        },
+        if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" },
         state.keep_awake.prevent_sleep,
         true,
         Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep),
@@ -152,13 +171,7 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
         Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h),
         '▣',
         "Display on",
-        if state.keep_awake_failed {
-            "FAILED · RETRY"
-        } else if state.keep_awake.keep_display_on {
-            "ON"
-        } else {
-            "OFF"
-        },
+        if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" },
         state.keep_awake.keep_display_on,
         true,
         Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on),
@@ -180,6 +193,150 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
     draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step, half_w, controls_h), ToggleKind::Microphone, '●', "Microphone", state);
     draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y + row_step, half_w, controls_h), ToggleKind::Focus, '◐', "Focus", state);
     draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step * 2.0, inner_w, controls_h), ToggleKind::WindowsSettings, '⚙', "Windows Settings", state);
+
+    ui.p.opacity = previous_opacity;
+}
+
+fn draw_recorder_panel(
+    ui: &mut Ui<'_, '_>,
+    rect: Rect,
+    progress: f32,
+    state: &crate::screen_recorder::RecorderSnapshot,
+) {
+    let pal = *ui.pal;
+    let t = *ui.t;
+    let previous_opacity = ui.p.opacity;
+    ui.p.opacity = previous_opacity * progress.clamp(0.0, 1.0);
+    let radius = t.rounding.large_increased;
+    let pad = 12.0;
+    let inner_w = (rect.w - pad * 2.0).max(1.0);
+
+    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.28), 18.0);
+    ui.p.rect(rect, radius, pal.surface_container_high.fade(0.97));
+    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.72));
+    ui.p.text(
+        "Screen Recorder",
+        Rect::new(rect.x + pad, rect.y + 9.0, inner_w, 22.0),
+        TextStyle::new(t.font.normal).weight(700.0),
+        pal.on_surface,
+    );
+    ui.p.rect(
+        Rect::new(rect.x + pad, rect.y + 36.0, inner_w, 1.0),
+        0.5,
+        pal.outline_variant.fade(0.5),
+    );
+
+    let status_y = rect.y + 44.0;
+    let elapsed = state.elapsed.as_secs();
+    let time = format!("{:02}:{:02}", elapsed / 60, elapsed % 60);
+    let (status_text, status_color) = match state.status {
+        RecorderStatus::Idle => ("READY".to_string(), pal.on_surface_variant),
+        RecorderStatus::Starting => ("STARTING CAPTURE…".to_string(), pal.primary),
+        RecorderStatus::Recording => (format!("● REC  {time}"), pal.error),
+        RecorderStatus::Paused => (format!("PAUSED  {time}"), pal.primary),
+        RecorderStatus::Finalizing => ("FINALIZING MP4…".to_string(), pal.primary),
+        RecorderStatus::Completed => (format!("SAVED  {time}"), pal.primary),
+        RecorderStatus::Failed => ("RECORDING FAILED".to_string(), pal.error),
+    };
+    ui.p.text(
+        &status_text,
+        Rect::new(rect.x + pad, status_y, inner_w, 18.0),
+        TextStyle::new(t.font.small).weight(700.0),
+        status_color,
+    );
+
+    let button_y = rect.y + 75.0;
+    let gap = 7.0;
+    let button_w = ((inner_w - gap * 2.0) / 3.0).max(1.0);
+    let button_h = 34.0;
+
+    if matches!(
+        state.status,
+        RecorderStatus::Idle | RecorderStatus::Completed | RecorderStatus::Failed
+    ) {
+        for (index, (label, source)) in [
+            ("Screen", RecorderSource::Display),
+            ("Window", RecorderSource::Window),
+            ("Region", RecorderSource::Region),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let button = Rect::new(
+                rect.x + pad + index as f32 * (button_w + gap),
+                button_y,
+                button_w,
+                button_h,
+            );
+            ui.p.rect(button, 8.0, pal.surface_container);
+            ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
+            let _ = ui.button(button, 8.0, pal.primary, Action::ScreenRecorderStart(source));
+            ui.p.text(
+                label,
+                Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0),
+                TextStyle::new(t.font.small * 0.88).weight(650.0),
+                pal.on_surface,
+            );
+        }
+    } else if matches!(state.status, RecorderStatus::Recording | RecorderStatus::Paused) {
+        let controls = if state.status == RecorderStatus::Recording {
+            [
+                ("Pause", Action::ScreenRecorderPause),
+                ("Stop", Action::ScreenRecorderStop),
+            ]
+        } else {
+            [
+                ("Resume", Action::ScreenRecorderResume),
+                ("Stop", Action::ScreenRecorderStop),
+            ]
+        };
+        let control_w = ((inner_w - gap) / 2.0).max(1.0);
+        for (index, (label, action)) in controls.into_iter().enumerate() {
+            let button = Rect::new(
+                rect.x + pad + index as f32 * (control_w + gap),
+                button_y,
+                control_w,
+                button_h,
+            );
+            ui.p.rect(button, 8.0, pal.surface_container);
+            ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
+            let _ = ui.button(button, 8.0, pal.primary, action);
+            ui.p.text(
+                label,
+                Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0),
+                TextStyle::new(t.font.small * 0.9).weight(650.0),
+                pal.on_surface,
+            );
+        }
+    }
+
+    let detail_y = rect.y + 119.0;
+    if let Some(error) = state.error.as_deref() {
+        ui.p.text(
+            error,
+            Rect::new(rect.x + pad, detail_y, inner_w, (rect.bottom() - detail_y - 8.0).max(16.0)),
+            TextStyle::new(t.font.small * 0.82).wrap(),
+            pal.error,
+        );
+    } else if let Some(output) = state.output.as_ref() {
+        let name = output.file_name().map_or_else(
+            || output.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        ui.p.text(
+            &name,
+            Rect::new(rect.x + pad, detail_y, inner_w, 30.0),
+            TextStyle::new(t.font.small * 0.82).wrap(),
+            pal.on_surface_variant,
+        );
+    } else {
+        ui.p.text(
+            "MP4 · H.264 · 30 FPS",
+            Rect::new(rect.x + pad, detail_y, inner_w, 20.0),
+            TextStyle::new(t.font.small * 0.82),
+            pal.on_surface_variant,
+        );
+    }
 
     ui.p.opacity = previous_opacity;
 }
@@ -215,20 +372,26 @@ fn draw_notifications_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32) {
     ui.p.opacity = previous_opacity;
 }
 
-/// Draws both triggers and their independent floating panels.
+/// Draws all three triggers and their independent floating panels.
 pub fn draw(
     ui: &mut Ui<'_, '_>,
     quick_progress: f32,
     notice_progress: f32,
+    recorder_progress: f32,
     size: (f32, f32),
     state: &SystemState,
 ) {
-    let ((quick_trigger, quick_panel), (notice_trigger, notice_panel)) = regions(size);
+    let (
+        (quick_trigger, quick_panel),
+        (notice_trigger, notice_panel),
+        (recorder_trigger, recorder_panel),
+    ) = regions(size);
     let pal = *ui.pal;
     let t = *ui.t;
     let radius = t.rounding.large_increased;
     let subtitle = TextStyle::new(t.font.small);
-    let trigger = |ui: &mut Ui<'_, '_>, rect: Rect, glyph: char, label: &str| {
+
+    let trigger = |ui: &mut Ui<'_, '_>, rect: Rect, glyph: char, label: &str, label_left: bool| {
         ui.p.rect(rect, radius, pal.surface_container_high.fade(0.94));
         ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.55));
         if ui.hovered(rect) {
@@ -236,16 +399,21 @@ pub fn draw(
         }
         let (x, y) = rect.center();
         ui.p.icon(glyph, x, y, t.icon.medium, 1.0, pal.on_surface);
-        ui.p.text(label, Rect::new(rect.x - 66.0, rect.y + 8.0, 60.0, 18.0), subtitle, pal.on_surface_variant);
+        let label_x = if label_left { rect.x - 66.0 } else { rect.x + rect.w + 6.0 };
+        ui.p.text(label, Rect::new(label_x, rect.y + 8.0, 60.0, 18.0), subtitle, pal.on_surface_variant);
     };
-    trigger(ui, quick_trigger, '⚙', "Quick");
-    trigger(ui, notice_trigger, '◉', "Alerts");
+    trigger(ui, quick_trigger, '⚙', "Quick", true);
+    trigger(ui, notice_trigger, '◉', "Alerts", true);
+    trigger(ui, recorder_trigger, '●', "Record", false);
 
     if quick_progress > 0.001 {
         draw_quick_panel(ui, quick_panel, quick_progress, state);
     }
     if notice_progress > 0.001 {
         draw_notifications_panel(ui, notice_panel, notice_progress);
+    }
+    if recorder_progress > 0.001 {
+        draw_recorder_panel(ui, recorder_panel, recorder_progress, &state.recorder);
     }
 }
 
@@ -255,8 +423,9 @@ mod tests {
 
     #[test]
     fn floating_panels_remain_inside_a_regular_monitor() {
-        let ((quick_trigger, quick), (notice_trigger, notices)) = regions((1920.0, 1080.0));
-        for rect in [quick_trigger, quick, notice_trigger, notices] {
+        let ((quick_trigger, quick), (notice_trigger, notices), (record_trigger, recorder)) =
+            regions((1920.0, 1080.0));
+        for rect in [quick_trigger, quick, notice_trigger, notices, record_trigger, recorder] {
             assert!(rect.x >= 0.0 && rect.y >= 0.0);
             assert!(rect.right() <= 1920.0 && rect.bottom() <= 1080.0);
         }
@@ -264,7 +433,13 @@ mod tests {
 
     #[test]
     fn panels_do_not_overlap_on_short_monitors() {
-        let ((_, quick), (_, notices)) = regions((1280.0, 540.0));
+        let ((_, quick), (_, notices), (_, recorder)) = regions((1280.0, 540.0));
         assert!(notices.bottom() <= quick.y);
+        assert!(recorder.right() < quick.x);
+        assert!(recorder.bottom() < recorder_trigger_top(540.0));
+    }
+
+    fn recorder_trigger_top(height: f32) -> f32 {
+        height - 18.0 - 34.0
     }
 }

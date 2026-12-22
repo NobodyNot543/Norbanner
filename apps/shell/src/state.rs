@@ -260,6 +260,8 @@ pub struct SystemState {
     pub keep_awake: norbanner_shell::keep_awake::KeepAwakeState,
     /// The most recent Keep Awake system call failed.
     pub keep_awake_failed: bool,
+    /// Latest Screen Recorder lifecycle and progress.
+    pub recorder: crate::screen_recorder::RecorderSnapshot,
     /// The charger was just plugged in (`true`) or out, and when: the
     /// battery's short animation and notice. Only real changes set it.
     pub plug: Option<(bool, Instant)>,

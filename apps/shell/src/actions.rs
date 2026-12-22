@@ -15,6 +15,14 @@ pub enum Action {
     KeepAwakeDisplay(bool),
     /// Changes a Quick Actions control or opens its associated settings page.
     QuickToggle(norbanner_shell::quick_toggles::ToggleKind),
+    /// Starts a Windows Graphics Capture recording from the chosen source.
+    ScreenRecorderStart(crate::screen_recorder::RecorderSource),
+    /// Pauses the current screen recording.
+    ScreenRecorderPause,
+    /// Resumes a paused screen recording.
+    ScreenRecorderResume,
+    /// Stops capture and finalizes the MP4 file.
+    ScreenRecorderStop,
     ToggleDashboard,
     /// Switches the dashboard category.
     DashboardPage(crate::modules::dashboard::Page),

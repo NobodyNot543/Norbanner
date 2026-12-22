@@ -25,7 +25,7 @@ use windows::{
                 GetMessageW, GetWindowLongPtrW, GWLP_USERDATA, IDC_CROSS, InvalidateRect,
                 LWA_ALPHA, LoadCursorW, RegisterClassW, SetForegroundWindow,
                 SetLayeredWindowAttributes,
-                SetWindowLongPtrW, ShowWindow, SW_SHOWNOACTIVATE, WM_DESTROY, WM_KEYDOWN,
+                SetWindowLongPtrW, ShowWindow, SW_SHOW, WM_DESTROY, WM_KEYDOWN,
                 WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
                 WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
                 WS_POPUP,
@@ -284,7 +284,8 @@ impl PickerState {
     fn run(&mut self) -> Result<Option<RegionSelection>, windows::core::Error> {
         unsafe {
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, self as *mut Self as isize);
-            ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            ShowWindow(self.hwnd, SW_SHOW);
+            let _ = SetForegroundWindow(self.hwnd);
             SetCapture(self.hwnd);
         }
 

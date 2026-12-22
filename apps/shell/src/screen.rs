@@ -335,8 +335,10 @@ pub struct Screen {
     /// Independent floating panels activated by their own hover regions.
     pub quick_actions: Drawer,
     pub notifications: Drawer,
+    pub recorder: Drawer,
     pub quick_activation: crate::modules::panel_activation::PanelActivation,
     pub notification_activation: crate::modules::panel_activation::PanelActivation,
+    pub recorder_activation: crate::modules::panel_activation::PanelActivation,
     /// The dashboard was opened by a shortcut or click, not hover: it stays
     /// until the pointer has been over it and left.
     pub dashboard_pinned: bool,
@@ -540,8 +542,10 @@ impl Screen {
             folder: Drawer::default(),
             quick_actions: Drawer::default(),
             notifications: Drawer::default(),
+            recorder: Drawer::default(),
             quick_activation: crate::modules::panel_activation::PanelActivation::default(),
             notification_activation: crate::modules::panel_activation::PanelActivation::default(),
+            recorder_activation: crate::modules::panel_activation::PanelActivation::default(),
             window_app: None,
             dashboard_pinned: false,
             session_pinned: false,
@@ -647,8 +651,10 @@ impl Screen {
             self.folder.set(false, anim_scale, now);
             self.quick_actions.set(false, anim_scale, now);
             self.notifications.set(false, anim_scale, now);
+            self.recorder.set(false, anim_scale, now);
             self.quick_activation.close();
             self.notification_activation.close();
+            self.recorder_activation.close();
         } else if self.hidden {
             // SAFETY: Shows our own window again without focusing it.
             unsafe {
@@ -677,6 +683,7 @@ impl Screen {
             &self.folder,
             &self.quick_actions,
             &self.notifications,
+            &self.recorder,
         ]
         .iter()
         .any(|drawer| drawer.wanted)
@@ -699,6 +706,7 @@ impl Screen {
             || self.folder.animating(now)
             || self.quick_actions.animating(now)
             || self.notifications.animating(now)
+            || self.recorder.animating(now)
             || self.dash_state.animating(now)
             || self.bar_width.animating(now)
             || self.fullscreen.animating(now)
@@ -1403,6 +1411,7 @@ impl Screen {
             .or_else(|| self.desk_ghost.clone());
         let quick_progress = self.quick_actions.progress(now);
         let notifications_progress = self.notifications.progress(now);
+        let recorder_progress = self.recorder.progress(now);
         let only = in_parts.then_some(parts.as_slice());
         gpu.frame(&mut self.surface, &blob_scene, 96.0 * s, only, |p| {
             p.glass = glass;
@@ -1569,6 +1578,7 @@ impl Screen {
                 &mut ui,
                 quick_progress,
                 notifications_progress,
+                recorder_progress,
                 placements.size,
                 state,
             );

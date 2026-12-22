@@ -1188,6 +1188,8 @@ pub struct App {
     /// Keeps the shell's main thread awake while the user requests it.
     /// The service restores normal execution state when App is dropped.
     keep_awake: norbanner_shell::keep_awake::KeepAwake,
+    /// Owns the WGC/MF worker and finalizes active recordings on shutdown.
+    recorder: crate::screen_recorder::RecorderController,
     audio: Option<AudioWatch>,
     _network: Option<NetworkWatch>,
     bluetooth: Option<bluetooth::Monitor>,
@@ -1422,6 +1424,7 @@ impl App {
             launcher: LauncherState::default(),
             session: SessionState::default(),
             keep_awake: norbanner_shell::keep_awake::KeepAwake::new(),
+            recorder: crate::screen_recorder::RecorderController::new(control.0 as isize),
             audio: AudioWatch::new(control.0 as isize, WM_AUDIO),
             _network: NetworkWatch::new(control.0 as isize, WM_NETWORK),
             bluetooth: bluetooth::Monitor::new(control.0 as isize, WM_BLUETOOTH).ok(),
@@ -4694,6 +4697,65 @@ impl App {
                     ToggleValue::State { .. } | ToggleValue::Unavailable => {}
                 }
             }
+            Action::ScreenRecorderStart(source) => {
+                let target = match source {
+                    crate::screen_recorder::RecorderSource::Display => self
+                        .pointer_screen()
+                        .and_then(|index| self.screens.get(index))
+                        .or_else(|| self.screens.first())
+                        .map_or(0, |screen| screen.monitor),
+                    crate::screen_recorder::RecorderSource::Window => unsafe {
+                        GetForegroundWindow().0 as isize
+                    },
+                    crate::screen_recorder::RecorderSource::Region => 0,
+                };
+                match self.recorder.start(source, target) {
+                    Ok(output) => {
+                        self.state.recorder = crate::screen_recorder::RecorderSnapshot {
+                            status: crate::screen_recorder::RecorderStatus::Starting,
+                            source,
+                            output: Some(output),
+                            ..Default::default()
+                        };
+                    }
+                    Err(error) => {
+                        norbanner_shell::log::line(&format!("screen recorder: {error:#}"));
+                        self.state.recorder = crate::screen_recorder::RecorderSnapshot {
+                            status: crate::screen_recorder::RecorderStatus::Failed,
+                            source,
+                            error: Some(format!("{error:#}")),
+                            ..Default::default()
+                        };
+                    }
+                }
+                self.mark_all_dirty();
+            }
+            Action::ScreenRecorderPause => {
+                if self.state.recorder.status == crate::screen_recorder::RecorderStatus::Recording {
+                    self.recorder.pause();
+                    self.state.recorder.status = crate::screen_recorder::RecorderStatus::Paused;
+                    self.mark_all_dirty();
+                }
+            }
+            Action::ScreenRecorderResume => {
+                if self.state.recorder.status == crate::screen_recorder::RecorderStatus::Paused {
+                    self.recorder.resume();
+                    self.state.recorder.status = crate::screen_recorder::RecorderStatus::Recording;
+                    self.mark_all_dirty();
+                }
+            }
+            Action::ScreenRecorderStop => {
+                if matches!(
+                    self.state.recorder.status,
+                    crate::screen_recorder::RecorderStatus::Starting
+                        | crate::screen_recorder::RecorderStatus::Recording
+                        | crate::screen_recorder::RecorderStatus::Paused
+                ) {
+                    self.recorder.stop();
+                    self.state.recorder.status = crate::screen_recorder::RecorderStatus::Finalizing;
+                    self.mark_all_dirty();
+                }
+            }
             Action::ToggleDashboard => self.toggle_dashboard(),
             Action::DashboardPage(page) => {
                 let Some(i) = self.pointer_screen() else {
@@ -6615,6 +6677,10 @@ impl App {
 
     fn receive_work(&mut self) {
         let now = Instant::now();
+        for snapshot in self.recorder.drain_updates() {
+            self.state.recorder = snapshot;
+            self.mark_all_dirty();
+        }
         while let Ok(work) = self.work_rx.try_recv() {
             match work {
                 Work::QuickToggles(values) => {
@@ -7270,14 +7336,16 @@ impl App {
             if screen.is_fullscreen {
                 continue;
             }
-            let ((quick_trigger, quick_panel), (notice_trigger, notice_panel)) =
+            let ((quick_trigger, quick_panel), (notice_trigger, notice_panel), (record_trigger, record_panel)) =
                 crate::modules::floating_panels::regions(p.size);
             let hide_delay = Duration::from_millis(420);
             let point = pointer.unwrap_or((-1.0, -1.0));
             screen.quick_activation.update(point, quick_trigger, quick_panel, now, hide_delay);
             screen.notification_activation.update(point, notice_trigger, notice_panel, now, hide_delay);
+            screen.recorder_activation.update(point, record_trigger, record_panel, now, hide_delay);
             let quick_visible = screen.quick_activation.visible();
             let notice_visible = screen.notification_activation.visible();
+            let recorder_visible = screen.recorder_activation.visible();
             if quick_visible != screen.quick_actions.wanted {
                 screen.quick_actions.set(quick_visible, scale, now);
                 if quick_visible
@@ -7289,6 +7357,10 @@ impl App {
             }
             if notice_visible != screen.notifications.wanted {
                 screen.notifications.set(notice_visible, scale, now);
+                screen.dirty = true;
+            }
+            if recorder_visible != screen.recorder.wanted {
+                screen.recorder.set(recorder_visible, scale, now);
                 screen.dirty = true;
             }
             // Dashboard: the edge it opens from, and the drawer itself.
