@@ -177,7 +177,7 @@ fn draw_control_center(
     ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(border_alpha));
 
     let header_y = rect.y + 12.0;
-    ui.p.icon(icons::TUNE, rect.x + pad + 9.0, header_y + 11.0, 18.0, 0.0, pal.primary);
+    ui.p.icon(icons::SETTINGS, rect.x + pad + 9.0, header_y + 11.0, 18.0, 0.0, pal.primary);
     ui.p.text("Control Center", Rect::new(rect.x + pad + 28.0, header_y, inner_w - 30.0, 24.0),
         TextStyle::new(t.font.normal * 1.02).weight(750.0), pal.on_surface);
     ui.p.rect(Rect::new(rect.x + pad, rect.y + 43.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.42));
@@ -601,76 +601,75 @@ fn draw_recorder_panel(
     ui.p.opacity = previous_opacity;
 }
 
-/// Draws all three triggers and their independent floating panels.
+/// Draws the unified Control Center and the independent Notification Center.
 pub fn draw(
     ui: &mut Ui<'_, '_>,
-    quick_progress: f32,
+    control_progress: f32,
     notice_progress: f32,
-    recorder_progress: f32,
     size: (f32, f32),
     state: &SystemState,
-    clips: (Rect, Rect, Rect),
+    clips: (Rect, Rect),
+    config: &norbanner_config::ControlCenter,
 ) {
-    let ((_, quick_panel), (_, notice_panel), (_, recorder_panel)) = regions(size);
-    if quick_progress > 0.001 {
-        let shifted = Rect::new(
-            quick_panel.x + quick_panel.w * (1.0 - quick_progress.clamp(0.0, 1.0)),
-            quick_panel.y,
-            quick_panel.w,
-            quick_panel.h,
-        );
-        draw_clipped_panel(ui, clips.0, |ui| draw_quick_panel(ui, shifted, quick_progress, state));
+    let ((_, control_panel), (_, notice_panel), _) = regions(size, config);
+    if control_progress > 0.001 && config.enabled {
+        let progress = control_progress.clamp(0.0, 1.0);
+        let (left, top) = if config.corner.ends_with("Left") {
+            (control_panel.x - control_panel.w * (1.0 - progress), control_panel.y)
+        } else {
+            (control_panel.x + control_panel.w * (1.0 - progress), control_panel.y)
+        };
+        let shifted = Rect::new(left, top, control_panel.w, control_panel.h);
+        draw_clipped_panel(ui, clips.0, |ui| {
+            draw_control_center(ui, shifted, progress, state, &config.style)
+        });
     }
     if notice_progress > 0.001 {
+        let progress = notice_progress.clamp(0.0, 1.0);
         let shifted = Rect::new(
-            notice_panel.x + notice_panel.w * (1.0 - notice_progress.clamp(0.0, 1.0)),
+            notice_panel.x + notice_panel.w * (1.0 - progress),
             notice_panel.y,
             notice_panel.w,
             notice_panel.h,
         );
         draw_clipped_panel(ui, clips.1, |ui| {
-            draw_notifications_panel(ui, shifted, notice_progress, &state.notifications)
-        });
-    }
-    if recorder_progress > 0.001 {
-        let shifted = Rect::new(
-            recorder_panel.x + recorder_panel.w * (1.0 - recorder_progress.clamp(0.0, 1.0)),
-            recorder_panel.y,
-            recorder_panel.w,
-            recorder_panel.h,
-        );
-        draw_clipped_panel(ui, clips.2, |ui| {
-            draw_recorder_panel(ui, shifted, recorder_progress, &state.recorder)
+            draw_notifications_panel(ui, shifted, progress, &state.notifications)
         });
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn panels_fit_the_monitor_and_use_invisible_edge_zones() {
+    fn control_center_is_corner_anchored_and_fits_the_monitor() {
+        let config = norbanner_config::ControlCenter::default();
         for size in [(1920.0, 1080.0), (1280.0, 540.0), (360.0, 240.0)] {
-            let ((quick_trigger, quick), (notice_trigger, notices), (record_trigger, recorder)) =
-                regions(size);
-            for rect in [quick_trigger, quick, notice_trigger, notices, record_trigger, recorder] {
+            let ((trigger, panel), (notice_trigger, notices), _) = regions(size, &config);
+            for rect in [trigger, panel, notice_trigger, notices] {
                 assert!(rect.x >= 0.0 && rect.y >= 0.0, "out of bounds: {rect:?} on {size:?}");
                 assert!(rect.right() <= size.0 + 0.01 && rect.bottom() <= size.1 + 0.01,
                     "out of bounds: {rect:?} on {size:?}");
             }
-            assert!((notice_trigger.x - (size.0 - 16.0)).abs() < 0.01, "notification trigger must be a narrow edge zone");
-            assert!((record_trigger.x - (size.0 - 16.0)).abs() < 0.01, "recorder trigger must be a narrow edge zone");
-            assert!((quick_trigger.x - (size.0 - 16.0)).abs() < 0.01, "quick trigger must be a narrow edge zone");
-            assert!(notice_trigger.w <= 4.0 && record_trigger.w <= 4.0 && quick_trigger.w <= 4.0,
-                "edge zones must remain unobtrusive");
-            assert!(notices.bottom() < recorder.y && recorder.bottom() < quick.y,
-                "panels must be stacked Notification, Recorder, Quick Actions");
-            assert!((quick.x - recorder.x).abs() < 0.01 && (recorder.x - notices.x).abs() < 0.01,
-                "all panels must share one right-aligned column");
+            assert!(trigger.w <= 5.0 && trigger.h <= 64.0, "activation must be unobtrusive");
+            assert!(panel.right() <= size.0 - 17.0 + 0.01);
+            assert!(panel.bottom() <= size.1 - 17.0 + 0.01);
         }
     }
 
+    #[test]
+    fn control_center_supports_each_corner() {
+        let size = (1600.0, 900.0);
+        for corner in ["topLeft", "topRight", "bottomLeft", "bottomRight"] {
+            let mut config = norbanner_config::ControlCenter::default();
+            config.corner = corner.into();
+            let ((_, panel), _, _) = regions(size, &config);
+            if corner.starts_with("top") { assert!(panel.y < 30.0); }
+            else { assert!(panel.bottom() > 850.0); }
+            if corner.ends_with("Left") { assert!(panel.x < 30.0); }
+            else { assert!(panel.right() > 1550.0); }
+        }
+    }
     #[test]
     fn notification_visible_rows_never_returns_zero() {
         assert_eq!(notification_visible_rows(0.0), 1);
