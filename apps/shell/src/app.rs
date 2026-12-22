@@ -77,7 +77,7 @@ use crate::{
     modules::{Edge, bar, launcher::LauncherState, session::SessionState},
     render::{Gpu, paint},
     screen::{self, BarDrop, Drag, Screen},
-    state::{ActiveWindow, Clock, DesktopApp, LyricsView, SystemState},
+    state::{ActiveWindow, Clock, DesktopApp, Logo, LyricsView, SystemState},
     strings,
     tokens::Tokens,
     ui::{HitKind, Slider},
@@ -133,6 +133,8 @@ const REST_RAM: usize = 64 * 1024 * 1024;
 const REST_EVERY: Duration = Duration::from_secs(5 * 60);
 /// A look at the pointer, a moment after a burst of mouse movement.
 const TIMER_POINTER: usize = 10;
+const TIMER_LOGO: usize = 11;
+const LOGO_EVERY: u32 = 40;
 /// The pointer may have rested long enough on an edge shared with another
 /// monitor.
 const TIMER_DWELL: usize = 40;
@@ -186,7 +188,7 @@ enum Work {
         std::collections::HashMap<String, u32>,
     ),
     Avatar(IconImage),
-    Logo(IconImage),
+    Logo(u64, Logo),
     Backdrop(u64, IconImage),
     /// The colours beside the corners of the windows' hole, per monitor.
     Corners(Vec<(isize, [[f32; 4]; 4])>),
@@ -220,8 +222,12 @@ enum Work {
     Wallpaper(u64, norbanner_shell::icons::IconImage),
     /// The subject of the wallpaper with that number, if it has one.
     Subject(u32, Option<norbanner_shell::subject::Subject>),
-    /// Claude Code's tokens, for the Claude widget.
-    Claude(norbanner_shell::claude_usage::Usage),
+    /// Claude Code's tokens and plan quota, for the Claude widget; a quota
+    /// that could not be read keeps the last one.
+    Claude(
+        norbanner_shell::claude_usage::Usage,
+        std::io::Result<Option<norbanner_config::quota::Quota>>,
+    ),
     /// A picture of a file on the dashboard's shelf.
     ShelfThumb(PathBuf, Option<IconImage>),
     /// A picture for the shelf was fetched from its link.
@@ -745,58 +751,63 @@ impl Drop for HiddenLayers {
 /// The bar's logo: the image at `path` (any format Windows decodes, PNG
 /// with transparency included), or Norbanner's own when empty or unreadable.
 /// Requires COM on the calling thread.
-fn load_logo(path: &str) -> Option<IconImage> {
+fn load_logo(path: &str) -> Option<Logo> {
     static BUNDLED: &[u8] = include_bytes!("../../../assets/brand/norbanner-1024.png");
-    let path = path.trim();
-    if !path.is_empty()
-        && let Some(image) = norbanner_shell::wallpaper::thumbnail(std::path::Path::new(path), 256)
-    {
-        return Some(trim_transparent(image));
-    }
-    norbanner_shell::imagery::decode(BUNDLED, 128, 4_000_000)
+    let path = Path::new(path.trim());
+    let (frames, delays): (Vec<IconImage>, Vec<u32>) = if path.as_os_str().is_empty() {
+        (Vec::new(), Vec::new())
+    } else if let Some(frames) = crate::live_wallpaper::logo_frames(path, 128) {
+        frames
+            .into_iter()
+            .map(|(image, delay)| (image, delay.as_millis() as u32))
+            .unzip()
+    } else {
+        if norbanner_shell::wallpaper::media(path) == Some(norbanner_shell::wallpaper::Media::Gif) {
+            norbanner_shell::log::line(&format!(
+                "logo: {} will not animate (unreadable, a single frame, or too large or long)",
+                path.file_name().unwrap_or_default().display()
+            ));
+        }
+        let still = norbanner_shell::wallpaper::thumbnail(path, 256);
+        (still.into_iter().collect(), Vec::new())
+    };
+    let frames = if frames.is_empty() {
+        vec![norbanner_shell::imagery::decode(BUNDLED, 128, 4_000_000)?]
+    } else {
+        trim_transparent(frames)
+    };
+    Some(Logo {
+        frames,
+        delays,
+        start: Instant::now(),
+    })
 }
 
 /// Crops transparent margins (logos often come with a wide empty border),
 /// keeping the result square so it centres in its slot.
-fn trim_transparent(image: IconImage) -> IconImage {
-    let (w, h) = (image.width as usize, image.height as usize);
-    let alpha = |x: usize, y: usize| image.bgra[(y * w + x) * 4 + 3];
-    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
-    for y in 0..h {
-        for x in 0..w {
-            if alpha(x, y) > 24 {
-                x0 = x0.min(x);
-                y0 = y0.min(y);
-                x1 = x1.max(x);
-                y1 = y1.max(y);
-            }
-        }
-    }
-    if x0 > x1 || y0 > y1 {
-        return image;
-    }
-    // Square around the content's centre.
-    let side = (x1 - x0 + 1).max(y1 - y0 + 1);
-    let cx = (x0 + x1) / 2;
-    let cy = (y0 + y1) / 2;
-    let left = cx.saturating_sub(side / 2);
-    let top = cy.saturating_sub(side / 2);
-    let mut bgra = vec![0u8; side * side * 4];
-    for y in 0..side {
-        for x in 0..side {
-            let (sx, sy) = (left + x, top + y);
-            if sx < w && sy < h {
-                let from = (sy * w + sx) * 4;
-                let to = (y * side + x) * 4;
-                bgra[to..to + 4].copy_from_slice(&image.bgra[from..from + 4]);
-            }
-        }
-    }
-    IconImage {
-        width: side as u32,
-        height: side as u32,
-        bgra,
-    }
+fn trim_transparent(frames: Vec<IconImage>) -> Vec<IconImage> {
+    let Some(first) = frames.first() else {
+        return frames;
+    };
+    let (width, height, frames) = norbanner_core::crop::trim_transparent(
+        first.width,
+        first.height,
+        frames.into_iter().map(|image| image.bgra).collect(),
+    );
+    frames
+        .into_iter()
+        .map(|bgra| IconImage {
+            width,
+            height,
+            bgra,
+        })
+        .collect()
+}
+
+fn shows_logo(screen: &Screen, border: f32) -> bool {
+    !screen.is_fullscreen
+        && screen.bar_state.logo.is_some()
+        && screen.placements.bar_width > border + 1.0
 }
 
 /// Norbanner's Settings app, installed beside the shell.
@@ -1142,6 +1153,8 @@ pub struct App {
     wallpaper_source: Option<u32>,
     /// Rejects wallpaper results from an older file change.
     wallpaper_generation: u64,
+    /// Rejects logo results from an older configuration change.
+    logo_generation: u64,
     /// The wallpaper whose subject is being looked for.
     subject_wanted: Option<u32>,
     /// Files to drag out of the shelf, once this event is handled.
@@ -1187,6 +1200,7 @@ pub struct App {
     pointer_timer: bool,
     /// Whether the pointer poll runs now.
     poll_running: bool,
+    logo_running: bool,
     /// When to give back the memory that opening things took: a while after
     /// the last of them closed.
     rest_at: Option<Instant>,
@@ -1257,6 +1271,8 @@ pub struct App {
     wifi_scanned: Option<Instant>,
     /// The weather error most recently written to the shell log.
     weather_error_logged: Option<String>,
+    /// The Claude quota error most recently written to the shell log.
+    claude_quota_error_logged: Option<String>,
     /// When the Bluetooth panel last looked.
     bluetooth_looked: Option<Instant>,
     pub quit: bool,
@@ -1368,6 +1384,7 @@ impl App {
             theme: Theme::default(),
             wallpaper_source: None,
             wallpaper_generation: 0,
+            logo_generation: 0,
             subject_wanted: None,
             drag_out: None,
             state: SystemState {
@@ -1407,6 +1424,7 @@ impl App {
             pointer_polled: None,
             pointer_timer: false,
             poll_running: false,
+            logo_running: false,
             rest_at: Some(Instant::now() + REST_AFTER),
             wallpaper_forced: false,
             wallpaper_stamp: wallpaper_stamp(),
@@ -1443,6 +1461,7 @@ impl App {
             after_overlay: None,
             wifi_scanned: None,
             weather_error_logged: None,
+            claude_quota_error_logged: None,
             bluetooth_looked: None,
             quit: false,
             gpu_lost: false,
@@ -1551,6 +1570,7 @@ impl App {
         // Apps, the account picture and the logo, once.
         let tx = self.work_tx.clone();
         let logo_path = self.config.bar.logo.clone();
+        let logo_generation = self.logo_generation;
         let own_pins = self.config.bar.pins.clone();
         let _ = thread::Builder::new()
             .name("catalogue".into())
@@ -1558,7 +1578,7 @@ impl App {
                 // SAFETY: COM for this worker thread only.
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
                 if let Some(logo) = load_logo(&logo_path) {
-                    let _ = tx.send(Work::Logo(logo));
+                    let _ = tx.send(Work::Logo(logo_generation, logo));
                 }
                 if let Some(avatar) = norbanner_shell::user::picture()
                     .and_then(|p| norbanner_shell::wallpaper::thumbnail(&p, 160))
@@ -1897,9 +1917,8 @@ impl App {
         let enabled = self.config.general.reserve_space;
         let border = self.config.border.thickness;
         for screen in &mut self.screens {
-            let t = Tokens::for_scale(&self.config, screen.scale);
             let bar = if self.config.bar.persistent {
-                bar::width(t.bar_inner, border, t.padding.small)
+                bar::width_for(&self.config, screen.scale)
             } else {
                 border
             };
@@ -1997,6 +2016,14 @@ impl App {
         let count = self.state.desktops.list.len();
         let mut apps: Vec<Vec<DesktopApp>> = vec![Vec::new(); count];
         for window in self.tracker.list_with_workspaces(true) {
+            if tracker::is_empty_frame(window.hwnd)
+                && self
+                    .window_desktops
+                    .as_ref()
+                    .is_none_or(|d| d.is_on_current(window.hwnd))
+            {
+                continue;
+            }
             let index = self
                 .window_desktops
                 .as_ref()
@@ -2397,6 +2424,8 @@ impl App {
         }
         let theme_changed = config.theme != self.config.theme;
         if config.bar.logo != self.config.bar.logo {
+            self.logo_generation = self.logo_generation.wrapping_add(1);
+            let generation = self.logo_generation;
             let tx = self.work_tx.clone();
             let control = self.control.0 as isize;
             let path = config.bar.logo.clone();
@@ -2404,7 +2433,7 @@ impl App {
                 // SAFETY: COM for this worker thread only.
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
                 if let Some(logo) = load_logo(&path) {
-                    let _ = tx.send(Work::Logo(logo));
+                    let _ = tx.send(Work::Logo(generation, logo));
                     // SAFETY: Posting to a possibly destroyed window is harmless.
                     unsafe {
                         let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
@@ -2573,6 +2602,7 @@ impl App {
             // The desktop is the shell's to keep (widgets, icon places).
             saved.desktop.widgets.clone_from(&config.desktop.widgets);
             saved.desktop.icons = config.desktop.icons;
+            saved.desktop.overlap = config.desktop.overlap;
             saved.desktop.arrange.clone_from(&config.desktop.arrange);
             saved.desktop.fences.clone_from(&config.desktop.fences);
             saved
@@ -3357,6 +3387,7 @@ impl App {
             glass: crate::ui::glass(&self.config, &self.theme.palette)
                 .map(|(_, c)| (self.config.theme.glass_tint, c)),
             moving: crate::ui::desktop_moves(&self.config, &self.state),
+            rounding: self.config.appearance.rounding.scale,
         }
     }
 
@@ -4387,6 +4418,16 @@ impl App {
             .any(|e| e.enabled && e.id == "weather")
     }
 
+    /// Whether the bar shows Claude Code's plan quota, so it is kept up to
+    /// date without a desktop widget.
+    fn bar_shows_claude(&self) -> bool {
+        self.config
+            .bar
+            .entries
+            .iter()
+            .any(|e| e.enabled && e.id == "claudeQuota")
+    }
+
     /// Settings found a newer version (and the user installs by hand): it
     /// is remembered as pending, and its bubble comes out unless the user
     /// put it off a moment ago.
@@ -5261,6 +5302,12 @@ impl App {
                 self.close_keyboard_drawers();
                 self.mark_all_dirty();
             }
+            Action::RenameItem(name) => {
+                // A name that is taken leaves the field open for another.
+                if self.rename_icon(&name) {
+                    self.close_keyboard_drawers();
+                }
+            }
             Action::Desk(action) => self.desk_perform(action),
             Action::CalendarMonth(delta) => {
                 for screen in &mut self.screens {
@@ -6111,6 +6158,21 @@ impl App {
             }
             Event::Timer(TIMER_LYRICS) => self.sync_lyrics(),
             Event::Timer(TIMER_DESK_ANIM) => self.desk_anim_tick(),
+            Event::Timer(TIMER_LOGO) => {
+                if self.logo_running
+                    && let Some((_, logo)) = &self.state.logo
+                {
+                    let (_, left) = logo.frame(now);
+                    let next =
+                        norbanner_core::anim::next_tick(left, crate::pace::frame(LOGO_EVERY));
+                    // SAFETY: Retimes our own window's timer.
+                    unsafe { SetTimer(Some(self.control), TIMER_LOGO, next, None) };
+                }
+                let border = self.config.border.thickness;
+                for screen in &mut self.screens {
+                    screen.tick |= shows_logo(screen, border);
+                }
+            }
             Event::Timer(TIMER_WAVE) => {
                 for screen in &mut self.screens {
                     screen.dirty |= screen.lyrics.wanted;
@@ -6495,10 +6557,31 @@ impl App {
                     }
                 }
                 Work::WallpaperSet(path, ok) => self.wallpaper_set(&path, ok),
-                Work::Claude(usage) => {
-                    if self.state.claude.as_ref() != Some(&usage) {
+                Work::Claude(usage, quota) => {
+                    let quota = match quota {
+                        Ok(quota) => {
+                            self.claude_quota_error_logged = None;
+                            quota
+                        }
+                        Err(error) => {
+                            let error = error.to_string();
+                            if self.claude_quota_error_logged.as_deref() != Some(error.as_str()) {
+                                norbanner_shell::log::line(&format!("claude quota: {error}"));
+                                self.claude_quota_error_logged = Some(error);
+                            }
+                            self.state.claude_quota.clone()
+                        }
+                    };
+                    if self.state.claude.as_ref() != Some(&usage)
+                        || self.state.claude_quota != quota
+                    {
                         self.state.claude = Some(usage);
-                        self.mark_desks_dirty();
+                        self.state.claude_quota = quota;
+                        if self.bar_shows_claude() {
+                            self.mark_all_dirty();
+                        } else {
+                            self.mark_desks_dirty();
+                        }
                     }
                 }
                 Work::Pinned(pin) => {
@@ -6510,7 +6593,20 @@ impl App {
                     }
                 }
                 Work::Avatar(image) => self.state.avatar = Some(Arc::new(image)),
-                Work::Logo(image) => self.state.logo = Some(Arc::new(image)),
+                Work::Logo(generation, logo) => {
+                    if !wallpaper_result_is_current(self.logo_generation, generation) {
+                        continue;
+                    }
+                    let next = self.state.logo.as_ref().map_or(0, |(n, _)| n + 1);
+                    if let Some((old, before)) = &self.state.logo {
+                        for i in 0..before.frames.len() {
+                            paint::forget_image(crate::state::image_key(
+                                &norbanner_core::anim::logo_key(*old, i),
+                            ));
+                        }
+                    }
+                    self.state.logo = Some((next, Arc::new(logo)));
+                }
                 Work::Corners(read) => {
                     for (monitor, colours) in read {
                         for screen in &mut self.screens {
@@ -6878,6 +6974,11 @@ impl App {
         if clock.second.is_multiple_of(10) {
             self.wallpaper_changed(false);
         }
+        if self.bar_shows_claude()
+            && (self.state.claude.is_none() || clock.second.is_multiple_of(30))
+        {
+            self.request_claude();
+        }
         let show_seconds = self.config.bar.clock.show_seconds;
         let minute_changed =
             clock.minute != self.state.clock.minute || clock.day != self.state.clock.day;
@@ -7021,8 +7122,7 @@ impl App {
         // take it.
         let carrying = self.desk_icon_drag.as_ref().is_some_and(|d| d.moved);
         for screen in &mut self.screens {
-            let t = Tokens::for_scale(config, screen.scale);
-            let full_bar = bar::width(t.bar_inner, config.border.thickness, t.padding.small);
+            let full_bar = bar::width_for(config, screen.scale);
             let pointer = screen.pointer;
             let bar_edge = Edge::from(config.bar.side);
             let p = screen.placements;
@@ -7660,16 +7760,28 @@ impl App {
                 .iter()
                 .any(|s| s.drag.is_some() || s.pressed.is_some())
             || self.desks.iter().any(|d| d.drag.is_some());
-        if poll == self.poll_running {
-            return;
-        }
-        self.poll_running = poll;
-        // SAFETY: Starts or stops a timer on our own window.
-        unsafe {
-            if poll {
-                SetTimer(Some(self.control), TIMER_POLL, 33, None);
-            } else {
-                let _ = KillTimer(Some(self.control), TIMER_POLL);
+        let border = self.config.border.thickness;
+        let logo = self
+            .state
+            .logo
+            .as_ref()
+            .is_some_and(|(_, logo)| logo.frames.len() > 1)
+            && self.screens.iter().any(|s| shows_logo(s, border));
+        for (timer, want, running, every) in [
+            (TIMER_POLL, poll, &mut self.poll_running, 33),
+            (TIMER_LOGO, logo, &mut self.logo_running, LOGO_EVERY),
+        ] {
+            if want == *running {
+                continue;
+            }
+            *running = want;
+            // SAFETY: Starts or stops a timer on our own window.
+            unsafe {
+                if want {
+                    SetTimer(Some(self.control), timer, every, None);
+                } else {
+                    let _ = KillTimer(Some(self.control), timer);
+                }
             }
         }
     }

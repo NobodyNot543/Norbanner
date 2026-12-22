@@ -229,7 +229,11 @@ pub fn rect_of(widget: &Widget, bounds: Rect, safe: Rect) -> Rect {
 pub fn safe_area(config: &Config, t: &crate::tokens::Tokens, bounds: Rect) -> Rect {
     let border = config.border.thickness;
     let bar = if config.bar.persistent {
-        super::bar::width(t.bar_inner, border, t.padding.small)
+        super::bar::width(
+            t.bar_inner * config.bar.scale,
+            border,
+            t.padding.small * config.bar.scale,
+        )
     } else {
         border
     };
@@ -376,7 +380,8 @@ pub fn draw(
         ui.p.rect(bounds, 0.0, Color::rgba(0.0, 0.0, 0.0, 0.3));
         grid(ui, bounds);
     }
-    for (i, widget) in widgets.iter().enumerate() {
+    for i in drawing_order(widgets) {
+        let widget = &widgets[i];
         if widget.screen != view.screen {
             continue;
         }
@@ -554,6 +559,15 @@ pub fn moving(
     out
 }
 
+/// The widgets' indices from the one drawn first (at the back) to the one
+/// drawn last (in front): by layer, then in the list's order.
+#[must_use]
+pub fn drawing_order(widgets: &[Widget]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..widgets.len()).collect();
+    order.sort_by_key(|&i| widgets[i].layer);
+    order
+}
+
 /// `r` in physical pixels.
 pub fn pixels(r: Rect, scale: f32) -> windows::Win32::Foundation::RECT {
     windows::Win32::Foundation::RECT {
@@ -614,7 +628,7 @@ fn draw_fence(ui: &mut Ui, fence: &Fence, bounds: Rect, palettes: (Palette, Pale
     let r = fence.rect;
     let scale = category_scale(ui.config.desktop.icon_size_px());
     let hit_scale = category_hit_scale(ui.config.desktop.icon_size_px());
-    let radius = 18.0 * scale;
+    let radius = 18.0 * scale * ui.config.appearance.rounding.scale;
     match fence.background.as_str() {
         "none" => {}
         _ if ui.p.glass.is_some() => liquid_glass(ui, r, radius, bounds),
@@ -766,6 +780,7 @@ fn drop_places(ui: &mut Ui, slots: &[Rect], targets: &[Rect], fade: f32) {
         return;
     }
     let p = *ui.pal;
+    let rounding = ui.config.appearance.rounding.scale;
     let Some((px, py)) = ui.pointer else {
         return;
     };
@@ -786,14 +801,14 @@ fn drop_places(ui: &mut Ui, slots: &[Rect], targets: &[Rect], fade: f32) {
         let r = slot.inset(7.0);
         ui.p.glow(
             r,
-            16.0,
+            16.0 * rounding,
             p.primary.with_alpha((0.18 + 0.3 * ripple) * near),
             10.0,
         );
-        ui.p.rect(r, 16.0, p.primary.with_alpha(0.13 * near));
+        ui.p.rect(r, 16.0 * rounding, p.primary.with_alpha(0.13 * near));
         ui.p.outline(
             r,
-            16.0,
+            16.0 * rounding,
             1.8,
             p.primary.with_alpha((0.45 + 0.55 * ripple) * near),
         );
@@ -804,14 +819,14 @@ fn drop_places(ui: &mut Ui, slots: &[Rect], targets: &[Rect], fade: f32) {
         let r = target.inset(5.0);
         ui.p.glow(
             r,
-            18.0,
+            18.0 * rounding,
             p.primary.with_alpha((0.6 + 0.3 * breath) * fade),
             22.0,
         );
-        ui.p.rect(r, 18.0, p.primary.with_alpha(0.3 * fade));
+        ui.p.rect(r, 18.0 * rounding, p.primary.with_alpha(0.3 * fade));
         ui.p.outline(
             r,
-            16.0,
+            16.0 * rounding,
             2.2,
             p.primary.with_alpha((0.75 + 0.25 * breath) * fade),
         );
@@ -3221,7 +3236,8 @@ fn music_wave(ui: &mut Ui, widget: &Widget, card: Rect, r: Rect) {
 // ---- Claude ----------------------------------------------------------------
 
 /// Claude Code's tokens: today in large, the last five hours and the week,
-/// and a bar for each of the last seven days.
+/// and a bar for each of the last seven days; below, a row for each window
+/// of the plan's quota while its snapshot is fresh.
 fn claude(ui: &mut Ui, widget: &Widget, r: Rect) {
     use norbanner_shell::claude_usage::short;
     let t = *ui.t;
@@ -3252,6 +3268,16 @@ fn claude(ui: &mut Ui, widget: &Widget, r: Rect) {
         );
         return;
     };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64);
+    let rows = ui
+        .state
+        .claude_quota
+        .as_ref()
+        .map_or_else(Vec::new, |quota| quota.rows(now));
+    let rows_h = claude_quota(ui, &rows, now, main, r);
+    let r = Rect::new(r.x, r.y, r.w, (r.h - rows_h).max(0.0));
     if !usage.found {
         ui.p.text(
             crate::strings::word("no_claude"),
@@ -3381,6 +3407,66 @@ fn claude(ui: &mut Ui, widget: &Widget, r: Rect) {
             },
         );
     }
+}
+
+/// A row for each window of the plan's quota at the bottom of `r`: its
+/// name, the percent used, the time to its reset and a thin bar. Returns
+/// the height they take.
+fn claude_quota(
+    ui: &mut Ui,
+    rows: &[(&str, norbanner_config::quota::Window)],
+    now: i64,
+    main: Color,
+    r: Rect,
+) -> f32 {
+    let t = *ui.t;
+    let p = *ui.pal;
+    let style = TextStyle::new(t.font.small);
+    let line_h = t.font.small * 1.5;
+    let rows_h = (t.spacing.extra_small + line_h + 3.0) * rows.len() as f32;
+    let mut y = r.bottom() - rows_h;
+    for &(key, window) in rows {
+        y += t.spacing.extra_small;
+        let label = crate::strings::word(key);
+        let (percent, left) = window.texts(now);
+        let reset = crate::strings::word("resets_in").replace("{}", &left);
+        let (lw, _) = ui.p.measure(label, style);
+        let (pw, _) = ui.p.measure(&percent, style.weight(650.0));
+        let (rw, _) = ui.p.measure(&reset, style);
+        let rw = rw.min(r.w - lw - pw - 24.0).max(0.0);
+        ui.p.text(
+            label,
+            Rect::new(r.x, y, lw, line_h),
+            style,
+            p.on_surface_variant,
+        );
+        ui.p.text(
+            &percent,
+            Rect::new(r.x + lw + 8.0, y, pw, line_h),
+            style.weight(650.0),
+            p.on_surface,
+        );
+        ui.p.text(
+            &reset,
+            Rect::new(r.right() - rw, y, rw, line_h),
+            style,
+            p.on_surface_variant,
+        );
+        let track = Rect::new(r.x, y + line_h, r.w, 3.0);
+        ui.p.rect(track, 1.5, p.on_surface.with_alpha(0.12));
+        ui.p.rect(
+            Rect::new(
+                track.x,
+                track.y,
+                track.w * f32::from(window.used) / 100.0,
+                track.h,
+            ),
+            1.5,
+            main,
+        );
+        y += line_h + 3.0;
+    }
+    rows_h
 }
 
 // ---- calendar ------------------------------------------------------------
@@ -4527,6 +4613,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn widgets_in_front_are_drawn_last() {
+        let at = |layer: i32| Widget {
+            layer,
+            ..Widget::default()
+        };
+        assert_eq!(drawing_order(&[at(0), at(0), at(0)]), [0, 1, 2]);
+        assert_eq!(drawing_order(&[at(2), at(0), at(-1), at(0)]), [2, 1, 3, 0]);
+    }
+
+    #[test]
     fn icons_keep_out_of_widgets() {
         // A 3×3 grid; a widget covers the middle column.
         let widget = Rect::new(CELL.0, 0.0, CELL.0, CELL.1 * 3.0);
@@ -4698,30 +4794,32 @@ mod tests {
         // Placed hard against every corner.
         let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
         for side in [Side::Left, Side::Right, Side::Top, Side::Bottom] {
-            let mut config = Config::default();
-            config.bar.side = side;
-            config.bar.persistent = true;
-            let t = crate::tokens::Tokens::for_scale(&config, 1.0);
-            let safe = safe_area(&config, &t, bounds);
-            let bar =
-                crate::modules::bar::width(t.bar_inner, config.border.thickness, t.padding.small);
-            for (x, y) in corners {
-                let widget = Widget {
-                    x,
-                    y,
-                    width: 200.0,
-                    height: 120.0,
-                    ..Widget::default()
-                };
-                let r = rect_of(&widget, bounds, safe);
-                match side {
-                    Side::Left => assert!(r.x >= bar),
-                    Side::Right => assert!(r.right() <= bounds.w - bar),
-                    Side::Top => assert!(r.y >= bar),
-                    Side::Bottom => assert!(r.bottom() <= bounds.h - bar),
+            for scale in [1.0, 1.5] {
+                let mut config = Config::default();
+                config.bar.side = side;
+                config.bar.persistent = true;
+                config.bar.scale = scale;
+                let t = crate::tokens::Tokens::for_scale(&config, 1.0);
+                let safe = safe_area(&config, &t, bounds);
+                let bar = crate::modules::bar::width_for(&config, 1.0);
+                for (x, y) in corners {
+                    let widget = Widget {
+                        x,
+                        y,
+                        width: 200.0,
+                        height: 120.0,
+                        ..Widget::default()
+                    };
+                    let r = rect_of(&widget, bounds, safe);
+                    match side {
+                        Side::Left => assert!(r.x >= bar),
+                        Side::Right => assert!(r.right() <= bounds.w - bar),
+                        Side::Top => assert!(r.y >= bar),
+                        Side::Bottom => assert!(r.bottom() <= bounds.h - bar),
+                    }
+                    assert!(r.x >= safe.x && r.right() <= safe.right());
+                    assert!(r.y >= safe.y && r.bottom() <= safe.bottom());
                 }
-                assert!(r.x >= safe.x && r.right() <= safe.right());
-                assert!(r.y >= safe.y && r.bottom() <= safe.bottom());
             }
         }
     }

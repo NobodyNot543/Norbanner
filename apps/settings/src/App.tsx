@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  checkUpdate, defaultConfig, forgetWallpaperPreview, getAutostart, installUpdate, loadConfig, loadWallpaperPreview, listFonts, logoPreview, merge,
+  checkUpdate, claudeStatusCommand, defaultConfig, forgetWallpaperPreview, getAutostart, installUpdate, loadConfig, loadWallpaperPreview, listFonts, logoPreview, merge,
   editDesktop, openReleaseNotes, openRepository, pickLogo, saveConfig, schemePreview, setAutostart,
   BAR_ICON_STEPS, DESKTOP_ICON_SIZES, HOVER_EFFECTS, LYRICS_ANIMATIONS, VARIANTS, type Config, type DesktopIconSize, type HoverEffect, type LyricsAnimation, type Palette, type Patch, type UpdateInfo,
 } from "./config";
@@ -193,6 +193,7 @@ export function App() {
   const [progress, setProgress] = useState<number | null>(null);
   const [version, setVersion] = useState("");
   const [customLogo, setCustomLogo] = useState<string | null>(null);
+  const [claudeCommand, setClaudeCommand] = useState("");
   const pending = useRef<Patch<Config>>({});
   const timer = useRef<number | undefined>(undefined);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
@@ -213,6 +214,7 @@ export function App() {
     getAutostart().then(setAutostartState).catch(() => setAutostartState(false));
     loadWallpaperPreview().then(setWallpaper);
     getVersion().then(setVersion).catch(() => {});
+    claudeStatusCommand().then(setClaudeCommand).catch((e) => setError(String(e)));
   }, []);
 
   // Back in Settings after changing the wallpaper elsewhere: show the new one
@@ -390,6 +392,7 @@ export function App() {
     { section: "style", label: t.resetThemeColour, target: "theme-colour", keywords: "reset colour color restablecer tema" },
     { section: "bar", label: t.barPersistent, hint: t.barPersistentHint, target: "bar-position", keywords: "bar persistent siempre visible" },
     { section: "bar", label: t.barSide, target: "bar-position", keywords: "bar side position izquierda derecha arriba abajo" },
+    { section: "bar", label: t.barSize, target: "bar-position", keywords: "bar size tamano barra" },
     { section: "bar", label: t.barCentered, target: "bar-position", keywords: "bar centered centrada" },
     { section: "bar", label: t.barIconSize, hint: t.barIconSizeHint, target: "bar-position", keywords: "bar icon size tamaño iconos barra pequeño mediano grande small large" },
     { section: "bar", label: t.barLogo, target: "bar-logo", keywords: "logo icon imagen" },
@@ -436,6 +439,7 @@ export function App() {
     { section: "desktop", label: t.desktopIcons, target: "desktop", keywords: "desktop icons iconos escritorio ocultar hide show" },
     { section: "desktop", label: t.desktopSampleScreen, target: "desktop", keywords: "sample screen colours colores pantalla" },
     { section: "desktop", label: t.hoverEffect, target: "desktop", keywords: "hover effect efecto pasar raton" },
+    { section: "desktop", label: t.claudeQuota, hint: t.claudeQuotaHint, target: "claude-quota", keywords: "claude code limits quota status line limites cuota plan" },
     { section: "look", label: t.border, target: "border", keywords: "border frame marco borde ventana" },
     { section: "look", label: t.borderThickness, target: "border", keywords: "border thickness grosor marco" },
     { section: "look", label: t.borderRounding, target: "border", keywords: "border rounding redondeo marco" },
@@ -513,6 +517,7 @@ export function App() {
     weather: true, profile: true, clock: true, calendar: true,
     resources: true, media: true, shelf: true, bongo: true,
   };
+  const claudeStatusLine = claudeCommand && `"statusLine": ${JSON.stringify({ type: "command", command: claudeCommand, padding: 0 })}`;
   const pages: Record<Section, ReactNode> = {
     wallpaper: <>
       <div className="hero">
@@ -783,6 +788,22 @@ export function App() {
           </Row>
         </Card>
       )}
+      <Card id="claude-quota" title={t.claudeQuota}>
+        <Row label={t.claudeQuota} hint={t.claudeQuotaHint} stacked>
+          <div className="code-copy">
+            <input className="text-input" readOnly value={claudeStatusLine} aria-label={t.claudeQuota} spellCheck={false} />
+            <button type="button" className="tonal-button" disabled={!claudeCommand}
+              onClick={() => { navigator.clipboard.writeText(claudeStatusLine).catch((e) => setError(String(e))); }}>
+              {t.copy}
+            </button>
+          </div>
+        </Row>
+        <Row label={t.claudeQuotaChain} stacked>
+          <div className="code-copy">
+            <input className="text-input" readOnly value={claudeCommand && `${claudeCommand} --tee | `} aria-label={t.claudeQuotaChain} spellCheck={false} />
+          </div>
+        </Row>
+      </Card>
     </>,
     bar: <>
       <Card id="bar-position">
@@ -803,6 +824,11 @@ export function App() {
               { value: "bottom", label: t.barSideBottom },
             ]}
             onChange={(side) => change({ bar: { side } })} />
+        </Row>
+        <Row label={t.barSize}>
+          <Slider label={t.barSize} unit="%" min={70} max={150}
+            value={Math.round((config.bar.scale ?? 1) * 100)}
+            onChange={(v) => change({ bar: { scale: v / 100 } })} />
         </Row>
         <Row label={t.barCentered} hint={t.barCenteredHint}>
           <Toggle label={t.barCentered} checked={config.bar.centered ?? false}
