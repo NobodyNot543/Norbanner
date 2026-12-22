@@ -7430,11 +7430,14 @@ impl App {
             }
             let ((quick_trigger, quick_panel), (notice_trigger, notice_panel), (record_trigger, record_panel)) =
                 crate::modules::floating_panels::regions(p.size);
-            let hide_delay = Duration::from_millis(420);
+            // A deliberate pause on the 4px edge strip is required to open.
+            // The generous hide delay prevents flicker while moving into controls.
+            let open_delay = Duration::from_millis(240);
+            let hide_delay = Duration::from_millis(680);
             let point = pointer.unwrap_or((-1.0, -1.0));
-            screen.quick_activation.update(point, quick_trigger, quick_panel, now, hide_delay);
-            screen.notification_activation.update(point, notice_trigger, notice_panel, now, hide_delay);
-            screen.recorder_activation.update(point, record_trigger, record_panel, now, hide_delay);
+            screen.quick_activation.update(point, quick_trigger, quick_panel, now, open_delay, hide_delay);
+            screen.notification_activation.update(point, notice_trigger, notice_panel, now, open_delay, hide_delay);
+            screen.recorder_activation.update(point, record_trigger, record_panel, now, open_delay, hide_delay);
             let quick_visible = screen.quick_activation.visible();
             let notice_visible = screen.notification_activation.visible();
             let recorder_visible = screen.recorder_activation.visible();
