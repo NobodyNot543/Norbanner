@@ -438,13 +438,13 @@ fn floating_placement(rect: Rect, progress: f32, radius: f32) -> Placement {
     }
 
     let width = rect.w * progress;
-    // Floating panels reveal horizontally from the right edge. Keeping the
-    // full vertical bounds stable prevents the content from scaling/jumping.
+    // The SDF shape follows the panel as it slides in from the right. The
+    // content is clipped to its final bounds and translated by the same amount.
     let visible = Rect::new(rect.right() - width, rect.y, width, rect.h);
 
     Placement {
         content: rect,
-        clip: visible,
+        clip: rect,
         blob: Some(Blob {
             rect: visible,
             radius: radius.min(width.min(rect.h) * 0.5),
