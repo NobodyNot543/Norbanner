@@ -863,6 +863,7 @@ fn draw_notifications_panel(
 }
 
 /// Draws the unified Control Center and the independent Notification Center.
+#[allow(clippy::too_many_arguments)]
 pub fn draw(
     ui: &mut Ui<'_, '_>,
     control_progress: f32,
@@ -956,7 +957,11 @@ mod tests {
         for corner in ["topLeft", "topRight", "bottomLeft", "bottomRight"] {
             let mut config = norbanner_config::ControlCenter::default();
             config.corner = corner.into();
-            let ((_, panel), _, _) = regions(size, &config);
+            let ((_, panel), _, _) = regions(
+                size,
+                Rect::new(8.0, 8.0, (size.0 - 16.0).max(0.0), (size.1 - 16.0).max(0.0)),
+                &config,
+            );
             if corner.starts_with("top") {
                 assert!(panel.y < 30.0);
             } else {
