@@ -7149,8 +7149,10 @@ impl App {
                 crate::modules::floating_panels::regions(p.size);
             let hide_delay = Duration::from_millis(420);
             let point = pointer.unwrap_or((-1.0, -1.0));
-            let quick_visible = screen.quick_activation.update(point, quick_trigger, quick_panel, now, hide_delay);
-            let notice_visible = screen.notification_activation.update(point, notice_trigger, notice_panel, now, hide_delay);
+            screen.quick_activation.update(point, quick_trigger, quick_panel, now, hide_delay);
+            screen.notification_activation.update(point, notice_trigger, notice_panel, now, hide_delay);
+            let quick_visible = screen.quick_activation.visible();
+            let notice_visible = screen.notification_activation.visible();
             if quick_visible != screen.quick_actions.wanted {
                 screen.quick_actions.set(quick_visible, scale, now);
                 screen.dirty = true;

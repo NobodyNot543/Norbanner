@@ -1399,6 +1399,8 @@ impl Screen {
             .filter(|d| d.moving)
             .map(|d| (d.app_id.clone(), d.at))
             .or_else(|| self.desk_ghost.clone());
+        let quick_open = self.quick_actions.wanted;
+        let notifications_open = self.notifications.wanted;
         let only = in_parts.then_some(parts.as_slice());
         gpu.frame(&mut self.surface, &blob_scene, 96.0 * s, only, |p| {
             p.glass = glass;
@@ -1561,7 +1563,7 @@ impl Screen {
                 });
             }
             // The intro or the Game Over, over everything.
-            crate::modules::floating_panels::draw(&mut ui, self.quick_actions.wanted, self.notifications.wanted, placements.size);
+            crate::modules::floating_panels::draw(&mut ui, quick_open, notifications_open, placements.size);
             if let Some(overlay) = state.overlay {
                 let (w, h) = placements.size;
                 crate::modules::overlay::draw(&mut ui, Rect::new(0.0, 0.0, w, h), overlay, now);

@@ -44,6 +44,6 @@ pub fn draw(ui: &mut Ui<'_, '_>, quick: bool, notices: bool, size: (f32, f32)) {
         ui.p.text(description, Rect::new(rect.x + pad, rect.y + pad + 30.0, rect.w - pad * 2.0, 38.0), subtitle.wrap(), pal.on_surface_variant);
         ui.p.rect(Rect::new(rect.x + pad, rect.y + pad + 68.0, rect.w - pad * 2.0, 1.0), 0.5, pal.outline_variant.fade(0.45));
     };
-    if quick { ui.p.faded(1.0, |p| { let _ = p; }); panel(ui, quick_panel, "Quick Actions", "Floating controls are ready for service bindings."); }
+    if quick { panel(ui, quick_panel, "Quick Actions", "Floating controls are ready for service bindings."); }
     if notices { panel(ui, notice_panel, "Notification Center", "Windows notification access will be connected through a supported API."); }
 }
