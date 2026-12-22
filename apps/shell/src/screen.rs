@@ -431,6 +431,30 @@ pub struct Placements {
 }
 
 /// Places a floating panel in the shared SDF scene while it slides in/out.
+fn floating_placement_from_corner(
+    rect: Rect,
+    progress: f32,
+    radius: f32,
+    corner: &str,
+) -> Placement {
+    let progress = progress.clamp(0.0, 1.0);
+    if progress <= 0.001 || rect.w <= 1.0 || rect.h <= 1.0 {
+        return Placement::default();
+    }
+    let width = rect.w * progress;
+    let height = rect.h * progress;
+    let x = if corner.ends_with("Left") { rect.x } else { rect.right() - width };
+    let y = if corner.starts_with("top") { rect.y } else { rect.bottom() - height };
+    Placement {
+        content: rect,
+        clip: rect,
+        blob: Some(Blob {
+            rect: Rect::new(x, y, width, height),
+            radius: radius.min(width.min(height) * 0.5),
+        }),
+    }
+}
+
 fn floating_placement(rect: Rect, progress: f32, radius: f32) -> Placement {
     let progress = progress.clamp(0.0, 1.0);
     if progress <= 0.001 || rect.w <= 1.0 || rect.h <= 1.0 {
@@ -1218,20 +1242,22 @@ impl Screen {
             folder: folder_place,
             osd: osd_place,
             mixer: mixer_place,
-            quick_actions: floating_placement(
+            quick_actions: floating_placement_from_corner(
                 quick_panel,
                 self.quick_actions.progress(now),
                 floating_radius,
+                &config.control_center.corner,
             ),
             notifications: floating_placement(
                 notification_panel,
                 self.notifications.progress(now),
                 floating_radius,
             ),
-            recorder: floating_placement(
+            recorder: floating_placement_from_corner(
                 quick_panel,
                 self.quick_actions.progress(now),
                 floating_radius,
+                &config.control_center.corner,
             ),
             dashboard_open: match Edge::from(config.dashboard.side) {
                 Edge::Top => Rect::new(center_x - dw / 2.0, inner.y, dw, dh),
