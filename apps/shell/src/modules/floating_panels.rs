@@ -160,6 +160,18 @@ fn draw_corner_surface(
         ui.p.rect(Rect::new(rect.x, rect.bottom() - radius, rect.w, radius), 0.0, surface);
     }
     ui.p.outline(rect, radius, 1.0, outline);
+    // Hide the seam exactly where the surface joins the frame's SDF shape.
+    let seam = 1.5;
+    if corner.ends_with("Right") {
+        ui.p.rect(Rect::new(rect.right() - seam, rect.y, seam, rect.h), 0.0, surface);
+    } else {
+        ui.p.rect(Rect::new(rect.x, rect.y, seam, rect.h), 0.0, surface);
+    }
+    if corner.starts_with("top") {
+        ui.p.rect(Rect::new(rect.x, rect.y, rect.w, seam), 0.0, surface);
+    } else {
+        ui.p.rect(Rect::new(rect.x, rect.bottom() - seam, rect.w, seam), 0.0, surface);
+    }
 }
 
 fn draw_control_center(
