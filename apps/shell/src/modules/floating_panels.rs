@@ -15,34 +15,54 @@ use crate::{
 };
 
 /// Trigger and panel bounds in logical monitor coordinates.
-pub fn regions(size: (f32, f32)) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
+pub fn regions(
+    size: (f32, f32),
+    config: &norbanner_config::ControlCenter,
+) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
     let (w, h) = (size.0.max(1.0), size.1.max(1.0));
-    let margin = 14.0_f32.min(w * 0.04).min(h * 0.04).max(2.0);
-    let panel_w = 380.0_f32.min((w - margin * 2.0).max(1.0));
-    let gap = 10.0;
-    let desired = [252.0_f32, 190.0_f32, 338.0_f32];
-    let available = (h - margin * 2.0 - gap * 2.0).max(3.0);
-    let scale = (available / desired.iter().sum::<f32>()).min(1.0);
-    let heights = desired.map(|height| (height * scale).max(1.0));
-    let group_h = heights.iter().sum::<f32>() + gap * 2.0;
-    let top = ((h - group_h) * 0.5).max(margin);
-    let x = (w - margin - panel_w).max(0.0);
-
-    let notices = Rect::new(x, top, panel_w, heights[0]);
-    let recorder = Rect::new(x, notices.bottom() + gap, panel_w, heights[1]);
-    let quick = Rect::new(x, recorder.bottom() + gap, panel_w, heights[2]);
-
-    // Invisible edge dwell zones: a pointer crossing the desktop does not
-    // activate a panel unless it deliberately rests on this narrow strip.
-    let edge_width = 4.0_f32.min(w);
-    let zone_height = 76.0_f32.min(h);
-    let zone_x = (w - edge_width - 12.0).max(0.0);
-    let zone = |panel: Rect| {
-        let y = (panel.center().1 - zone_height * 0.5).clamp(0.0, (h - zone_height).max(0.0));
-        Rect::new(zone_x, y, edge_width, zone_height)
+    let margin = 18.0_f32.min(w * 0.04).min(h * 0.04).max(2.0);
+    let panel_w = 420.0_f32.min((w - margin * 2.0).max(1.0));
+    let panel_h = 430.0_f32.min((h - margin * 2.0).max(1.0));
+    let corner = config.corner.as_str();
+    let left = corner.ends_with("Left");
+    let top = corner.starts_with("top");
+    let offset_x = config.offset_x.max(0.0);
+    let offset_y = config.offset_y.max(0.0);
+    let x = if left {
+        (margin + offset_x).min((w - panel_w - margin).max(0.0))
+    } else {
+        (w - margin - panel_w - offset_x).max(0.0)
     };
+    let y = if top {
+        (margin + offset_y).min((h - panel_h - margin).max(0.0))
+    } else {
+        (h - margin - panel_h - offset_y).max(0.0)
+    };
+    let control = Rect::new(x, y, panel_w, panel_h);
 
-    ((zone(quick), quick), (zone(notices), notices), (zone(recorder), recorder))
+    // The activation strip hugs the selected corner, not the whole screen edge.
+    let edge_w = 5.0_f32.min(w);
+    let edge_h = 64.0_f32.min(h);
+    let trigger_x = if left { 0.0 } else { (w - edge_w).max(0.0) };
+    let trigger_y = if top { 0.0 } else { (h - edge_h).max(0.0) };
+    let control_trigger = Rect::new(trigger_x, trigger_y, edge_w, edge_h);
+
+    // Notifications stay independent and occupy the opposite vertical corner.
+    let notice_w = 380.0_f32.min((w - margin * 2.0).max(1.0));
+    let notice_h = 260.0_f32.min((h - margin * 2.0).max(1.0));
+    let notice_x = if left { margin } else { (w - margin - notice_w).max(0.0) };
+    let notice_y = if top { (h - margin - notice_h).max(0.0) } else { margin };
+    let notices = Rect::new(notice_x, notice_y, notice_w, notice_h);
+    let notice_trigger = Rect::new(
+        if left { 0.0 } else { (w - edge_w).max(0.0) },
+        if top { (h - edge_h).max(0.0) } else { 0.0 },
+        edge_w,
+        edge_h,
+    );
+
+    // The third tuple is retained for callers during migration; the recorder
+    // is rendered inside the unified Control Center, never as a second window.
+    ((control_trigger, control), (notice_trigger, notices), (control_trigger, control))
 }
 
 /// Number of notification rows fully available in a panel of this height.
@@ -128,43 +148,155 @@ fn draw_toggle(
     draw_tile(ui, rect, glyph, label, status, active, enabled, Action::QuickToggle(kind));
 }
 
-fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &SystemState) {
+fn draw_control_center(
+    ui: &mut Ui<'_, '_>,
+    rect: Rect,
+    progress: f32,
+    state: &SystemState,
+    style: &str,
+) {
     let pal = *ui.pal;
     let t = *ui.t;
     let previous_opacity = ui.p.opacity;
     ui.p.opacity = previous_opacity * progress.clamp(0.0, 1.0);
-    let radius = t.rounding.large_increased;
-    let compact = rect.h < 250.0;
-    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.34), 24.0);
-    ui.p.rect(rect, radius, pal.surface_container_high.fade(0.88));
-    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.48));
-
-    let pad = 14.0;
+    let radius = t.rounding.large_increased.max(18.0);
+    let pad = 18.0;
     let inner_w = (rect.w - pad * 2.0).max(1.0);
-    ui.p.text("Quick Actions", Rect::new(rect.x + pad, rect.y + 7.0, inner_w, 20.0), TextStyle::new(t.font.normal).weight(700.0), pal.on_surface);
-    ui.p.rect(Rect::new(rect.x + pad, rect.y + 32.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.38));
+    let (surface_alpha, border_alpha, glow_alpha) = match style {
+        "glassLight" => (0.68, 0.58, 0.10),
+        "white" => (0.94, 0.72, 0.0),
+        "neon" => (0.76, 0.78, 0.44),
+        "glassDark" => (0.78, 0.58, 0.16),
+        _ => (0.70, 0.64, 0.22),
+    };
+    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.38), 30.0);
+    if glow_alpha > 0.0 {
+        ui.p.glow(rect, radius, pal.primary.with_alpha(glow_alpha), 22.0);
+    }
+    ui.p.rect(rect, radius, pal.surface_container_high.fade(surface_alpha));
+    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(border_alpha));
 
-    let gap = 6.0;
-    let half_w = (inner_w - gap) * 0.5;
-    let section_gap = if compact { 3.0 } else { 6.0 };
-    let keep_label_y = rect.y + 37.0;
-    ui.p.text("KEEP AWAKE", Rect::new(rect.x + pad, keep_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
-    let tile_h = if compact { 24.0 } else { 40.0 };
-    let keep_y = keep_label_y + 14.0;
-    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half_w, tile_h), icons::BEDTIME, "Prevent sleep", if state.keep_awake_failed { "FAILED - RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" }, state.keep_awake.prevent_sleep, true, Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep));
-    draw_tile(ui, Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h), icons::BRIGHTNESS_HIGH, "Display on", if state.keep_awake_failed { "FAILED - RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" }, state.keep_awake.keep_display_on, true, Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on));
+    let header_y = rect.y + 12.0;
+    ui.p.icon(icons::TUNE, rect.x + pad + 9.0, header_y + 11.0, 18.0, 0.0, pal.primary);
+    ui.p.text("Control Center", Rect::new(rect.x + pad + 28.0, header_y, inner_w - 30.0, 24.0),
+        TextStyle::new(t.font.normal * 1.02).weight(750.0), pal.on_surface);
+    ui.p.rect(Rect::new(rect.x + pad, rect.y + 43.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.42));
 
-    let quick_label_y = keep_y + tile_h + section_gap;
-    ui.p.text("QUICK TOGGLES", Rect::new(rect.x + pad, quick_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
-    let controls_y = quick_label_y + 14.0;
-    let controls_h = if compact { 22.0 } else { 38.0 };
-    let row_gap = if compact { 3.0 } else { 8.0 };
-    let row_step = controls_h + row_gap;
-    draw_toggle(ui, Rect::new(rect.x + pad, controls_y, half_w, controls_h), ToggleKind::Wifi, icons::NETWORK_WIFI_3_BAR, "Wi-Fi", state);
-    draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y, half_w, controls_h), ToggleKind::Bluetooth, icons::BLUETOOTH, "Bluetooth", state);
-    draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step, half_w, controls_h), ToggleKind::Microphone, icons::MIC, "Microphone", state);
-    draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y + row_step, half_w, controls_h), ToggleKind::Focus, icons::BEDTIME, "Focus", state);
-    draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step * 2.0, inner_w, controls_h), ToggleKind::WindowsSettings, icons::SETTINGS, "Windows Settings", state);
+    // Keep Awake: a single coherent row with two quiet, accessible toggles.
+    let section_y = rect.y + 54.0;
+    ui.p.text("KEEP AWAKE", Rect::new(rect.x + pad, section_y, inner_w, 14.0),
+        TextStyle::new(t.font.small * 0.78).weight(750.0), pal.on_surface_variant);
+    let keep_y = section_y + 18.0;
+    let gap = 8.0;
+    let half = (inner_w - gap) * 0.5;
+    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half, 48.0), icons::BEDTIME,
+        "Prevent sleep", if state.keep_awake_failed { "RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" },
+        state.keep_awake.prevent_sleep, true, Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep));
+    draw_tile(ui, Rect::new(rect.x + pad + half + gap, keep_y, half, 48.0), icons::BRIGHTNESS_HIGH,
+        "Display on", if state.keep_awake_failed { "RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" },
+        state.keep_awake.keep_display_on, true, Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on));
+
+    // Recorder is a section of this same surface, not a separate floating window.
+    let recorder_y = keep_y + 62.0;
+    ui.p.text("SCREEN RECORDER", Rect::new(rect.x + pad, recorder_y, inner_w, 14.0),
+        TextStyle::new(t.font.small * 0.78).weight(750.0), pal.on_surface_variant);
+    let elapsed = state.recorder.elapsed.as_secs();
+    let time = format!("{:02}:{:02}", elapsed / 60, elapsed % 60);
+    let (status, status_color) = match state.recorder.status {
+        RecorderStatus::Idle => ("Ready".to_string(), pal.on_surface_variant),
+        RecorderStatus::Starting => ("Starting capture…".to_string(), pal.primary),
+        RecorderStatus::Recording => (format!("Recording · {time}"), pal.error),
+        RecorderStatus::Paused => (format!("Paused · {time}"), pal.primary),
+        RecorderStatus::Finalizing => ("Saving recording…".to_string(), pal.primary),
+        RecorderStatus::Completed => ("Recording saved".to_string(), pal.primary),
+        RecorderStatus::Cancelled => ("Recording cancelled".to_string(), pal.on_surface_variant),
+        RecorderStatus::Failed => ("Recording failed".to_string(), pal.error),
+    };
+    let status_y = recorder_y + 19.0;
+    ui.p.text(&status, Rect::new(rect.x + pad, status_y, inner_w, 18.0),
+        TextStyle::new(t.font.small * 0.88).weight(650.0), status_color);
+    let controls_y = status_y + 24.0;
+    let button_gap = 7.0;
+    if matches!(state.recorder.status, RecorderStatus::Idle | RecorderStatus::Completed | RecorderStatus::Cancelled | RecorderStatus::Failed) {
+        let button_w = ((inner_w - button_gap * 2.0) / 3.0).max(1.0);
+        for (index, (label, source)) in [
+            ("Screen", RecorderSource::Display),
+            ("Window", RecorderSource::Window),
+            ("Region", RecorderSource::Region),
+        ].into_iter().enumerate() {
+            let button = Rect::new(rect.x + pad + index as f32 * (button_w + button_gap), controls_y, button_w, 34.0);
+            ui.p.rect(button, 11.0, pal.surface_container);
+            ui.p.outline(button, 11.0, 1.0, pal.outline_variant.fade(0.42));
+            let _ = ui.button(button, 11.0, pal.primary, Action::ScreenRecorderStart(source));
+            ui.p.text(label, Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0),
+                TextStyle::new(t.font.small * 0.82).weight(650.0), pal.on_surface);
+        }
+    } else {
+        let (left_label, left_action) = if state.recorder.status == RecorderStatus::Recording {
+            ("Pause", Action::ScreenRecorderPause)
+        } else if state.recorder.status == RecorderStatus::Paused {
+            ("Resume", Action::ScreenRecorderResume)
+        } else {
+            ("Cancel", Action::ScreenRecorderStop)
+        };
+        let button_w = (inner_w - button_gap) * 0.5;
+        for (index, (label, action)) in [(left_label, left_action), ("Stop", Action::ScreenRecorderStop)].into_iter().enumerate() {
+            let button = Rect::new(rect.x + pad + index as f32 * (button_w + button_gap), controls_y, button_w, 34.0);
+            ui.p.rect(button, 11.0, pal.surface_container);
+            ui.p.outline(button, 11.0, 1.0, pal.outline_variant.fade(0.42));
+            let _ = ui.button(button, 11.0, if index == 1 { pal.error } else { pal.primary }, action);
+            ui.p.text(label, Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0),
+                TextStyle::new(t.font.small * 0.82).weight(650.0), pal.on_surface);
+        }
+    }
+    let recordings_y = controls_y + 43.0;
+    let recordings_label = "RECORDINGS";
+    ui.p.text(recordings_label, Rect::new(rect.x + pad, recordings_y, inner_w, 13.0),
+        TextStyle::new(t.font.small * 0.74).weight(750.0), pal.on_surface_variant);
+    if let Some(output) = state.recorder.output.as_ref() {
+        let name = output.file_name().map_or_else(|| output.display().to_string(),
+            |name| name.to_string_lossy().into_owned());
+        let row = Rect::new(rect.x + pad, recordings_y + 16.0, inner_w, 27.0);
+        ui.p.rect(row, 9.0, pal.surface_container);
+        ui.p.text(&name, Rect::new(row.x + 9.0, row.y + 6.0, row.w - 62.0, 15.0),
+            TextStyle::new(t.font.small * 0.76), pal.on_surface_variant);
+        let open = Rect::new(row.right() - 48.0, row.y + 2.0, 44.0, 23.0);
+        let _ = ui.button(open, 7.0, pal.primary, Action::OpenPath(output.clone()));
+        ui.p.text("Open", Rect::new(open.x + 4.0, open.y + 5.0, open.w - 8.0, 14.0),
+            TextStyle::new(t.font.small * 0.72).weight(650.0), pal.on_surface);
+    } else {
+        ui.p.text("No recordings yet", Rect::new(rect.x + pad, recordings_y + 17.0, inner_w, 20.0),
+            TextStyle::new(t.font.small * 0.78), pal.outline);
+    }
+
+    // Six compact quick-toggle controls share one baseline, like the reference.
+    let toggles_y = rect.bottom() - 78.0;
+    ui.p.text("QUICK TOGGLES", Rect::new(rect.x + pad, toggles_y - 19.0, inner_w, 14.0),
+        TextStyle::new(t.font.small * 0.78).weight(750.0), pal.on_surface_variant);
+    let kinds = [
+        (ToggleKind::Wifi, icons::NETWORK_WIFI_3_BAR, "Wi-Fi"),
+        (ToggleKind::Bluetooth, icons::BLUETOOTH, "Bluetooth"),
+        (ToggleKind::Microphone, icons::MIC, "Microphone"),
+        (ToggleKind::Focus, icons::BEDTIME, "Focus"),
+        (ToggleKind::WindowsSettings, icons::SETTINGS, "Settings"),
+    ];
+    let count = kinds.len() as f32;
+    let toggle_gap = 8.0;
+    let toggle_w = ((inner_w - toggle_gap * (count - 1.0)) / count).max(1.0);
+    for (index, (kind, glyph, label)) in kinds.into_iter().enumerate() {
+        let view = state.quick_toggles.view(kind);
+        let active = matches!(view.value, ToggleValue::State { on: true });
+        let rect = Rect::new(rect.x + pad + index as f32 * (toggle_w + toggle_gap), toggles_y, toggle_w, 48.0);
+        let fill = if active { pal.primary.with_alpha(0.20) } else { pal.surface_container };
+        ui.p.rect(rect, 15.0, fill);
+        ui.p.outline(rect, 15.0, 1.0, if active { pal.primary.with_alpha(0.52) } else { pal.outline_variant.fade(0.38) });
+        if !view.busy && !matches!(view.value, ToggleValue::Unavailable) {
+            let _ = ui.button(rect, 15.0, pal.primary, Action::QuickToggle(kind));
+        }
+        ui.p.icon(glyph, rect.center().0, rect.y + 19.0, 19.0, 0.0, if active { pal.primary } else { pal.on_surface_variant });
+        ui.p.text(label, Rect::new(rect.x + 2.0, rect.y + 32.0, rect.w - 4.0, 12.0),
+            TextStyle::new(t.font.small * 0.62).weight(600.0), pal.on_surface_variant);
+    }
     ui.p.opacity = previous_opacity;
 }
 
