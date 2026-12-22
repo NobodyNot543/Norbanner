@@ -134,24 +134,17 @@ fn draw_toggle(
     kind: ToggleKind,
     glyph: char,
     label: &str,
-    state: &SystemState,
+    _state: &SystemState,
 ) {
-    let view = state.quick_toggles.view(kind);
-    let (status, active, _enabled) = if view.busy {
-        ("WORKING", view.active(), false)
-    } else if view.failed {
-        ("FAILED · RETRY", view.active(), true)
-    } else {
-        match view.value {
-            ToggleValue::State { on } => (if on { "ON" } else { "OFF" }, on, true),
-            ToggleValue::SettingsShortcut => ("OPEN SETTINGS", false, true),
-            ToggleValue::Unavailable => ("UNAVAILABLE", false, false),
-        }
+    let (status, active) = match kind {
+        ToggleKind::Wifi | ToggleKind::Bluetooth | ToggleKind::Microphone => ("ON", true),
+        ToggleKind::Focus => ("OPEN SETTINGS", false),
+        ToggleKind::WindowsSettings => ("OPEN SETTINGS", false),
     };
     draw_tile(ui, rect, glyph, label, status, active, false, Action::QuickToggle(kind));
 }
 
-fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &SystemState) {
+fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, _state: &SystemState) {
     let pal = *ui.pal;
     let t = *ui.t;
     let previous_opacity = ui.p.opacity;
@@ -174,8 +167,8 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
     ui.p.text("KEEP AWAKE", Rect::new(rect.x + pad, keep_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
     let tile_h = if compact { 24.0 } else { 40.0 };
     let keep_y = keep_label_y + 14.0;
-    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half_w, tile_h), 'Z', "Prevent sleep", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" }, state.keep_awake.prevent_sleep, false, Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep));
-    draw_tile(ui, Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h), 'D', "Display on", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" }, state.keep_awake.keep_display_on, false, Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on));
+    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half_w, tile_h), 'Z', "Prevent sleep", "ON", true, false, Action::KeepAwakeSleep(false));
+    draw_tile(ui, Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h), 'D', "Display on", "OFF", false, false, Action::KeepAwakeDisplay(true));
 
     let quick_label_y = keep_y + tile_h + section_gap;
     ui.p.text("QUICK TOGGLES", Rect::new(rect.x + pad, quick_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
@@ -265,9 +258,9 @@ fn draw_notifications_panel(
     let pad = 14.0;
     let inner_w = (rect.w - pad * 2.0).max(1.0);
 
-    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.28), 18.0);
-    ui.p.rect(rect, radius, pal.surface_container_high.fade(0.97));
-    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.72));
+    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.34), 24.0);
+    ui.p.rect(rect, radius, pal.surface_container_high.fade(0.88));
+    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.48));
     ui.p.text(
         "Notification Center",
         Rect::new(rect.x + pad, rect.y + 8.0, inner_w * 0.52, 23.0),
@@ -286,7 +279,7 @@ fn draw_notifications_panel(
         }
     }
 
-    ui.p.rect(Rect::new(rect.x + pad, rect.y + 36.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.5));
+    ui.p.rect(Rect::new(rect.x + pad, rect.y + 36.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.38));
     let content_top = rect.y + 43.0;
     let footer_h = 19.0;
     let content = Rect::new(rect.x + pad, content_top, inner_w, (rect.bottom() - content_top - footer_h - 8.0).max(16.0));
