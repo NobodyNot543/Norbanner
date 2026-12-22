@@ -1029,7 +1029,7 @@ impl Screen {
             }
         };
         let ((_, quick_panel), (_, notification_panel), (_, recorder_panel)) =
-            crate::modules::floating_panels::regions((w, h));
+            crate::modules::floating_panels::regions((w, h), &config.control_center);
         let floating_radius = ctx.t.rounding.large_increased;
         self.placements = Placements {
             dashboard: {
@@ -1229,8 +1229,8 @@ impl Screen {
                 floating_radius,
             ),
             recorder: floating_placement(
-                recorder_panel,
-                self.recorder.progress(now),
+                quick_panel,
+                self.quick_actions.progress(now),
                 floating_radius,
             ),
             dashboard_open: match Edge::from(config.dashboard.side) {
@@ -1625,14 +1625,10 @@ impl Screen {
                 &mut ui,
                 quick_progress,
                 notifications_progress,
-                recorder_progress,
                 placements.size,
                 state,
-                (
-                    placements.quick_actions.clip,
-                    placements.notifications.clip,
-                    placements.recorder.clip,
-                ),
+                (placements.quick_actions.clip, placements.notifications.clip),
+                &config.control_center,
             );
             if let Some(overlay) = state.overlay {
                 let (w, h) = placements.size;
