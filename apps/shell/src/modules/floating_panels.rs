@@ -98,7 +98,7 @@ pub fn regions(
 #[must_use]
 pub fn notification_visible_rows(panel_height: f32) -> usize {
     let content_height = (panel_height - 43.0 - 19.0 - 8.0).max(16.0);
-    (((content_height + 6.0) / 68.0).floor() as usize).max(1)
+    (((content_height + 8.0) / 74.0).floor() as usize).max(1)
 }
 
 /// Clips a floating panel during its reveal/hide animation and clips hit
@@ -620,17 +620,19 @@ fn notification_age(created_unix_seconds: i64) -> String {
 
 fn draw_notification_item(
     ui: &mut Ui<'_, '_>,
+    palette: &Palette,
     rect: Rect,
     item: &NotificationItem,
     interactive: bool,
 ) {
-    let pal = *ui.pal;
+    let pal = *palette;
     let t = *ui.t;
-    ui.p.rect(rect, 8.0, ui.layer);
-    ui.p.outline(rect, 8.0, 1.0, pal.outline_variant.fade(0.30));
+    let radius = 10.0;
+    ui.p.rect(rect, radius, pal.surface_container);
+    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.34));
 
     let pad = 8.0;
-    let app_width = (rect.w - 66.0).max(1.0);
+    let app_width = (rect.w - 72.0).max(1.0);
     ui.p.text(
         &item.application,
         Rect::new(rect.x + pad, rect.y + 5.0, app_width, 13.0),
@@ -639,18 +641,18 @@ fn draw_notification_item(
     );
     ui.p.text(
         &notification_age(item.created_unix_seconds),
-        Rect::new(rect.right() - 56.0, rect.y + 5.0, 48.0, 13.0),
+        Rect::new(rect.right() - 62.0, rect.y + 5.0, 54.0, 13.0),
         TextStyle::new(t.font.small * 0.72),
         pal.on_surface_variant,
     );
     ui.p.text(
         &item.title,
-        Rect::new(rect.x + pad, rect.y + 20.0, (rect.w - 40.0).max(1.0), 16.0),
+        Rect::new(rect.x + pad, rect.y + 20.0, (rect.w - 46.0).max(1.0), 16.0),
         TextStyle::new(t.font.small * 0.9).weight(700.0),
         pal.on_surface,
     );
 
-    let close = Rect::new(rect.right() - 24.0, rect.y + 19.0, 17.0, 17.0);
+    let close = Rect::new(rect.right() - 25.0, rect.y + 19.0, 17.0, 17.0);
     if interactive {
         let _ = ui.icon_button(
             close,
@@ -684,8 +686,9 @@ fn draw_notifications_panel(
     progress: f32,
     state: &NotificationState,
     corner: &str,
+    style: &str,
 ) {
-    let pal = *ui.pal;
+    let pal = palette_for_style(ui.pal, style);
     let t = *ui.t;
     let previous_opacity = ui.p.opacity;
     ui.p.opacity = previous_opacity * progress.clamp(0.0, 1.0);
@@ -697,8 +700,8 @@ fn draw_notifications_panel(
         ui,
         rect,
         radius,
-        pal.surface_container_high.fade(0.88),
-        pal.outline_variant.fade(0.48),
+        pal.surface_container_high,
+        pal.outline_variant.fade(0.70),
         corner,
     );
     ui.p.text(
@@ -711,20 +714,22 @@ fn draw_notifications_panel(
     if state.access == NotificationAccess::Allowed {
         let clear = Rect::new(rect.right() - pad - 54.0, rect.y + 8.0, 54.0, 22.0);
         let refresh = Rect::new(clear.x - 58.0, rect.y + 8.0, 52.0, 22.0);
-        let _ = ui.button(refresh, 6.0, pal.primary, Action::RefreshNotifications);
-        ui.p.text(
+        draw_action_button(
+            ui,
+            &pal,
+            refresh,
             "Refresh",
-            Rect::new(refresh.x + 2.0, refresh.y + 4.0, refresh.w - 4.0, 14.0),
-            TextStyle::new(t.font.small * 0.72),
-            pal.on_surface,
+            Action::RefreshNotifications,
+            pal.primary,
         );
         if !state.items.is_empty() {
-            let _ = ui.button(clear, 6.0, pal.error, Action::ClearNotifications);
-            ui.p.text(
+            draw_action_button(
+                ui,
+                &pal,
+                clear,
                 "Clear",
-                Rect::new(clear.x + 2.0, clear.y + 4.0, clear.w - 4.0, 14.0),
-                TextStyle::new(t.font.small * 0.72),
-                pal.on_surface,
+                Action::ClearNotifications,
+                pal.error,
             );
         }
     }
@@ -771,8 +776,14 @@ fn draw_notifications_panel(
                 pal.on_surface_variant,
             );
             for (index, item) in samples.iter().enumerate() {
-                let y = content.y + 22.0 + index as f32 * 62.0;
-                draw_notification_item(ui, Rect::new(content.x, y, content.w, 54.0), item, false);
+                let y = content.y + 22.0 + index as f32 * 70.0;
+                draw_notification_item(
+                    ui,
+                    &pal,
+                    Rect::new(content.x, y, content.w, 62.0),
+                    item,
+                    false,
+                );
             }
             let request = Rect::new(
                 content.x + 2.0,
@@ -845,14 +856,15 @@ fn draw_notifications_panel(
                     pal.on_surface_variant,
                 );
             } else {
-                let row_h = 62.0;
-                let row_gap = 6.0;
+                let row_h = 66.0;
+                let row_gap = 8.0;
                 let visible = notification_visible_rows(rect.h);
                 let start = state.scroll.min(state.items.len().saturating_sub(visible));
                 for (row, item) in state.items.iter().skip(start).take(visible).enumerate() {
                     let y = content.y + row as f32 * (row_h + row_gap);
                     draw_notification_item(
                         ui,
+                        &pal,
                         Rect::new(content.x, y, content.w, row_h),
                         item,
                         true,
@@ -932,7 +944,7 @@ pub fn draw(
         };
         let shifted = Rect::new(x, y, notice_panel.w, notice_panel.h);
         draw_clipped_panel(ui, clips.1, |ui| {
-            draw_notifications_panel(ui, shifted, progress, &state.notifications, notice_corner)
+            draw_notifications_panel(ui, shifted, progress, &state.notifications, notice_corner, &config.style)
         });
     }
 }
