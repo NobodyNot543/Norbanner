@@ -20,9 +20,9 @@ use windows::{
         Foundation::{HWND, LPARAM, WPARAM},
         Graphics::Gdi::HMONITOR,
         Media::MediaFoundation::{
-            IMFSinkWriter, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE,
-            MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
-            MF_VERSION, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
+            IMFSinkWriter, MF_MT_AVG_BITRATE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE,
+            MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_PIXEL_ASPECT_RATIO,
+            MF_MT_SUBTYPE, MF_VERSION, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample,
             MFCreateSinkWriterFromURL, MFMediaType_Video, MFSTARTUP_FULL, MFShutdown, MFStartup,
             MFVideoFormat_H264, MFVideoFormat_RGB32, MFVideoInterlace_Progressive,
         },
@@ -765,6 +765,9 @@ impl SinkWriter {
             input_type.SetUINT64(&MF_MT_FRAME_SIZE, pack_ratio(width, height))?;
             input_type.SetUINT64(&MF_MT_FRAME_RATE, pack_ratio(FPS, 1))?;
             input_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack_ratio(1, 1))?;
+            // Captured rows run top-down. Unsaid, Media Foundation reads RGB
+            // bottom-up and the video comes out upside down.
+            input_type.SetUINT32(&MF_MT_DEFAULT_STRIDE, width * 4)?;
             writer.SetInputMediaType(stream, &input_type, None)?;
             writer.BeginWriting()?;
         }
@@ -887,6 +890,34 @@ mod tests {
         let cropped = crop_bgra(&source, 2, 2, 1, 0, 1, 2)?;
         assert_eq!(cropped, vec![4, 5, 6, 7, 12, 13, 14, 15]);
         Ok(())
+    }
+
+    /// Writes a clip whose top half is red and bottom half blue, to be looked
+    /// at with any player or decoder. The path comes from the environment.
+    #[test]
+    #[ignore = "writes a video where NORBANNER_ORIENTATION points"]
+    fn a_clip_keeps_its_top_at_the_top() -> Result<()> {
+        let Ok(path) = std::env::var("NORBANNER_ORIENTATION") else {
+            return Ok(());
+        };
+        // SAFETY: COM for this test thread.
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let (w, h) = (320_u32, 240_u32);
+        let frame: Vec<u8> = (0..h)
+            .flat_map(|y| {
+                let bgra = if y < h / 2 {
+                    [0, 0, 255, 255]
+                } else {
+                    [255, 0, 0, 255]
+                };
+                std::iter::repeat_n(bgra, w as usize).flatten()
+            })
+            .collect();
+        let mut writer = SinkWriter::new(Path::new(&path), w, h)?;
+        for i in 0..30 {
+            writer.write_frame(&frame, i * FRAME_DURATION_100NS)?;
+        }
+        writer.finalize()
     }
 
     #[test]
