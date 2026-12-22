@@ -428,6 +428,8 @@ pub struct Placements {
     pub bar_width: f32,
     pub border: f32,
     pub size: (f32, f32),
+    /// The live inner edge of Norbanner's frame; drawers attach to this shape.
+    pub inner: Rect,
 }
 
 /// Places a floating panel in the shared SDF scene while it slides in/out.
@@ -1053,7 +1055,7 @@ impl Screen {
             }
         };
         let ((_, quick_panel), (_, notification_panel), _) =
-            crate::modules::floating_panels::regions((w, h), &config.control_center);
+            crate::modules::floating_panels::regions((w, h), inner, &config.control_center);
         let floating_radius = ctx.t.rounding.large_increased;
         self.placements = Placements {
             dashboard: {
@@ -1242,17 +1244,35 @@ impl Screen {
             folder: folder_place,
             osd: osd_place,
             mixer: mixer_place,
-            quick_actions: floating_placement_from_corner(
-                quick_panel,
-                self.quick_actions.progress(now),
-                floating_radius,
-                &config.control_center.corner,
+            quick_actions: melt_into_frame(
+                floating_placement_from_corner(
+                    quick_panel,
+                    self.quick_actions.progress(now),
+                    floating_radius,
+                    &config.control_center.corner,
+                ),
+                inner,
             ),
-            notifications: floating_placement(
-                notification_panel,
-                self.notifications.progress(now),
-                floating_radius,
-            ),
+            notifications: {
+                let notice_corner = match (
+                    config.control_center.corner.starts_with("top"),
+                    config.control_center.corner.ends_with("Left"),
+                ) {
+                    (true, true) => "bottomLeft",
+                    (true, false) => "bottomRight",
+                    (false, true) => "topLeft",
+                    (false, false) => "topRight",
+                };
+                melt_into_frame(
+                    floating_placement_from_corner(
+                        notification_panel,
+                        self.notifications.progress(now),
+                        floating_radius,
+                        notice_corner,
+                    ),
+                    inner,
+                )
+            },
             recorder: Placement::default(),
             dashboard_open: match Edge::from(config.dashboard.side) {
                 Edge::Top => Rect::new(center_x - dw / 2.0, inner.y, dw, dh),
@@ -1284,6 +1304,7 @@ impl Screen {
             bar_width: bar_w,
             border,
             size: (w, h),
+            inner,
         };
         let blobs: Vec<Blob> = [
             self.placements.dashboard,
@@ -1645,6 +1666,7 @@ impl Screen {
                 quick_progress,
                 notifications_progress,
                 placements.size,
+                placements.inner,
                 state,
                 (placements.quick_actions.clip, placements.notifications.clip),
                 &config.control_center,
@@ -1902,6 +1924,13 @@ fn melt_into_frame(mut placement: Placement, inner: Rect) -> Placement {
         if blob.rect.y <= inner.y + 0.5 {
             blob.rect.y -= REACH;
             blob.rect.h += REACH;
+        }
+        if blob.rect.right() >= inner.right() - 0.5 {
+            blob.rect.w += REACH;
+        }
+        if blob.rect.x <= inner.x + 0.5 {
+            blob.rect.x -= REACH;
+            blob.rect.w += REACH;
         }
     }
     placement
