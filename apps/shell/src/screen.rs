@@ -447,7 +447,7 @@ fn floating_placement(rect: Rect, progress: f32, radius: f32) -> Placement {
         clip: visible,
         blob: Some(Blob {
             rect: visible,
-            radius: radius.min(width.min(height) * 0.5),
+            radius: radius.min(width.min(rect.h) * 0.5),
         }),
     }
 }
