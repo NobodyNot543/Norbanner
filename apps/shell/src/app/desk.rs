@@ -2399,6 +2399,13 @@ impl App {
                 self.desk_editing = on;
                 self.desk_focus = None;
                 self.state.brush = None;
+                if on {
+                    self.state.external.extras =
+                        external::installed(&external::folder(&self.config.paths))
+                            .into_iter()
+                            .map(|(program, own)| (program, own.name))
+                            .collect();
+                }
                 let ids = self.desk_ids();
                 for desk in &mut self.desks {
                     desk.set_raised(on, &ids);

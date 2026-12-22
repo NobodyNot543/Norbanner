@@ -23,8 +23,8 @@ Copy-Item -Recurse widgets\example "$(New-Item -ItemType Directory -Force "$env:
 Then right-click the desktop → **Add widget** → **Water glasses**. *More
 widgets…*, in that same menu, opens the folder.
 
-Settings → **Plugins** → **External widgets** lists the ones there are, and can
-use another folder.
+*Edit desktop* offers them too, as extras over its toolbar. Settings → **Plugins
+and external widgets** lists the ones there are, and can use another folder.
 
 ## What the folder holds
 

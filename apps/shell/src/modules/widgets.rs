@@ -407,6 +407,7 @@ pub fn draw(
     }
     if view.editing {
         let bar = toolbar(ui, bounds, safe, view.screen);
+        let bar = extras_bar(ui, bounds, safe, bar, view.screen);
         if let Some(focus) = view.focus
             && let Some(widget) = widgets.get(focus).filter(|w| w.screen == view.screen)
         {
@@ -4354,29 +4355,8 @@ fn toolbar(ui: &mut Ui, bounds: Rect, safe: Rect, screen: u32) -> Rect {
     let mut x = bar.x + 10.0;
     for (i, (name, glyph)) in kinds.iter().enumerate() {
         let chip = Rect::new(x, bar.y + 10.0, widths[i], chip_h);
-        ui.p.rect(chip, chip_h / 2.0, p.on_surface.with_alpha(0.08));
-        ui.button(
-            chip,
-            chip_h / 2.0,
-            p.on_surface,
-            Action::Desk(Desk::Add(KINDS[i].to_string(), screen)),
-        );
-        ui.p.icon(
-            *glyph,
-            chip.x + 20.0,
-            chip.y + chip_h / 2.0,
-            18.0,
-            1.0,
-            p.primary,
-        );
-        if named {
-            ui.p.text(
-                name,
-                Rect::new(chip.x + 34.0, chip.y, widths[i] - 40.0, chip_h),
-                style,
-                p.on_surface,
-            );
-        }
+        let add = Desk::Add(KINDS[i].to_string(), screen);
+        add_chip(ui, chip, *glyph, if named { name } else { "" }, add);
         x += widths[i] + gap;
     }
     let done = Rect::new(x, bar.y + 10.0, widths[kinds.len()], chip_h);
@@ -4390,6 +4370,73 @@ fn toolbar(ui: &mut Ui, bounds: Rect, safe: Rect, screen: u32) -> Rect {
     );
     ui.p.text(s.desk_done, done, style.center(), p.on_primary);
     bar
+}
+
+/// A button of the editor that adds a widget: its icon and, with room, its
+/// name.
+fn add_chip(ui: &mut Ui, chip: Rect, glyph: char, name: &str, add: Desk) {
+    let p = *ui.pal;
+    let round = chip.h / 2.0;
+    ui.p.rect(chip, round, p.on_surface.with_alpha(0.08));
+    ui.button(chip, round, p.on_surface, Action::Desk(add));
+    ui.p.icon(glyph, chip.x + 20.0, chip.y + round, 18.0, 1.0, p.primary);
+    if !name.is_empty() {
+        ui.p.text(
+            name,
+            Rect::new(chip.x + 34.0, chip.y, chip.w - 40.0, chip.h),
+            TextStyle::new(13.0).weight(600.0),
+            p.on_surface,
+        );
+    }
+}
+
+/// The external widgets there are, over the toolbar (`below`), on as many
+/// rows as they need. Returns what both take; `below` alone without any.
+fn extras_bar(ui: &mut Ui, bounds: Rect, safe: Rect, below: Rect, screen: u32) -> Rect {
+    let state = ui.state;
+    let extras = &state.external.extras;
+    if extras.is_empty() {
+        return below;
+    }
+    let p = *ui.pal;
+    let (chip_h, gap, pad, title_h) = (36.0, 8.0, 14.0, 22.0);
+    let style = TextStyle::new(13.0).weight(600.0);
+    let title = crate::strings::word("extra_widgets");
+    let title_style = TextStyle::new(12.0).weight(600.0);
+    // Where each goes, from the panel's corner.
+    let room = (safe.w - 16.0).min(below.w.max(480.0)) - pad * 2.0;
+    let mut spots = Vec::with_capacity(extras.len());
+    let (mut x, mut y, mut widest) = (0.0_f32, 0.0_f32, ui.p.measure(title, title_style).0);
+    for (_, name) in extras {
+        let w = (ui.p.measure(name, style).0 + 46.0).min(220.0).min(room);
+        if x > 0.0 && x + w > room {
+            (x, y) = (0.0, y + chip_h + gap);
+        }
+        spots.push(Rect::new(x, y, w, chip_h));
+        widest = widest.max(x + w);
+        x += w + gap;
+    }
+    let (w, h) = (widest + pad * 2.0, y + chip_h + title_h + pad * 2.0);
+    let panel = Rect::new(safe.x + (safe.w - w) / 2.0, below.y - 10.0 - h, w, h);
+    ui.p.glow(panel, 24.0, Color::rgba(0.0, 0.0, 0.0, 0.4), 16.0);
+    liquid_glass(ui, panel, 24.0, bounds);
+    ui.p.rect(panel, 24.0, p.surface_container.fade(0.6));
+    ui.p.text(
+        title,
+        Rect::new(panel.x + pad, panel.y + pad - 4.0, widest, title_h - 4.0),
+        title_style,
+        p.on_surface_variant,
+    );
+    for ((program, name), spot) in extras.iter().zip(spots) {
+        let chip = Rect {
+            x: panel.x + pad + spot.x,
+            y: panel.y + pad + title_h + spot.y,
+            ..spot
+        };
+        let add = Desk::AddExternal(program.clone(), screen);
+        add_chip(ui, chip, icons::DEPLOYED_CODE, name, add);
+    }
+    Rect::new(below.x, panel.y, below.w, below.bottom() - panel.y)
 }
 
 /// Whether `r` comes closer than a small gap to any of `others`: widgets

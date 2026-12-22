@@ -2486,6 +2486,15 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ["Visualizer", "Visualizador", "Visualiseur", "Visualizador"],
     ),
     (
+        "extra_widgets",
+        [
+            "Extras · External widgets",
+            "Extras · Widgets externos",
+            "Extras · Widgets externes",
+            "Extras · Widgets externos",
+        ],
+    ),
+    (
         "external_widgets",
         [
             "More widgets…",

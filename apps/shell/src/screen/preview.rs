@@ -358,7 +358,7 @@ fn depth_clock() -> Result<()> {
     let began = Instant::now();
     let subject = norbanner_shell::subject::Subject::of(&wall, &Default::default());
     println!("subject: {} in {:?}", subject.is_some(), began.elapsed());
-    let state = SystemState {
+    let mut state = SystemState {
         clock: Clock::now(),
         wallpaper: Some((1, Arc::new(wall))),
         subject: Some((1, subject.map(Arc::new))),
@@ -394,6 +394,13 @@ fn depth_clock() -> Result<()> {
         split: true,
         ..behind.clone()
     };
+    state.external.extras = [
+        "Water glasses",
+        "Weather",
+        "One with a very long name indeed",
+    ]
+    .map(|name| (name.to_string(), name.to_string()))
+    .into();
     let editor = widgets::DeskView {
         editing: true,
         focus: Some(0),

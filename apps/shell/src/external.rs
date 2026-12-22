@@ -322,6 +322,8 @@ pub struct External {
     slots: HashMap<String, Slot>,
     /// Where their programs are.
     folder: PathBuf,
+    /// The ones to add while the desktop is edited: folder and name.
+    pub extras: Vec<(String, String)>,
     /// Since when the desktop is out of sight.
     hidden: Option<Instant>,
 }

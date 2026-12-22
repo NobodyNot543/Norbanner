@@ -23,8 +23,9 @@ Copy-Item -Recurse widgets\example "$(New-Item -ItemType Directory -Force "$env:
 Luego, clic derecho en el escritorio → **Añadir widget** → **Water glasses**.
 «Más widgets…», en ese mismo menú, abre la carpeta.
 
-Configuración → **Plugins** → **Widgets externos** enseña los que hay y permite
-usar otra carpeta.
+*Editar escritorio* los ofrece también, como extras encima de su barra.
+Configuración → **Plugins y widgets externos** enseña los que hay y permite usar
+otra carpeta.
 
 ## Qué hay en la carpeta
 
