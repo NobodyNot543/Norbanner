@@ -408,5 +408,11 @@
   "bongoPosition": "Position du chat bongo",
   "bongoFooter": "Pied",
   "bongoInMedia": "Carte multimédia",
-  "bongoAnimation": "Animation du chat bongo"
+  "bongoAnimation": "Animation du chat bongo",
+  "dashboardSections": "Sections",
+  "dashboardMedia": "Musique",
+  "dashboardPerformance": "Performances",
+  "dashboardWeather": "Météo",
+  "dashboardWorkspaces": "Bureaux",
+  "dashboardTerminal": "Terminal"
 }
