@@ -3,6 +3,7 @@
 //! objects are created, used, and released on the dedicated recorder thread.
 
 use std::{
+    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -16,8 +17,8 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail};
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, POINT, WPARAM},
-        Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromPoint},
+        Foundation::{HWND, LPARAM, WPARAM},
+        Graphics::Gdi::HMONITOR,
         Media::MediaFoundation::{
             MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL,
             MFShutdown, MFStartup, MFSTARTUP_FULL, MF_VERSION, MF_MT_AVG_BITRATE,
@@ -30,12 +31,7 @@ use windows::{
             Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
             Threading::{GetCurrentThreadId, PostThreadMessageW},
         },
-        UI::{
-            Input::KeyboardAndMouse::GetCursorPos,
-            WindowsAndMessaging::{
-                PeekMessageW, PM_NOREMOVE, WM_QUIT,
-            },
-        },
+        UI::WindowsAndMessaging::{PeekMessageW, PM_NOREMOVE, WM_QUIT},
     },
     core::PCWSTR,
 };
@@ -223,8 +219,14 @@ impl RecorderController {
                 if com_initialized {
                     unsafe { CoUninitialize() };
                 }
-            })
-            .context("could not start Screen Recorder worker")?;
+            });
+        let spawned = match spawned {
+            Ok(worker) => worker,
+            Err(error) => {
+                self.busy.store(false, Ordering::Release);
+                return Err(error).context("could not start Screen Recorder worker");
+            }
+        };
 
         self.worker = Some(spawned);
         Ok(output)
@@ -335,8 +337,12 @@ fn run_recording(
                 .build()?
         }
         RecorderSource::Region => {
-            let selected = area_picker::select_region()?
-                .context("region selection was cancelled")?;
+            let Some(selected) = area_picker::select_region()? else {
+                if stop.load(Ordering::Acquire) {
+                    return Ok((Duration::ZERO, 0));
+                }
+                bail!("region selection was cancelled");
+            };
             let monitor = HMONITOR(selected.monitor as *mut std::ffi::c_void);
             let left = (selected.rect.x - selected.monitor_rect.left as f32).round().max(0.0) as u32;
             let top = (selected.rect.y - selected.monitor_rect.top as f32).round().max(0.0) as u32;
@@ -415,24 +421,17 @@ fn run_recording(
         } else {
             frame.pixels_fitted(source_size)?
         };
-        if let Some((left, top, width, height)) = crop {
-            pixels = crop_bgra(
-                &pixels,
-                source_size.width,
-                source_size.height,
-                left,
-                top,
-                width,
-                height,
-            )?;
-        } else {
-            pixels.truncate(
-                (output_width as usize)
-                    .checked_mul(output_height as usize)
-                    .and_then(|value| value.checked_mul(4))
-                    .context("capture buffer size overflow")?,
-            );
-        }
+        let (left, top, width, height) =
+            crop.unwrap_or((0, 0, output_width, output_height));
+        pixels = crop_bgra(
+            &pixels,
+            source_size.width,
+            source_size.height,
+            left,
+            top,
+            width,
+            height,
+        )?;
 
         writer.write_frame(&pixels, sample_time)?;
         last_timestamp = sample_time;
@@ -456,12 +455,14 @@ fn run_recording(
         }
     }
 
-    let total_paused = timeline
-        .lock()
-        .map(|state| state.total_paused)
-        .unwrap_or_default();
+    let pause_state = timeline.lock().map(|state| {
+        state.total_paused
+            + state.paused_since.map_or(Duration::ZERO, |started| started.elapsed())
+    }).unwrap_or_default();
     if let Some(start) = origin {
-        final_elapsed = Instant::now().saturating_duration_since(start).saturating_sub(total_paused);
+        final_elapsed = Instant::now()
+            .saturating_duration_since(start)
+            .saturating_sub(pause_state);
     }
     publish(RecorderSnapshot {
         status: RecorderStatus::Finalizing,
@@ -628,17 +629,6 @@ impl Drop for SinkWriter {
 
 fn pack_ratio(numerator: u32, denominator: u32) -> u64 {
     ((numerator as u64) << 32) | denominator as u64
-}
-
-fn notify_worker(hwnd: isize) {
-    unsafe {
-        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-            Some(HWND(hwnd as *mut _)),
-            crate::app::WM_WORKER,
-            WPARAM(0),
-            LPARAM(0),
-        );
-    }
 }
 
 #[cfg(test)]

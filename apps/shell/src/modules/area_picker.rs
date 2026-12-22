@@ -10,8 +10,9 @@ use windows::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, FrameRect,
-            GetMonitorInfoW, GetSystemMetrics, HDC, MONITORINFO, HMONITOR,
-            SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+            GetMonitorInfoW, GetSystemMetrics, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+            HMONITOR, MonitorFromPoint, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+            SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -22,8 +23,8 @@ use windows::{
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
                 GetMessageW, GetWindowLongPtrW, GWLP_USERDATA, IDC_CROSS, InvalidateRect,
-                LWA_ALPHA, LoadCursorW, MONITOR_DEFAULTTONEAREST, MonitorFromPoint,
-                PostQuitMessage, RegisterClassW, SetForegroundWindow, SetLayeredWindowAttributes,
+                LWA_ALPHA, LoadCursorW, RegisterClassW, SetForegroundWindow,
+                SetLayeredWindowAttributes,
                 SetWindowLongPtrW, ShowWindow, SW_SHOWNOACTIVATE, WM_DESTROY, WM_KEYDOWN,
                 WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
                 WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
@@ -387,8 +388,10 @@ impl PickerState {
                 LRESULT(0)
             }
             WM_DESTROY => {
+                // The active GetMessage loop observes this state immediately
+                // after DispatchMessage returns. Do not post WM_QUIT here:
+                // the same thread is reused by WGC after the picker closes.
                 state.running = false;
-                unsafe { PostQuitMessage(0); }
                 LRESULT(0)
             }
             _ => unsafe { DefWindowProcW(hwnd, msg, wparam, _lparam) },
