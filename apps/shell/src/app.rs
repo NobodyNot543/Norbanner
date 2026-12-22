@@ -4655,6 +4655,7 @@ impl App {
                     norbanner_shell::log::line(&format!("could not update Keep Awake: {error}"));
                 }
                 self.state.keep_awake = self.keep_awake.state();
+                self.state.keep_awake_failed = self.keep_awake.last_failed();
                 self.mark_all_dirty();
             }
             Action::KeepAwakeDisplay(on) => {
@@ -4662,6 +4663,7 @@ impl App {
                     norbanner_shell::log::line(&format!("could not update Keep Awake display state: {error}"));
                 }
                 self.state.keep_awake = self.keep_awake.state();
+                self.state.keep_awake_failed = self.keep_awake.last_failed();
                 self.mark_all_dirty();
             }
             Action::QuickToggle(kind) => {

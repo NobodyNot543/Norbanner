@@ -136,7 +136,13 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
         Rect::new(rect.x + pad, keep_y, half_w, tile_h),
         '☾',
         "Prevent sleep",
-        if state.keep_awake.prevent_sleep { "ON" } else { "OFF" },
+        if state.keep_awake_failed {
+            "FAILED · RETRY"
+        } else if state.keep_awake.prevent_sleep {
+            "ON"
+        } else {
+            "OFF"
+        },
         state.keep_awake.prevent_sleep,
         true,
         Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep),
@@ -146,7 +152,13 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
         Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h),
         '▣',
         "Display on",
-        if state.keep_awake.keep_display_on { "ON" } else { "OFF" },
+        if state.keep_awake_failed {
+            "FAILED · RETRY"
+        } else if state.keep_awake.keep_display_on {
+            "ON"
+        } else {
+            "OFF"
+        },
         state.keep_awake.keep_display_on,
         true,
         Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on),

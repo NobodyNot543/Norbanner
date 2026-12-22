@@ -258,6 +258,8 @@ pub struct SystemState {
     pub quick_toggles: norbanner_shell::quick_toggles::QuickToggleStates,
     /// Keep Awake choices currently applied by the shell main thread.
     pub keep_awake: norbanner_shell::keep_awake::KeepAwakeState,
+    /// The most recent Keep Awake system call failed.
+    pub keep_awake_failed: bool,
     /// The charger was just plugged in (`true`) or out, and when: the
     /// battery's short animation and notice. Only real changes set it.
     pub plug: Option<(bool, Instant)>,

@@ -157,6 +157,7 @@ impl QuickToggleStates {
             return;
         }
         view.value = value;
+        view.failed = false;
     }
 }
 
