@@ -137,7 +137,7 @@ fn draw_toggle(
     state: &SystemState,
 ) {
     let view = state.quick_toggles.view(kind);
-    let (status, active, enabled) = if view.busy {
+    let (status, active, _enabled) = if view.busy {
         ("WORKING", view.active(), false)
     } else if view.failed {
         ("FAILED · RETRY", view.active(), true)
@@ -423,7 +423,7 @@ fn draw_recorder_panel(
             | RecorderStatus::Cancelled
             | RecorderStatus::Failed
     ) {
-        for (index, (label, source)) in [
+        for (index, (label, _source)) in [
             ("Screen", RecorderSource::Display),
             ("Window", RecorderSource::Window),
             ("Region", RecorderSource::Region),
@@ -445,7 +445,7 @@ fn draw_recorder_panel(
             [("Resume", Action::ScreenRecorderResume), ("Stop", Action::ScreenRecorderStop)]
         };
         let control_w = ((inner_w - gap) / 2.0).max(1.0);
-        for (index, (label, action)) in controls.into_iter().enumerate() {
+        for (index, (label, _action)) in controls.into_iter().enumerate() {
             let button = Rect::new(rect.x + pad + index as f32 * (control_w + gap), button_y, control_w, button_h);
             ui.p.rect(button, 8.0, pal.surface_container);
             ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
