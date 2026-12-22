@@ -1362,12 +1362,8 @@ impl Screen {
         let primary = self.rect.left == 0 && self.rect.top == 0;
         // The area inside the frame, in logical pixels.
         let scene_inner = self.scene.inner;
-<<<<<<< HEAD
         let dash_tokens = dashboard_tokens(config, self.scale, scene_inner, state);
-=======
-        let dash_tokens = Tokens::for_dashboard(config, self.scale);
         let bar_tokens = Tokens::for_bar(config, self.scale);
->>>>>>> upstream/main
         let pointer = self.pointer;
         let pressed = self.pressed.is_some() || self.drag.is_some();
         let mut hits = Vec::new();

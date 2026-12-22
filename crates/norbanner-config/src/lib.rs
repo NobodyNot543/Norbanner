@@ -22,13 +22,9 @@ use std::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-<<<<<<< HEAD
-pub const CURRENT_VERSION: u32 = 6;
-=======
 pub mod quota;
 
-pub const CURRENT_VERSION: u32 = 4;
->>>>>>> upstream/main
+pub const CURRENT_VERSION: u32 = 6;
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -388,7 +384,6 @@ section!(
     /// The drawer at the top: date, calendar, media, resources.
     Dashboard {
         enabled: bool = true,
-<<<<<<< HEAD
         /// Ordered dashboard tabs. Optional sections can be enabled in Settings.
         /// Main dashboard, music player, expanded telemetry and full weather report.
         sections: Vec<String> = vec![
@@ -397,8 +392,7 @@ section!(
             "performance".into(),
             "weather".into(),
         ],
-=======
->>>>>>> upstream/main
+
         show_on_hover: bool = true,
         drag_threshold: f32 = 50.0,
         /// The edge it opens from: top (the default), bottom, left or right.
@@ -1507,15 +1501,12 @@ mod tests {
         assert_eq!(config.bar.scale, 1.0);
         assert_eq!(config.desktop.icon_size, "medium");
         assert_eq!(config.desktop.icon_size_px(), 46);
-<<<<<<< HEAD
-        assert_eq!(config.bar.entries.len(), 11);
+        assert_eq!(config.bar.entries.len(), 12);
         assert_eq!(
             config.dashboard.sections,
             ["dashboard", "media", "performance", "weather"]
         );
         assert!(!config.dashboard.sections.iter().any(|id| id == "terminal"));
-=======
-        assert_eq!(config.bar.entries.len(), 12);
         Ok(())
     }
 
@@ -1537,7 +1528,7 @@ mod tests {
         let config: Config =
             serde_json::from_str(r#"{"dashboard":{"sections":["media"],"scale":1.2}}"#)?;
         assert_eq!(config.dashboard.scale, 1.2);
->>>>>>> upstream/main
+        assert_eq!(config.dashboard.sections, ["media"]);
         Ok(())
     }
 
@@ -1618,7 +1609,6 @@ mod tests {
     }
 
     #[test]
-<<<<<<< HEAD
     fn version_six_expands_only_the_previous_default_dashboard_sections() {
         let mut config = Config {
             version: 4,
@@ -1681,7 +1671,9 @@ mod tests {
                 bongo: true,
             }
         );
-=======
+    }
+
+    #[test]
     fn old_bar_lists_gain_the_claude_quota_item() -> Result<(), serde_json::Error> {
         let config: Config = serde_json::from_str(
             r#"{"bar":{"entries":[{"id":"music"},{"id":"weather"},{"id":"clock"},{"id":"power"}]}}"#,
@@ -1696,7 +1688,7 @@ mod tests {
         assert_eq!(config.bar.entries.len(), 5);
         assert_eq!(config.bar.entries[0].id, "claudeQuota");
         Ok(())
->>>>>>> upstream/main
+
     }
 
     #[test]
