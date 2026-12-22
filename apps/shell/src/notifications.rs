@@ -207,12 +207,12 @@ impl NotificationService {
                         Err(RecvTimeoutError::Timeout) => {
                             if let Some(current) = listener.as_ref() {
                                 poll(current, &mut last_access);
-                            } else if let Err(error) = ensure_listener(&mut listener) {
-                                if last_access != NotificationAccess::Unavailable {
-                                    last_access = NotificationAccess::Unavailable;
-                                    publish(NotificationEvent::Access(NotificationAccess::Unavailable));
-                                    publish(NotificationEvent::Error(format!("{error:#}")));
-                                }
+                            } else if let Err(error) = ensure_listener(&mut listener)
+                                && last_access != NotificationAccess::Unavailable
+                            {
+                                last_access = NotificationAccess::Unavailable;
+                                publish(NotificationEvent::Access(NotificationAccess::Unavailable));
+                                publish(NotificationEvent::Error(format!("{error:#}")));
                             }
                         }
                         Err(RecvTimeoutError::Disconnected) => stop = true,
