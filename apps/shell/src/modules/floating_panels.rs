@@ -148,7 +148,7 @@ fn draw_toggle(
             ToggleValue::Unavailable => ("UNAVAILABLE", false, false),
         }
     };
-    draw_tile(ui, rect, glyph, label, status, active, enabled, Action::QuickToggle(kind));
+    draw_tile(ui, rect, glyph, label, status, active, false, Action::QuickToggle(kind));
 }
 
 fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &SystemState) {
@@ -174,8 +174,8 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
     ui.p.text("KEEP AWAKE", Rect::new(rect.x + pad, keep_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
     let tile_h = if compact { 24.0 } else { 40.0 };
     let keep_y = keep_label_y + 14.0;
-    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half_w, tile_h), 'Z', "Prevent sleep", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" }, state.keep_awake.prevent_sleep, true, Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep));
-    draw_tile(ui, Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h), 'D', "Display on", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" }, state.keep_awake.keep_display_on, true, Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on));
+    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half_w, tile_h), 'Z', "Prevent sleep", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" }, state.keep_awake.prevent_sleep, false, Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep));
+    draw_tile(ui, Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h), 'D', "Display on", if state.keep_awake_failed { "FAILED · RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" }, state.keep_awake.keep_display_on, false, Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on));
 
     let quick_label_y = keep_y + tile_h + section_gap;
     ui.p.text("QUICK TOGGLES", Rect::new(rect.x + pad, quick_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
@@ -208,6 +208,7 @@ fn draw_notification_item(
     ui: &mut Ui<'_, '_>,
     rect: Rect,
     item: &NotificationItem,
+    interactive: bool,
 ) {
     let pal = *ui.pal;
     let t = *ui.t;
@@ -236,7 +237,9 @@ fn draw_notification_item(
     );
 
     let close = Rect::new(rect.right() - 24.0, rect.y + 19.0, 17.0, 17.0);
-    let _ = ui.icon_button(close, '×', 10.0, 1.0, None, pal.on_surface_variant, Action::DismissNotification(item.id));
+    if interactive {
+        let _ = ui.icon_button(close, '×', 10.0, 1.0, None, pal.on_surface_variant, Action::DismissNotification(item.id));
+    }
 
     if !item.body.is_empty() {
         ui.p.text(
@@ -290,17 +293,35 @@ fn draw_notifications_panel(
 
     match state.access {
         NotificationAccess::Unspecified => {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_secs() as i64);
+            let samples = [
+                NotificationItem {
+                    id: 0,
+                    application: "Norbanner".into(),
+                    title: "Visual preview".into(),
+                    body: "Your floating panels are using sample notification data.".into(),
+                    created_unix_seconds: now,
+                },
+                NotificationItem {
+                    id: 0,
+                    application: "System".into(),
+                    title: "Everything is up to date".into(),
+                    body: "This is placeholder content for the visual review.".into(),
+                    created_unix_seconds: now.saturating_sub(12 * 60),
+                },
+            ];
             ui.p.text(
-                "Allow Norbanner to read notifications from your apps.",
-                Rect::new(content.x + 2.0, content.y + 7.0, content.w - 4.0, 50.0),
-                TextStyle::new(t.font.small).wrap(),
+                "PREVIEW · SAMPLE NOTIFICATIONS",
+                Rect::new(content.x + 2.0, content.y, content.w - 4.0, 16.0),
+                TextStyle::new(t.font.small * 0.72).weight(700.0),
                 pal.on_surface_variant,
             );
-            let button = Rect::new(content.x + 2.0, content.y + 64.0, content.w - 4.0, 34.0);
-            ui.p.rect(button, 8.0, pal.primary.with_alpha(0.14));
-            ui.p.outline(button, 8.0, 1.0, pal.primary.with_alpha(0.5));
-            let _ = ui.button(button, 8.0, pal.primary, Action::RequestNotificationAccess);
-            ui.p.text("Allow notification access", Rect::new(button.x + 6.0, button.y + 9.0, button.w - 12.0, 16.0), TextStyle::new(t.font.small * 0.9).weight(650.0), pal.on_surface);
+            for (index, item) in samples.iter().enumerate() {
+                let y = content.y + 22.0 + index as f32 * 72.0;
+                draw_notification_item(ui, Rect::new(content.x, y, content.w, 66.0), item, false);
+            }
         }
         NotificationAccess::Requesting => {
             ui.p.text("Waiting for Windows permission…", Rect::new(content.x + 2.0, content.y + 12.0, content.w - 4.0, 34.0), TextStyle::new(t.font.small).wrap(), pal.primary);
@@ -343,6 +364,7 @@ fn draw_notifications_panel(
                         ui,
                         Rect::new(content.x, y, content.w, row_h),
                         item,
+                        true,
                     );
                 }
             }
@@ -409,14 +431,12 @@ fn draw_recorder_panel(
             let button = Rect::new(rect.x + pad + index as f32 * (button_w + gap), button_y, button_w, button_h);
             ui.p.rect(button, 8.0, pal.surface_container);
             ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
-            let _ = ui.button(button, 8.0, pal.primary, Action::ScreenRecorderStart(source));
             ui.p.text(label, Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.88).weight(650.0), pal.on_surface);
         }
     } else if state.status == RecorderStatus::Starting {
         let button = Rect::new(rect.x + pad, button_y, inner_w, button_h);
         ui.p.rect(button, 8.0, pal.surface_container);
         ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
-        let _ = ui.button(button, 8.0, pal.error, Action::ScreenRecorderStop);
         ui.p.text("Cancel", Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.9).weight(650.0), pal.on_surface);
     } else if matches!(state.status, RecorderStatus::Recording | RecorderStatus::Paused) {
         let controls = if state.status == RecorderStatus::Recording {
@@ -429,7 +449,6 @@ fn draw_recorder_panel(
             let button = Rect::new(rect.x + pad + index as f32 * (control_w + gap), button_y, control_w, button_h);
             ui.p.rect(button, 8.0, pal.surface_container);
             ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
-            let _ = ui.button(button, 8.0, pal.primary, action);
             ui.p.text(label, Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.9).weight(650.0), pal.on_surface);
         }
     }
@@ -446,7 +465,6 @@ fn draw_recorder_panel(
             let open = Rect::new(rect.right() - pad - 48.0, detail_y, 48.0, 23.0);
             let file_name = Rect::new(rect.x + pad, detail_y, (inner_w - 56.0).max(1.0), 28.0);
             ui.p.text(&name, file_name, TextStyle::new(t.font.small * 0.78).wrap(), pal.on_surface_variant);
-            let _ = ui.button(open, 7.0, pal.primary, Action::OpenPath(output.clone()));
             ui.p.text(
                 "Open",
                 Rect::new(open.x + 3.0, open.y + 4.0, open.w - 6.0, 15.0),
