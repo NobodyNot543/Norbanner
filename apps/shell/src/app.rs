@@ -6697,22 +6697,42 @@ impl App {
 
     fn receive_work(&mut self) {
         let now = Instant::now();
-        for snapshot in self.recorder.drain_updates() {
+        for mut snapshot in self.recorder.drain_updates() {
+            match snapshot.status {
+                crate::screen_recorder::RecorderStatus::Starting
+                | crate::screen_recorder::RecorderStatus::Recording
+                | crate::screen_recorder::RecorderStatus::Paused
+                    if self.recorder.is_stopping() =>
+                {
+                    snapshot.status = crate::screen_recorder::RecorderStatus::Finalizing;
+                }
+                crate::screen_recorder::RecorderStatus::Recording
+                | crate::screen_recorder::RecorderStatus::Paused => {
+                    snapshot.status = if self.recorder.is_paused() {
+                        crate::screen_recorder::RecorderStatus::Paused
+                    } else {
+                        crate::screen_recorder::RecorderStatus::Recording
+                    };
+                }
+                _ => {}
+            }
             self.state.recorder = snapshot;
             self.mark_all_dirty();
         }
         for event in self.notification_service.drain_events() {
             match event {
                 crate::notifications::NotificationEvent::Access(access) => {
-                    let keep_requesting = access == crate::notifications::NotificationAccess::Unspecified
-                        && self.state.notifications.access == crate::notifications::NotificationAccess::Requesting;
-                    if !keep_requesting {
+                    let preserve_explicit_state =
+                        access == crate::notifications::NotificationAccess::Unspecified
+                            && self.state.notifications.access != crate::notifications::NotificationAccess::Unspecified;
+                    if !preserve_explicit_state {
                         self.state.notifications.access = access;
-                    }
-                    self.state.notifications.refreshing = access == crate::notifications::NotificationAccess::Allowed;
-                    if access != crate::notifications::NotificationAccess::Allowed && !keep_requesting {
-                        self.state.notifications.items.clear();
-                        self.state.notifications.scroll = 0;
+                        self.state.notifications.refreshing =
+                            access == crate::notifications::NotificationAccess::Allowed;
+                        if access != crate::notifications::NotificationAccess::Allowed {
+                            self.state.notifications.items.clear();
+                            self.state.notifications.scroll = 0;
+                        }
                     }
                     self.mark_all_dirty();
                 }
@@ -8101,7 +8121,7 @@ fn is_windows_arrow(vk: u16, win: bool) -> bool {
 
 impl Drop for App {
     fn drop(&mut self) {
-        self.recorder.stop();
+        self.recorder.shutdown();
         for hook in self.win_hooks.drain(..) {
             // SAFETY: Removes hooks installed in `install_win_events`.
             unsafe {

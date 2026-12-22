@@ -392,8 +392,29 @@ fn draw_recorder_panel(
     if let Some(error) = state.error.as_deref() {
         ui.p.text(error, Rect::new(rect.x + pad, detail_y, inner_w, (rect.bottom() - detail_y - 8.0).max(16.0)), TextStyle::new(t.font.small * 0.82).wrap(), pal.error);
     } else if let Some(output) = state.output.as_ref() {
-        let name = output.file_name().map_or_else(|| output.display().to_string(), |name| name.to_string_lossy().into_owned());
-        ui.p.text(&name, Rect::new(rect.x + pad, detail_y, inner_w, 30.0), TextStyle::new(t.font.small * 0.82).wrap(), pal.on_surface_variant);
+        let name = output.file_name().map_or_else(
+            || output.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        if state.status == RecorderStatus::Completed {
+            let open = Rect::new(rect.right() - pad - 48.0, detail_y, 48.0, 23.0);
+            let file_name = Rect::new(rect.x + pad, detail_y, (inner_w - 56.0).max(1.0), 28.0);
+            ui.p.text(&name, file_name, TextStyle::new(t.font.small * 0.78).wrap(), pal.on_surface_variant);
+            let _ = ui.button(open, 7.0, pal.primary, Action::OpenPath(output.clone()));
+            ui.p.text(
+                "Open",
+                Rect::new(open.x + 3.0, open.y + 4.0, open.w - 6.0, 15.0),
+                TextStyle::new(t.font.small * 0.76).weight(650.0),
+                pal.on_surface,
+            );
+        } else {
+            ui.p.text(
+                &name,
+                Rect::new(rect.x + pad, detail_y, inner_w, 30.0),
+                TextStyle::new(t.font.small * 0.82).wrap(),
+                pal.on_surface_variant,
+            );
+        }
     } else {
         ui.p.text("MP4 · H.264 · 30 FPS", Rect::new(rect.x + pad, detail_y, inner_w, 20.0), TextStyle::new(t.font.small * 0.82), pal.on_surface_variant);
     }

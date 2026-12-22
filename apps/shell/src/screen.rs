@@ -413,6 +413,10 @@ pub struct Placements {
     pub keyboard: Placement,
     pub windows: Placement,
     pub folder: Placement,
+    /// Floating panels use the same liquid-glass backdrop and SDF surface path as drawers.
+    pub quick_actions: Placement,
+    pub notifications: Placement,
+    pub recorder: Placement,
     /// Where each drawer would be fully open (for hover triggers).
     pub dashboard_open: Rect,
     pub osd_open: Rect,
@@ -424,6 +428,33 @@ pub struct Placements {
     pub bar_width: f32,
     pub border: f32,
     pub size: (f32, f32),
+}
+
+/// Places a floating panel in the shared SDF scene while it fades in/out.
+fn floating_placement(rect: Rect, progress: f32, radius: f32) -> Placement {
+    let progress = progress.clamp(0.0, 1.0);
+    if progress <= 0.001 || rect.w <= 1.0 || rect.h <= 1.0 {
+        return Placement::default();
+    }
+
+    let width = rect.w * progress;
+    let height = rect.h * progress;
+    let center = rect.center();
+    let visible = Rect::new(
+        center.0 - width * 0.5,
+        center.1 - height * 0.5,
+        width,
+        height,
+    );
+
+    Placement {
+        content: rect,
+        clip: visible,
+        blob: Some(Blob {
+            rect: visible,
+            radius: radius.min(width.min(height) * 0.5),
+        }),
+    }
 }
 
 impl Screen {
@@ -1002,6 +1033,9 @@ impl Screen {
                 (out, None)
             }
         };
+        let ((_, quick_panel), (_, notification_panel), (_, recorder_panel)) =
+            crate::modules::floating_panels::regions((w, h));
+        let floating_radius = ctx.t.rounding.large_increased;
         self.placements = Placements {
             dashboard: {
                 let edge = Edge::from(config.dashboard.side);
@@ -1189,6 +1223,21 @@ impl Screen {
             folder: folder_place,
             osd: osd_place,
             mixer: mixer_place,
+            quick_actions: floating_placement(
+                quick_panel,
+                self.quick_actions.progress(now),
+                floating_radius,
+            ),
+            notifications: floating_placement(
+                notification_panel,
+                self.notifications.progress(now),
+                floating_radius,
+            ),
+            recorder: floating_placement(
+                recorder_panel,
+                self.recorder.progress(now),
+                floating_radius,
+            ),
             dashboard_open: match Edge::from(config.dashboard.side) {
                 Edge::Top => Rect::new(center_x - dw / 2.0, inner.y, dw, dh),
                 Edge::Bottom => Rect::new(center_x - dw / 2.0, inner.bottom() - dh, dw, dh),
@@ -1235,6 +1284,9 @@ impl Screen {
             self.placements.keyboard,
             self.placements.windows,
             self.placements.folder,
+            self.placements.quick_actions,
+            self.placements.notifications,
+            self.placements.recorder,
         ]
         .iter()
         .filter_map(|p| p.blob)
@@ -1708,6 +1760,9 @@ impl Screen {
             &p.windows,
             &p.folder,
             &p.keyboard,
+            &p.quick_actions,
+            &p.notifications,
+            &p.recorder,
         ]
         .into_iter()
         .filter(|p| p.blob.is_some())

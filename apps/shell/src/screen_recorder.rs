@@ -150,9 +150,28 @@ impl RecorderController {
         let spawned = thread::Builder::new()
             .name("norbanner-screen-recorder".into())
             .spawn(move || {
-                let com_initialized = unsafe {
-                    CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok()
-                };
+                if let Err(error) =
+                    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
+                {
+                    let _ = updates.send(RecorderSnapshot {
+                        status: RecorderStatus::Failed,
+                        source,
+                        error: Some(format!("could not initialize recorder COM apartment: {error}")),
+                        ..RecorderSnapshot::default()
+                    });
+                    busy.store(false, Ordering::Release);
+                    thread_id.store(0, Ordering::Release);
+                    // SAFETY: The control window is owned by the shell process.
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                            Some(HWND(hwnd as *mut _)),
+                            crate::app::WM_WORKER,
+                            WPARAM(0),
+                            LPARAM(0),
+                        );
+                    }
+                    return;
+                }
                 let id = unsafe { GetCurrentThreadId() };
                 thread_id.store(id, Ordering::Release);
 
@@ -230,9 +249,8 @@ impl RecorderController {
 
                 busy.store(false, Ordering::Release);
                 thread_id.store(0, Ordering::Release);
-                if com_initialized {
-                    unsafe { CoUninitialize() };
-                }
+                // SAFETY: Balances the successful CoInitializeEx above.
+                unsafe { CoUninitialize() };
             });
         let spawned = match spawned {
             Ok(worker) => worker,
@@ -247,19 +265,44 @@ impl RecorderController {
     }
 
     pub fn pause(&self) {
-        if self.busy.load(Ordering::Acquire) && !self.paused.swap(true, Ordering::AcqRel) {
-            if let Ok(mut timeline) = self.timeline.lock() {
-                timeline.paused_since = Some(Instant::now());
-            }
+        if !self.busy.load(Ordering::Acquire) || self.paused.load(Ordering::Acquire) {
+            return;
         }
+        if let Ok(mut timeline) = self.timeline.lock() {
+            timeline.paused_since = Some(Instant::now());
+        }
+        self.paused.store(true, Ordering::Release);
     }
 
     pub fn resume(&self) {
-        if self.busy.load(Ordering::Acquire) && self.paused.swap(false, Ordering::AcqRel) {
-            if let Ok(mut timeline) = self.timeline.lock() {
-                if let Some(started) = timeline.paused_since.take() {
-                    timeline.total_paused += started.elapsed();
-                }
+        if !self.busy.load(Ordering::Acquire) || !self.paused.load(Ordering::Acquire) {
+            return;
+        }
+        if let Ok(mut timeline) = self.timeline.lock() {
+            if let Some(started) = timeline.paused_since.take() {
+                timeline.total_paused += started.elapsed();
+            }
+        }
+        self.paused.store(false, Ordering::Release);
+    }
+
+    #[must_use]
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Acquire)
+    }
+
+    #[must_use]
+    pub fn is_stopping(&self) -> bool {
+        self.busy.load(Ordering::Acquire) && self.stop.load(Ordering::Acquire)
+    }
+
+    /// Stops capture and waits for Media Foundation finalization before the
+    /// shell begins restoring native Windows resources.
+    pub fn shutdown(&mut self) {
+        self.stop();
+        if let Some(worker) = self.worker.take() {
+            if worker.join().is_err() {
+                norbanner_shell::log::line("screen recorder worker panicked during shutdown");
             }
         }
     }
@@ -290,10 +333,7 @@ impl RecorderController {
 
 impl Drop for RecorderController {
     fn drop(&mut self) {
-        self.stop();
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+        self.shutdown();
     }
 }
 
@@ -304,11 +344,11 @@ fn default_output_path() -> Result<PathBuf> {
     let folder = profile.join("Videos").join("Norbanner");
     std::fs::create_dir_all(&folder)
         .with_context(|| format!("could not create recording folder {}", folder.display()))?;
-    let timestamp = SystemTime::now()
+    let timestamp_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
-        .as_secs();
-    Ok(folder.join(format!("Norbanner-{timestamp}.mp4")))
+        .as_millis();
+    Ok(folder.join(format!("Norbanner-{timestamp_ms}.mp4")))
 }
 
 fn run_recording(
