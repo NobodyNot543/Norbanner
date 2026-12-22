@@ -438,14 +438,9 @@ fn floating_placement(rect: Rect, progress: f32, radius: f32) -> Placement {
     }
 
     let width = rect.w * progress;
-    let height = rect.h * progress;
-    let center = rect.center();
-    let visible = Rect::new(
-        center.0 - width * 0.5,
-        center.1 - height * 0.5,
-        width,
-        height,
-    );
+    // Floating panels reveal horizontally from the right edge. Keeping the
+    // full vertical bounds stable prevents the content from scaling/jumping.
+    let visible = Rect::new(rect.right() - width, rect.y, width, rect.h);
 
     Placement {
         content: rect,
