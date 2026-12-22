@@ -408,5 +408,11 @@
   "bongoPosition": "Posición del gato bongo",
   "bongoFooter": "Pie",
   "bongoInMedia": "Tarjeta de multimedia",
-  "bongoAnimation": "Animación del gato bongo"
+  "bongoAnimation": "Animación del gato bongo",
+  "dashboardSections": "Secciones",
+  "dashboardMedia": "Música",
+  "dashboardPerformance": "Rendimiento",
+  "dashboardWeather": "Tiempo",
+  "dashboardWorkspaces": "Escritorios",
+  "dashboardTerminal": "Terminal"
 }
