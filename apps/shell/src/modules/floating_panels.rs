@@ -144,7 +144,7 @@ fn draw_toggle(
     draw_tile(ui, rect, glyph, label, status, active, false, Action::QuickToggle(kind));
 }
 
-fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, _state: &SystemState) {
+fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &SystemState) {
     let pal = *ui.pal;
     let t = *ui.t;
     let previous_opacity = ui.p.opacity;
@@ -384,11 +384,11 @@ fn draw_recorder_panel(
     let pad = 14.0;
     let inner_w = (rect.w - pad * 2.0).max(1.0);
 
-    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.28), 18.0);
-    ui.p.rect(rect, radius, pal.surface_container_high.fade(0.97));
-    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.72));
+    ui.p.glow(rect, radius, pal.shadow.with_alpha(0.34), 24.0);
+    ui.p.rect(rect, radius, pal.surface_container_high.fade(0.88));
+    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.48));
     ui.p.text("Screen Recorder", Rect::new(rect.x + pad, rect.y + 9.0, inner_w, 22.0), TextStyle::new(t.font.normal).weight(700.0), pal.on_surface);
-    ui.p.rect(Rect::new(rect.x + pad, rect.y + 36.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.5));
+    ui.p.rect(Rect::new(rect.x + pad, rect.y + 36.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.38));
 
     let status_y = rect.y + 44.0;
     let elapsed = state.elapsed.as_secs();
@@ -423,7 +423,7 @@ fn draw_recorder_panel(
         ].into_iter().enumerate() {
             let button = Rect::new(rect.x + pad + index as f32 * (button_w + gap), button_y, button_w, button_h);
             ui.p.rect(button, 8.0, pal.surface_container);
-            ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
+            ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.38));
             ui.p.text(label, Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.88).weight(650.0), pal.on_surface);
         }
     } else if state.status == RecorderStatus::Starting {
