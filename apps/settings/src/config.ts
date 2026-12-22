@@ -154,7 +154,7 @@ export interface Config {
   controlCenter: {
     enabled: boolean;
     corner: "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
-    style: "glassDark" | "glassLight" | "white" | "neon" | "liquidDark" | "theme";
+    style: "glassDark" | "glassLight" | "white" | "neon" | "theme";
     offsetX: number;
     offsetY: number;
     openDelay: number;

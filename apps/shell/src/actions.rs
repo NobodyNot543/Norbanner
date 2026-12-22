@@ -36,6 +36,10 @@ pub enum Action {
     RefreshNotifications,
     /// Removes one notification from Action Center.
     DismissNotification(u32),
+    /// Removes every notification of one application.
+    DismissNotificationGroup(String),
+    /// Shows an application's notifications in full, or closes them again.
+    ToggleNotificationGroup(String),
     /// Clears all notifications exposed by Windows' listener.
     ClearNotifications,
     /// Scrolls the Notification Center list; positive moves toward older items.

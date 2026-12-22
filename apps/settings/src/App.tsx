@@ -1005,14 +1005,13 @@ export function App() {
         </SubRow>
         <SubRow open label="Appearance" stacked>
           <VisualChoices label="Appearance" hideLabel columns={3}
-            value={config.controlCenter?.style ?? "liquidDark"}
+            value={config.controlCenter?.style ?? "theme"}
             options={[
-              { value: "liquidDark", label: "Liquid Dark", preview: <Glyph name="moon" size={20} /> },
+              { value: "theme", label: "Norbanner theme", preview: <Glyph name="sparkles" size={20} /> },
               { value: "glassLight", label: "Glass Light", preview: <Glyph name="sun" size={20} /> },
               { value: "glassDark", label: "Glass Dark", preview: <Glyph name="eye" size={20} /> },
               { value: "white", label: "White", preview: <Glyph name="sparkles" size={20} /> },
               { value: "neon", label: "Neon", preview: <Glyph name="bolt" size={20} /> },
-              { value: "theme", label: "Norbanner theme", preview: <Glyph name="sparkles" size={20} /> },
             ]}
             onChange={(style) => change({ controlCenter: { style } })} />
         </SubRow>

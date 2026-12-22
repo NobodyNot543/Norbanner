@@ -3807,17 +3807,19 @@ impl App {
                     .iter()
                     .find(|screen| screen.notifications.wanted)
             });
-        let visible = screen.map_or(1, |screen| {
+        screen.map_or(0, |screen| {
             let panel = crate::modules::floating_panels::regions(
                 screen.placements.size,
                 screen.placements.inner,
                 &self.config.control_center,
-                self.state.notifications.items.len(),
+                &self.state.notifications,
             )
             .notices;
-            crate::modules::floating_panels::notification_visible_rows(panel.h)
-        });
-        self.state.notifications.items.len().saturating_sub(visible)
+            crate::modules::floating_panels::notification_max_scroll(
+                panel.h,
+                &self.state.notifications,
+            )
+        })
     }
 
     fn screen_index(&self, hwnd: isize) -> Option<usize> {
@@ -4695,7 +4697,7 @@ impl App {
             screen.placements.size,
             screen.placements.inner,
             &self.config.control_center,
-            self.state.notifications.items.len(),
+            &self.state.notifications,
         );
         let osd = screen.placements.osd_open;
         if osd.intersects(corners.control) {
@@ -4881,7 +4883,31 @@ impl App {
             }
             Action::DismissNotification(id) => {
                 self.state.notifications.action_error = None;
-                self.notification_service.dismiss(id);
+                self.notification_service.dismiss(vec![id]);
+            }
+            Action::DismissNotificationGroup(application) => {
+                self.state.notifications.action_error = None;
+                let ids = self
+                    .state
+                    .notifications
+                    .items
+                    .iter()
+                    .filter(|item| item.application == application)
+                    .map(|item| item.id)
+                    .collect();
+                self.notification_service.dismiss(ids);
+            }
+            Action::ToggleNotificationGroup(application) => {
+                let expanded = &mut self.state.notifications.expanded;
+                match expanded.iter().position(|a| *a == application) {
+                    Some(i) => {
+                        expanded.remove(i);
+                    }
+                    None => expanded.push(application),
+                }
+                let max_scroll = self.notification_max_scroll();
+                self.state.notifications.scroll = self.state.notifications.scroll.min(max_scroll);
+                self.mark_all_dirty();
             }
             Action::ClearNotifications => {
                 self.state.notifications.refreshing = true;
@@ -7651,7 +7677,7 @@ impl App {
                 p.size,
                 p.inner,
                 &config.control_center,
-                self.state.notifications.items.len(),
+                &self.state.notifications,
             );
             let point = pointer.unwrap_or((-1.0, -1.0));
             let open_delay = Duration::from_millis(u64::from(config.control_center.open_delay));

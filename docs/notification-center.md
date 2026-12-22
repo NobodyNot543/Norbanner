@@ -21,3 +21,7 @@ Windows toast notification.
   Images, buttons and reply fields are not available, and a notification
   cannot be opened in its app from here.
 - **Dismiss and Clear** remove notifications from Windows too.
+  Windows refuses to clear all at once for an unpackaged process, so Norbanner
+  then removes them one by one.
+- **Grouping:** one card per application. A closed card previews its three
+  newest; click it to show them all.

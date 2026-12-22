@@ -58,8 +58,10 @@ pub struct NotificationState {
     pub error: Option<String>,
     /// Why the last Dismiss or Clear did not happen.
     pub action_error: Option<String>,
-    /// Number of rows scrolled from the newest notification.
+    /// Wheel steps scrolled down from the newest notification.
     pub scroll: usize,
+    /// Applications whose group is shown in full.
+    pub expanded: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -82,7 +84,7 @@ enum Job {
     Refresh,
     /// Windows said the Action Center changed.
     Changed,
-    Dismiss(u32),
+    Dismiss(Vec<u32>),
     Clear,
     Stop,
 }
@@ -141,14 +143,8 @@ impl NotificationService {
                                 worker.poll(true);
                             }
                         }
-                        Ok(Job::Dismiss(id)) => worker.change(
-                            |listener| listener.RemoveNotification(id),
-                            "Windows would not dismiss this notification",
-                        ),
-                        Ok(Job::Clear) => worker.change(
-                            |listener| listener.ClearNotifications(),
-                            "Windows would not clear the notifications",
-                        ),
+                        Ok(Job::Dismiss(ids)) => worker.remove(&ids),
+                        Ok(Job::Clear) => worker.clear(),
                     }
                 }
 
@@ -220,8 +216,8 @@ impl NotificationService {
         let _ = self.jobs.send(Job::Refresh);
     }
 
-    pub fn dismiss(&self, id: u32) {
-        let _ = self.jobs.send(Job::Dismiss(id));
+    pub fn dismiss(&self, ids: Vec<u32>) {
+        let _ = self.jobs.send(Job::Dismiss(ids));
     }
 
     pub fn clear(&self) {
@@ -356,20 +352,48 @@ impl Worker {
         }
     }
 
-    fn change(
-        &mut self,
-        change: impl FnOnce(&UserNotificationListener) -> windows::core::Result<()>,
-        refused: &str,
-    ) {
+    /// Removes these notifications, and says so if Windows kept any. One that
+    /// was already gone is not a failure.
+    fn remove(&mut self, ids: &[u32]) {
         let Some(listener) = self.listener.clone() else {
             return;
         };
-        if let Err(error) = change(&listener) {
-            self.publish(NotificationEvent::ActionFailed(format!(
-                "{refused}: {error}"
-            )));
+        let mut refusal = None;
+        for &id in ids {
+            if let Err(error) = listener.RemoveNotification(id) {
+                refusal = Some(error);
+            }
+        }
+        if let Some(error) = refusal {
+            let left = read_snapshot(&listener)
+                .map_or(true, |items| items.iter().any(|i| ids.contains(&i.id)));
+            if left {
+                norbanner_shell::log::line(&format!(
+                    "Windows would not remove a notification: {error}"
+                ));
+                self.publish(NotificationEvent::ActionFailed(
+                    "Windows would not dismiss the notification.".into(),
+                ));
+            }
         }
         self.poll(true);
+    }
+
+    /// Windows refuses to clear them all at once for a process without package
+    /// identity (ERROR_NOT_FOUND), so what is left is removed one by one.
+    fn clear(&mut self) {
+        let Some(listener) = self.listener.clone() else {
+            return;
+        };
+        if let Err(error) = listener.ClearNotifications() {
+            norbanner_shell::log::line(&format!(
+                "Clearing all notifications was refused, removing them one by one: {error}"
+            ));
+        }
+        match read_snapshot(&listener) {
+            Ok(items) => self.remove(&items.iter().map(|i| i.id).collect::<Vec<_>>()),
+            Err(error) => self.fail(format!("Could not read notifications: {error:#}"), true),
+        }
     }
 
     fn subscribe(&mut self, listener: &UserNotificationListener) {
@@ -631,5 +655,29 @@ mod tests {
             access_from_status(UserNotificationListenerAccessStatus::Unspecified),
             NotificationAccess::Unspecified
         );
+    }
+
+    /// Removes a real toast titled "Norbanner dismiss test", which has to be
+    /// shown first; touches no other.
+    #[test]
+    #[ignore = "needs notification access and a test toast"]
+    fn a_real_toast_is_dismissed() -> Result<()> {
+        // SAFETY: COM for this test thread.
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let listener = UserNotificationListener::Current()?;
+        let find = || -> Result<Vec<u32>> {
+            Ok(read_snapshot(&listener)?
+                .iter()
+                .filter(|item| item.title == "Norbanner dismiss test")
+                .map(|item| item.id)
+                .collect())
+        };
+        let found = find()?;
+        anyhow::ensure!(!found.is_empty(), "no test toast is in the Action Center");
+        for id in found {
+            listener.RemoveNotification(id)?;
+        }
+        assert!(find()?.is_empty());
+        Ok(())
     }
 }

@@ -1057,7 +1057,7 @@ impl Screen {
             (w, h),
             inner,
             &config.control_center,
-            ctx.state.notifications.items.len(),
+            &ctx.state.notifications,
         );
         let floating_radius = ctx.t.rounding.large_increased;
         self.placements = Placements {

@@ -549,10 +549,10 @@ section!(
         enabled: bool = true,
         /// Screen corner: topLeft, topRight, bottomLeft or bottomRight.
         corner: String = "bottomRight".into(),
-        /// Visual treatment of this and the Notification Center: glassDark,
-        /// glassLight, white, neon, liquidDark, or `theme` to follow
-        /// Norbanner's own.
-        style: String = "liquidDark".into(),
+        /// Visual treatment of this and the Notification Center: `theme` to
+        /// follow Norbanner's own colours, or glassDark, glassLight, white
+        /// or neon.
+        style: String = "theme".into(),
         /// Distance from the selected horizontal and vertical edges.
         offset_x: f32 = 0.0,
         offset_y: f32 = 0.0,
@@ -1113,17 +1113,10 @@ impl Config {
         {
             self.control_center.corner = "bottomRight".into();
         }
-        if ![
-            "glassDark",
-            "glassLight",
-            "white",
-            "neon",
-            "liquidDark",
-            "theme",
-        ]
-        .contains(&self.control_center.style.as_str())
+        if !["glassDark", "glassLight", "white", "neon", "theme"]
+            .contains(&self.control_center.style.as_str())
         {
-            self.control_center.style = "liquidDark".into();
+            self.control_center.style = "theme".into();
         }
         self.bar.workspaces.shown = self.bar.workspaces.shown.clamp(1, 20);
         self.bar.custom_icon_size = self.bar.custom_icon_size.clamp(20, 100);
@@ -1512,7 +1505,7 @@ mod tests {
         let c = config.control_center;
         assert_eq!(
             (c.corner.as_str(), c.style.as_str()),
-            ("bottomRight", "liquidDark")
+            ("bottomRight", "theme")
         );
         assert_eq!((c.open_delay, c.hide_delay), (280, 850));
         Ok(())
@@ -1527,13 +1520,13 @@ mod tests {
         let c = config.sanitized().control_center;
         assert_eq!(
             (c.corner.as_str(), c.style.as_str()),
-            ("bottomRight", "liquidDark")
+            ("bottomRight", "theme")
         );
         assert_eq!((c.offset_x, c.offset_y), (0.0, 600.0));
         assert_eq!((c.open_delay, c.hide_delay), (180, 2500));
         let mut theme = Config::default();
-        theme.control_center.style = "theme".into();
-        assert_eq!(theme.sanitized().control_center.style, "theme");
+        theme.control_center.style = "neon".into();
+        assert_eq!(theme.sanitized().control_center.style, "neon");
         Ok(())
     }
 

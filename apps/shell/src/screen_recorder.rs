@@ -894,4 +894,48 @@ mod tests {
         assert_eq!(pack_ratio(1920, 1080), (1920u64 << 32) | 1080);
         assert_eq!(pack_ratio(30, 1), (30u64 << 32) | 1);
     }
+
+    /// Records the real screen: start, pause, resume, stop, and a discarded
+    /// run. (A window needs a choice in Windows' own picker.) Removes what it made.
+    #[test]
+    #[ignore = "records the screen into the Videos folder for a few seconds"]
+    fn records_pauses_saves_and_discards_for_real() -> Result<()> {
+        use windows::Win32::{
+            Foundation::POINT,
+            Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint},
+        };
+        // SAFETY: A plain query of the desktop.
+        let monitor =
+            unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) }.0 as isize;
+        let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+        let mut recorder = RecorderController::new(0);
+        let output = recorder.start(RecorderSource::Display, monitor)?;
+        wait(2500);
+        recorder.pause();
+        let at_pause = recorder.elapsed();
+        wait(1500);
+        assert!(recorder.elapsed() - at_pause < Duration::from_millis(100));
+        recorder.resume();
+        wait(1500);
+        recorder.stop();
+        recorder.shutdown();
+        let last = recorder.drain_updates().pop().context("no update")?;
+        let bytes = std::fs::metadata(&output).map_or(0, |m| m.len());
+        println!(
+            "saved: {:?} {:?} frames={} bytes={bytes} {:?}",
+            last.status, last.elapsed, last.frames_written, last.error
+        );
+        let _ = std::fs::remove_file(&output);
+        assert_eq!(last.status, RecorderStatus::Completed);
+        assert!(bytes > 0);
+        let output = recorder.start(RecorderSource::Display, monitor)?;
+        wait(2000);
+        recorder.cancel();
+        recorder.shutdown();
+        let last = recorder.drain_updates().pop().context("no update")?;
+        println!("discard: {:?}, file left: {}", last.status, output.exists());
+        assert_eq!(last.status, RecorderStatus::Cancelled);
+        assert!(!output.exists());
+        Ok(())
+    }
 }

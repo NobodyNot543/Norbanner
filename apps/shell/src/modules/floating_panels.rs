@@ -8,14 +8,14 @@ pub mod style;
 
 use norbanner_core::geom::Rect;
 
-use crate::{state::SystemState, ui::Ui};
+use crate::{notifications::NotificationState, state::SystemState, ui::Ui};
 
 pub use control::RECORDINGS;
-pub use notices::visible_rows as notification_visible_rows;
+pub use notices::max_scroll as notification_max_scroll;
 
 const CONTROL_WIDTH: f32 = 400.0;
 const NOTICE_WIDTH: f32 = 380.0;
-const NOTICE_HEIGHT: f32 = 520.0;
+const NOTICE_HEIGHT: f32 = 640.0;
 /// The invisible strip at a corner of the monitor that opens a panel.
 const TRIGGER: (f32, f32) = (5.0, 64.0);
 
@@ -86,7 +86,7 @@ pub fn regions(
     size: (f32, f32),
     inner: Rect,
     config: &norbanner_config::ControlCenter,
-    notifications: usize,
+    notifications: &NotificationState,
 ) -> Regions {
     let size = (size.0.max(1.0), size.1.max(1.0));
     let x = inner.x.clamp(0.0, size.0 - 1.0);
@@ -105,7 +105,7 @@ pub fn regions(
         (CONTROL_WIDTH, control::HEIGHT),
         (config.offset_x, config.offset_y),
     );
-    // As tall as whole rows fill it, so no empty strip is left under them.
+    // As tall as its cards, so no empty strip is left under them.
     let height = notices::height_for(NOTICE_HEIGHT.min(inner.h), notifications);
     Regions {
         control_trigger: trigger(size, corner),
@@ -163,7 +163,7 @@ pub fn draw(
     let first_hit = ui.hits.len();
     let opacity = ui.p.opacity;
     ui.p.opacity = opacity * progress;
-    let look = style::Look::new(&config.style, ui.pal);
+    let look = style::Look::new(&config.style, ui.pal, ui.layer);
     match panel {
         Panel::Control => control::draw(ui, &look, content, state),
         Panel::Notices => notices::draw(ui, &look, content, &state.notifications),
@@ -190,6 +190,20 @@ mod tests {
         Rect::new(8.0, 8.0, size.0 - 16.0, size.1 - 16.0)
     }
 
+    fn many() -> NotificationState {
+        NotificationState {
+            access: crate::notifications::NotificationAccess::Allowed,
+            items: (0..9)
+                .map(|id| crate::notifications::NotificationItem {
+                    id,
+                    application: id.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
     fn config(corner: &str, offset: f32) -> ControlCenter {
         ControlCenter {
             corner: corner.into(),
@@ -212,7 +226,7 @@ mod tests {
             for corner in CORNERS {
                 for offset in [0.0, 40.0, 600.0] {
                     let inner = hole(size);
-                    let r = regions(size, inner, &config(corner, offset), 9);
+                    let r = regions(size, inner, &config(corner, offset), &many());
                     for panel in [r.control, r.notices] {
                         assert!(
                             panel.x >= inner.x - 0.01
@@ -235,7 +249,7 @@ mod tests {
     fn each_corner_anchors_the_control_centre_there() {
         let size = (1600.0, 900.0);
         for corner in CORNERS {
-            let r = regions(size, hole(size), &config(corner, 0.0), 9);
+            let r = regions(size, hole(size), &config(corner, 0.0), &many());
             assert_eq!(corner.starts_with("top"), r.control.y < 9.0);
             assert_eq!(corner.ends_with("Left"), r.control.x < 9.0);
             assert_eq!(corner.starts_with("top"), r.notices.y > 9.0);
@@ -245,7 +259,7 @@ mod tests {
     #[test]
     fn offsets_move_the_panel_away_from_its_corner() {
         let size = (1600.0, 900.0);
-        let r = regions(size, hole(size), &config("bottomRight", 40.0), 9);
+        let r = regions(size, hole(size), &config("bottomRight", 40.0), &many());
         assert!((r.control.right() - (1592.0 - 40.0)).abs() < 0.01);
         assert!((r.control.bottom() - (892.0 - 40.0)).abs() < 0.01);
     }

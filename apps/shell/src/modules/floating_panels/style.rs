@@ -1,47 +1,49 @@
-//! The one look Control Center and Notification Center share: the chosen
-//! appearance variant as colours, and the geometry every control uses.
+//! The one look Control Center and Notification Center share. By default it is
+//! the shell's own theme (light, dark, liquid glass and all), so the panels
+//! are cards in a drawer like every other; the variants lay a sheet of their
+//! own colours under the same controls.
 
 use norbanner_core::geom::Rect;
 use norbanner_theme::{Color, Palette};
 
-use crate::{actions::Action, render::paint::TextStyle, ui::Ui};
+use crate::{actions::Action, icons, render::paint::TextStyle, ui::Ui};
 
-/// Corner radius of buttons, tiles and rows.
+/// Corner radius of a card.
+pub const CARD: f32 = 18.0;
+/// Corner radius of buttons and rows inside a card.
 pub const RADIUS: f32 = 12.0;
-/// Height of a text button and of a toolbar button's side.
-pub const BUTTON: f32 = 34.0;
-/// Between the sheet and the drawer's edge.
-pub const INSET: f32 = 6.0;
-/// Between the sheet's edge and its content.
+/// Height of a text button.
+pub const BUTTON: f32 = 36.0;
+/// Between the content and the drawer's edge.
+pub const EDGE: f32 = 12.0;
+/// Inside a card.
 pub const PAD: f32 = 14.0;
-/// Between controls side by side or stacked.
+/// Between cards, and between controls.
 pub const GAP: f32 = 8.0;
+/// Side of the round badge that heads a card or a notification group.
+pub const BADGE: f32 = 40.0;
 
 /// The variants the configuration may name. `theme` follows Norbanner's own.
 #[cfg(test)]
-const STYLES: [&str; 6] = [
-    "liquidDark",
-    "glassDark",
-    "glassLight",
-    "white",
-    "neon",
-    "theme",
-];
+const STYLES: [&str; 5] = ["theme", "glassDark", "glassLight", "white", "neon"];
 
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
-    /// The sheet the content lies on; `None` draws on the drawer itself.
+    /// A sheet of the variant's own under the content; `None` for the theme.
     pub sheet: Option<Color>,
-    pub sheet_line: Color,
-    /// Resting buttons, tiles and rows.
+    pub card: Color,
+    /// Resting controls inside a card.
     pub tile: Color,
-    pub tile_line: Color,
     pub text: Color,
     pub dim: Color,
+    /// Filled toggles and switches, and the ink on them.
     pub accent: Color,
+    pub on_accent: Color,
+    /// Quiet badges, and the ink on them.
+    pub tonal: Color,
+    pub on_tonal: Color,
     pub error: Color,
-    /// A soft light around the sheet.
-    pub glow: Option<Color>,
+    pub on_error: Color,
 }
 
 fn luminance(c: Color) -> f32 {
@@ -62,189 +64,187 @@ pub fn contrast(a: Color, b: Color) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// `colour`, taken towards white or black until it reads on `ground`.
-fn legible(colour: Color, ground: Color) -> Color {
-    let ground = Color::rgba(ground.r, ground.g, ground.b, 1.0);
-    let towards: f32 = if luminance(ground) < 0.18 { 1.0 } else { 0.0 };
-    // Darkened or lightened colours lose their hue: give it some back.
-    let mean = (colour.r + colour.g + colour.b) / 3.0;
-    let rich = |v: f32| (mean + (v - mean) * 1.8).clamp(0.0, 1.0);
-    let colour = if contrast(colour, ground) >= 4.5 {
-        colour
+/// Black or white, whichever reads better on `ground`.
+fn ink_on(ground: Color) -> Color {
+    let (black, white) = (
+        Color::rgba(0.02, 0.03, 0.05, 1.0),
+        Color::rgba(1.0, 1.0, 1.0, 1.0),
+    );
+    if contrast(black, ground) > contrast(white, ground) {
+        black
     } else {
-        Color::rgba(rich(colour.r), rich(colour.g), rich(colour.b), 1.0)
-    };
-    let mut out = colour;
-    for step in 0..=20 {
-        let k = step as f32 / 20.0;
-        let mix = |v: f32| v + (towards - v) * k;
-        out = Color::rgba(mix(colour.r), mix(colour.g), mix(colour.b), 1.0);
-        if contrast(out, ground) >= 4.5 {
-            break;
-        }
+        white
     }
-    out
 }
 
 impl Look {
+    /// `layer` is the colour the shell's drawers give their cards.
     #[must_use]
-    pub fn new(style: &str, pal: &Palette) -> Self {
+    pub fn new(style: &str, pal: &Palette, layer: Color) -> Self {
         let rgb = |r, g, b, a| Color::rgba(r, g, b, a);
         let white = |a| rgb(1.0, 1.0, 1.0, a);
         let ink = |a| rgb(0.05, 0.08, 0.14, a);
-        // Sheet, its line, tile, tile line, text, second text.
-        let (sheet, sheet_line, tile, tile_line, text, dim) = match style {
+        // Sheet, card, tile, text, second text, accent.
+        let (sheet, card, tile, text, dim, accent) = match style {
+            "glassDark" => (
+                rgb(0.10, 0.11, 0.14, 0.90),
+                white(0.06),
+                white(0.09),
+                rgb(0.94, 0.96, 0.99, 1.0),
+                rgb(0.71, 0.75, 0.81, 1.0),
+                rgb(0.68, 0.78, 0.98, 1.0),
+            ),
             "glassLight" => (
-                rgb(0.92, 0.95, 0.98, 0.90),
-                white(0.70),
+                rgb(0.92, 0.95, 0.98, 0.92),
                 white(0.66),
                 ink(0.07),
                 rgb(0.08, 0.11, 0.16, 1.0),
                 rgb(0.26, 0.31, 0.39, 1.0),
+                rgb(0.11, 0.32, 0.72, 1.0),
             ),
             "white" => (
                 rgb(0.99, 0.99, 1.0, 1.0),
-                ink(0.08),
-                rgb(0.94, 0.95, 0.97, 1.0),
-                ink(0.05),
+                rgb(0.945, 0.955, 0.975, 1.0),
+                ink(0.07),
                 rgb(0.07, 0.09, 0.12, 1.0),
                 rgb(0.29, 0.32, 0.37, 1.0),
-            ),
-            "glassDark" => (
-                rgb(0.10, 0.11, 0.14, 0.88),
-                white(0.12),
-                white(0.07),
-                white(0.06),
-                rgb(0.94, 0.96, 0.99, 1.0),
-                rgb(0.71, 0.75, 0.81, 1.0),
+                rgb(0.11, 0.32, 0.72, 1.0),
             ),
             "neon" => (
                 rgb(0.025, 0.03, 0.075, 0.95),
-                rgb(0.25, 0.75, 1.0, 0.55),
-                rgb(0.20, 0.55, 1.0, 0.12),
-                rgb(0.30, 0.70, 1.0, 0.22),
+                rgb(0.20, 0.55, 1.0, 0.10),
+                rgb(0.30, 0.65, 1.0, 0.18),
                 rgb(0.92, 0.97, 1.0, 1.0),
                 rgb(0.63, 0.79, 0.93, 1.0),
+                rgb(0.25, 0.80, 1.0, 1.0),
             ),
-            "theme" => (
-                pal.surface_container_low,
-                pal.outline_variant.fade(0.4),
-                pal.surface_container_high,
-                pal.outline_variant.fade(0.3),
-                pal.on_surface,
-                pal.on_surface_variant,
-            ),
-            // liquidDark
-            _ => (
-                rgb(0.045, 0.055, 0.08, 0.80),
-                white(0.15),
-                white(0.08),
-                white(0.07),
-                rgb(0.95, 0.97, 1.0, 1.0),
-                rgb(0.70, 0.76, 0.84, 1.0),
-            ),
+            _ => {
+                return Self {
+                    sheet: None,
+                    card: layer,
+                    tile: pal.surface_container_highest,
+                    text: pal.on_surface,
+                    dim: pal.on_surface_variant,
+                    accent: pal.primary,
+                    on_accent: pal.on_primary,
+                    tonal: pal.secondary_container,
+                    on_tonal: pal.on_secondary_container,
+                    error: pal.error,
+                    on_error: pal.on_error,
+                };
+            }
         };
-        let ground = if style == "theme" { pal.surface } else { sheet };
-        let accent = if style == "neon" {
-            rgb(0.25, 0.80, 1.0, 1.0)
+        let error = if luminance(sheet) < 0.18 {
+            rgb(1.0, 0.70, 0.67, 1.0)
         } else {
-            legible(pal.primary, ground)
+            rgb(0.70, 0.10, 0.10, 1.0)
         };
         Self {
-            sheet: (style != "theme").then_some(sheet),
-            sheet_line,
+            sheet: Some(sheet),
+            card,
             tile,
-            tile_line,
             text,
             dim,
             accent,
-            error: legible(pal.error, ground),
-            glow: (style == "neon").then(|| accent.with_alpha(0.30)),
+            on_accent: ink_on(accent),
+            tonal: accent.with_alpha(0.18),
+            on_tonal: text,
+            error,
+            on_error: ink_on(error),
         }
     }
 
-    /// The sheet inside a drawer at `drawer`; the content area within it.
-    pub fn sheet(&self, ui: &mut Ui<'_, '_>, drawer: Rect) -> Rect {
-        let sheet = drawer.inset(INSET);
-        let radius = ui.t.rounding.large_increased.max(RADIUS + 4.0);
+    /// Lays the variant's sheet, if it has one, in a drawer at `drawer`; the
+    /// content area within it.
+    pub fn area(&self, ui: &mut Ui<'_, '_>, drawer: Rect) -> Rect {
         if let Some(fill) = self.sheet {
-            if let Some(glow) = self.glow {
-                ui.p.glow(sheet, radius, glow, INSET);
-            }
-            ui.p.rect(sheet, radius, fill);
-            ui.p.outline(sheet.inset(0.5), radius, 1.0, self.sheet_line);
+            ui.p.rect(drawer.inset(4.0), CARD + 6.0, fill);
         }
-        sheet.inset(PAD)
+        drawer.inset(EDGE)
     }
 
-    /// The resting, active or disabled surface of a control, with its state
-    /// layer and click when it can be pressed. What is drawn is what is hit.
-    pub fn control(
-        &self,
-        ui: &mut Ui<'_, '_>,
-        rect: Rect,
-        active: bool,
-        accent: Color,
-        action: Option<Action>,
-    ) {
-        let radius = RADIUS.min(rect.h / 2.0);
-        let (fill, line) = if active {
-            (accent.with_alpha(0.18), accent.with_alpha(0.45))
+    pub fn card(&self, ui: &mut Ui<'_, '_>, rect: Rect) {
+        ui.p.rect(rect, CARD, self.card);
+    }
+
+    /// The round badge of a card or group.
+    pub fn badge(&self, ui: &mut Ui<'_, '_>, rect: Rect, glyph: char, active: bool) {
+        let (fill, ink) = if active {
+            (self.accent, self.on_accent)
         } else {
-            (self.tile, self.tile_line)
+            (self.tonal, self.on_tonal)
         };
-        ui.p.rect(rect, radius, fill);
-        ui.p.outline(rect.inset(0.5), radius, 1.0, line);
-        if let Some(action) = action {
-            ui.button(rect, radius, self.text, action);
-        }
+        ui.p.rect(rect, rect.h / 2.0, fill);
+        let (x, y) = rect.center();
+        ui.p.icon(glyph, x, y, rect.h * 0.5, 1.0, ink);
     }
 
-    /// A square toolbar button holding one icon.
-    pub fn icon_button(
+    /// An on/off switch; `rect` is its track and its hit region.
+    pub fn switch(&self, ui: &mut Ui<'_, '_>, rect: Rect, on: bool, action: Action) {
+        let radius = rect.h / 2.0;
+        ui.p.rect(rect, radius, if on { self.accent } else { self.tile });
+        let knob = rect.h - if on { 6.0 } else { 10.0 };
+        let cx = if on {
+            rect.right() - radius
+        } else {
+            rect.x + radius
+        };
+        ui.p.rect(
+            Rect::new(cx - knob / 2.0, rect.y + (rect.h - knob) / 2.0, knob, knob),
+            knob / 2.0,
+            if on { self.on_accent } else { self.dim },
+        );
+        ui.button(rect, radius, self.text, action);
+    }
+
+    /// A round button holding one icon, on `fill`.
+    pub fn round(
         &self,
         ui: &mut Ui<'_, '_>,
         rect: Rect,
         glyph: char,
-        colour: Color,
+        fill: Color,
+        ink: Color,
         action: Action,
     ) {
-        self.control(ui, rect, false, self.accent, Some(action));
+        let radius = rect.h / 2.0;
+        ui.p.rect(rect, radius, fill);
+        ui.button(rect, radius, ink, action);
         let (x, y) = rect.center();
-        ui.p.icon(glyph, x, y, rect.h * 0.52, 0.0, colour);
+        ui.p.icon(glyph, x, y, rect.h * 0.55, 1.0, ink);
     }
 
-    /// A text button, its label centred.
+    /// A pill with a centred label and perhaps an icon.
     pub fn button(
         &self,
         ui: &mut Ui<'_, '_>,
         rect: Rect,
         glyph: Option<char>,
         label: &str,
-        colour: Color,
         action: Action,
     ) {
-        self.control(ui, rect, false, self.accent, Some(action));
-        let style = TextStyle::new(ui.t.font.small).weight(600.0);
+        let radius = rect.h / 2.0;
+        ui.p.rect(rect, radius, self.tile);
+        ui.button(rect, radius, self.text, action);
+        let style = TextStyle::new(ui.t.font.small * 0.92).weight(600.0);
         let (text_w, _) = ui.p.measure(label, style);
         let icon_w = if glyph.is_some() { 22.0 } else { 0.0 };
-        let width = (text_w.ceil() + icon_w).min(rect.w - 12.0);
+        let width = (text_w.ceil() + 1.0 + icon_w).min(rect.w - 12.0);
         let x = rect.x + (rect.w - width) / 2.0;
         if let Some(glyph) = glyph {
-            ui.p.icon(glyph, x + 8.0, rect.y + rect.h / 2.0, 16.0, 0.0, colour);
+            ui.p.icon(glyph, x + 8.0, rect.y + rect.h / 2.0, 17.0, 1.0, self.text);
         }
         ui.p.text(
             label,
             Rect::new(x + icon_w, rect.y, (width - icon_w).max(1.0), rect.h),
             style,
-            colour,
+            self.text,
         );
     }
 
-    /// A section's small caption.
-    pub fn caption(&self, ui: &mut Ui<'_, '_>, rect: Rect, label: &str) {
-        let style = TextStyle::new(ui.t.font.small * 0.82).weight(700.0);
-        ui.p.text(label, rect, style, self.dim);
+    /// A small close cross, its own hit region.
+    pub fn close(&self, ui: &mut Ui<'_, '_>, rect: Rect, action: Action) {
+        ui.icon_button(rect, icons::CLOSE, 14.0, 0.0, None, self.dim, action);
     }
 }
 
@@ -253,24 +253,35 @@ mod tests {
     use super::*;
     use norbanner_theme::{Theme, Variant};
 
+    fn opaque(c: Color) -> Color {
+        Color::rgba(c.r, c.g, c.b, 1.0)
+    }
+
     #[test]
     fn every_variant_keeps_its_words_readable_in_both_themes() {
         for dark in [true, false] {
             let pal = Theme::from_source(0x0030_60d0, dark, Variant::Fidelity).palette;
             for style in STYLES {
-                let look = Look::new(style, &pal);
-                let ground = look.sheet.unwrap_or(pal.surface);
-                let ground = Color::rgba(ground.r, ground.g, ground.b, 1.0);
-                for (name, colour) in [
-                    ("text", look.text),
-                    ("dim", look.dim),
-                    ("accent", look.accent),
-                    ("error", look.error),
-                ] {
+                let look = Look::new(style, &pal, pal.surface_container);
+                let ground = opaque(look.sheet.unwrap_or(pal.surface));
+                for (name, colour) in [("text", look.text), ("dim", look.dim)] {
                     let ratio = contrast(colour, ground);
                     assert!(ratio >= 4.4, "{style} dark={dark} {name}: {ratio}");
                 }
+                let ratio = contrast(look.on_accent, opaque(look.accent));
+                assert!(ratio >= 3.0, "{style} dark={dark} on accent: {ratio}");
             }
+        }
+    }
+
+    #[test]
+    fn the_theme_brings_no_colours_of_its_own() {
+        let pal = Theme::from_source(0x0030_60d0, false, Variant::Fidelity).palette;
+        for style in ["theme", "unknown"] {
+            let look = Look::new(style, &pal, pal.surface_container_low);
+            assert!(look.sheet.is_none());
+            assert_eq!(look.card, pal.surface_container_low);
+            assert_eq!(look.accent, pal.primary);
         }
     }
 }

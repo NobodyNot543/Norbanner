@@ -927,7 +927,12 @@ fn control_centre() -> Result<()> {
         config.bar.side = side;
         state.timer = timer.then_some(counting);
         state.timer_done = (!timer).then_some((Instant::now(), 15));
-        let mut palette = Theme::from_source(0x0030_60d0, dark, Variant::Fidelity).palette;
+        let (seed, variant) = if name == "white-theme" {
+            (0x00ff_ffff, Variant::Monochrome)
+        } else {
+            (0x0030_60d0, Variant::Fidelity)
+        };
+        let mut palette = Theme::from_source(seed, dark, variant).palette;
         if glass {
             palette = palette.liquid(dark);
         }
@@ -1297,11 +1302,14 @@ fn corner_panels() -> Result<()> {
                 100_000,
             ),
             notice(6, "System", "Updates are available", "", 200_000),
+            notice(7, "Unigram", "Anna", "See you tomorrow", 400),
+            notice(8, "Unigram", "Ivan", "The file is ready", 500),
         ];
         full
     };
     let full = filled();
     let mut recording = filled();
+    recording.notifications.expanded = vec!["Unigram".into()];
     recording.recorder.status = RecorderStatus::Recording;
     recording.recorder.elapsed = Duration::from_secs(83);
     let mut bare = filled();
@@ -1324,10 +1332,10 @@ fn corner_panels() -> Result<()> {
         &'a SystemState,
         (i32, i32),
     );
-    let cases: [Case<'_>; 11] = [
+    let cases: [Case<'_>; 12] = [
         (
-            "liquidDark",
-            "liquidDark",
+            "liquid-light",
+            "theme",
             "bottomRight",
             true,
             true,
@@ -1380,9 +1388,19 @@ fn corner_panels() -> Result<()> {
             &bare,
             (1536, 864),
         ),
+        // A custom white theme with dark monochrome ink.
+        (
+            "white-theme",
+            "theme",
+            "bottomRight",
+            false,
+            false,
+            &full,
+            (1536, 864),
+        ),
         (
             "states",
-            "liquidDark",
+            "theme",
             "bottomRight",
             true,
             false,
@@ -1391,7 +1409,7 @@ fn corner_panels() -> Result<()> {
         ),
         (
             "720p",
-            "liquidDark",
+            "theme",
             "bottomRight",
             true,
             false,
@@ -1409,7 +1427,7 @@ fn corner_panels() -> Result<()> {
         ),
         (
             "1440p",
-            "liquidDark",
+            "theme",
             "bottomRight",
             true,
             true,
