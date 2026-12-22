@@ -35,7 +35,7 @@ pub fn regions(size: (f32, f32)) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
     // Invisible edge dwell zones: a pointer crossing the desktop does not
     // activate a panel unless it deliberately rests on this narrow strip.
     let edge_width = 4.0_f32.min(w);
-    let zone_height = 54.0_f32.min(h);
+    let zone_height = 76.0_f32.min(h);
     let zone_x = (w - edge_width - 12.0).max(0.0);
     let zone = |panel: Rect| {
         let y = (panel.center().1 - zone_height * 0.5).clamp(0.0, (h - zone_height).max(0.0));
@@ -247,7 +247,7 @@ fn draw_notifications_panel(
     ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.48));
     ui.p.text(
         "Notification Center",
-        Rect::new(rect.x + pad, rect.y + 8.0, inner_w * 0.52, 23.0),
+        Rect::new(rect.x + pad, rect.y + 8.0, inner_w * 0.64, 23.0),
         TextStyle::new(t.font.normal).weight(700.0),
         pal.on_surface,
     );
@@ -296,8 +296,8 @@ fn draw_notifications_panel(
                 pal.on_surface_variant,
             );
             for (index, item) in samples.iter().enumerate() {
-                let y = content.y + 22.0 + index as f32 * 72.0;
-                draw_notification_item(ui, Rect::new(content.x, y, content.w, 66.0), item, false);
+                let y = content.y + 22.0 + index as f32 * 62.0;
+                draw_notification_item(ui, Rect::new(content.x, y, content.w, 54.0), item, false);
             }
             let request = Rect::new(content.x + 2.0, content.bottom() - 34.0, content.w - 4.0, 30.0);
             let _ = ui.button(request, 8.0, pal.primary, Action::RequestNotificationAccess);
@@ -500,7 +500,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_floating_regions_fit_the_monitor_and_triggers_stay_exposed() {
+    fn panels_fit_the_monitor_and_use_invisible_edge_zones() {
         for size in [(1920.0, 1080.0), (1280.0, 540.0), (360.0, 240.0)] {
             let ((quick_trigger, quick), (notice_trigger, notices), (record_trigger, recorder)) =
                 regions(size);
