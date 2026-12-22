@@ -4772,8 +4772,7 @@ impl App {
                 self.notification_service.clear();
             }
             Action::NotificationScroll(delta) => {
-                let visible = self.state.notifications.visible_rows(4);
-                let max_scroll = self.state.notifications.items.len().saturating_sub(visible);
+                let max_scroll = self.state.notifications.items.len().saturating_sub(1);
                 let next = (self.state.notifications.scroll as i64 + i64::from(delta))
                     .clamp(0, max_scroll as i64);
                 self.state.notifications.scroll = next as usize;
@@ -6104,6 +6103,9 @@ impl App {
                         self.request_visible_icons();
                         self.mark_all_dirty();
                     }
+                    Some(Action::NotificationScroll(_)) => {
+                        self.perform(Action::NotificationScroll(-step));
+                    }
                     _ => {}
                 }
             }
@@ -6731,8 +6733,7 @@ impl App {
                     self.state.notifications.items = items;
                     self.state.notifications.refreshing = false;
                     self.state.notifications.error = None;
-                    let visible = self.state.notifications.visible_rows(4);
-                    let max_scroll = self.state.notifications.items.len().saturating_sub(visible);
+                    let max_scroll = self.state.notifications.items.len().saturating_sub(1);
                     self.state.notifications.scroll = self.state.notifications.scroll.min(max_scroll);
                     self.mark_all_dirty();
                 }

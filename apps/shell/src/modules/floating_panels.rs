@@ -226,10 +226,15 @@ fn draw_notifications_panel(
         pal.on_surface,
     );
 
-    let refresh = Rect::new(rect.right() - pad - 48.0, rect.y + 8.0, 48.0, 22.0);
     if state.access == NotificationAccess::Allowed {
+        let clear = Rect::new(rect.right() - pad - 54.0, rect.y + 8.0, 54.0, 22.0);
+        let refresh = Rect::new(clear.x - 58.0, rect.y + 8.0, 52.0, 22.0);
         let _ = ui.button(refresh, 6.0, pal.primary, Action::RefreshNotifications);
-        ui.p.text("Refresh", Rect::new(refresh.x + 3.0, refresh.y + 4.0, refresh.w - 6.0, 14.0), TextStyle::new(t.font.small * 0.75), pal.on_surface);
+        ui.p.text("Refresh", Rect::new(refresh.x + 2.0, refresh.y + 4.0, refresh.w - 4.0, 14.0), TextStyle::new(t.font.small * 0.72), pal.on_surface);
+        if !state.items.is_empty() {
+            let _ = ui.button(clear, 6.0, pal.error, Action::ClearNotifications);
+            ui.p.text("Clear", Rect::new(clear.x + 2.0, clear.y + 4.0, clear.w - 4.0, 14.0), TextStyle::new(t.font.small * 0.72), pal.on_surface);
+        }
     }
 
     ui.p.rect(Rect::new(rect.x + pad, rect.y + 36.0, inner_w, 1.0), 0.5, pal.outline_variant.fade(0.5));
@@ -273,11 +278,6 @@ fn draw_notifications_panel(
                 let empty = if state.refreshing { "Loading notifications…" } else { "You're all caught up." };
                 ui.p.text(empty, Rect::new(content.x + 2.0, content.y + 12.0, content.w - 4.0, 28.0), TextStyle::new(t.font.small), pal.on_surface_variant);
             } else {
-                let clear = Rect::new(content.right() - 62.0, rect.y + 8.0, 62.0, 22.0);
-                if !state.items.is_empty() {
-                    let _ = ui.button(clear, 6.0, pal.error, Action::ClearNotifications);
-                    ui.p.text("Clear all", Rect::new(clear.x + 3.0, clear.y + 4.0, clear.w - 6.0, 14.0), TextStyle::new(t.font.small * 0.75), pal.on_surface);
-                }
                 ui.scroll(content, Action::NotificationScroll(1));
                 let row_h = 62.0;
                 let row_gap = 6.0;
@@ -351,6 +351,12 @@ fn draw_recorder_panel(
             let _ = ui.button(button, 8.0, pal.primary, Action::ScreenRecorderStart(source));
             ui.p.text(label, Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.88).weight(650.0), pal.on_surface);
         }
+    } else if state.status == RecorderStatus::Starting {
+        let button = Rect::new(rect.x + pad, button_y, inner_w, button_h);
+        ui.p.rect(button, 8.0, pal.surface_container);
+        ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
+        let _ = ui.button(button, 8.0, pal.error, Action::ScreenRecorderStop);
+        ui.p.text("Cancel", Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.9).weight(650.0), pal.on_surface);
     } else if matches!(state.status, RecorderStatus::Recording | RecorderStatus::Paused) {
         let controls = if state.status == RecorderStatus::Recording {
             [("Pause", Action::ScreenRecorderPause), ("Stop", Action::ScreenRecorderStop)]

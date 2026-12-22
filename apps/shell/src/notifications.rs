@@ -14,20 +14,17 @@ use std::{
 
 use anyhow::{Context, Result};
 use windows::{
-    ApplicationModel::AppInfo,
-    Foundation::TypedEventHandler,
-    System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
-    UI::Notifications::{
-        KnownNotificationBindings, NotificationKinds,
-    },
+    UI::Notifications::{KnownNotificationBindings, NotificationKinds},
     UI::Notifications::Management::{
         UserNotificationListener, UserNotificationListenerAccessStatus,
     },
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
+        System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
         UI::WindowsAndMessaging::PostMessageW,
     },
 };
+use windows_future::IAsyncOperation;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NotificationAccess {
@@ -59,11 +56,6 @@ pub struct NotificationState {
     pub scroll: usize,
 }
 
-impl NotificationState {
-    #[must_use]
-    pub fn visible_rows(&self, row_height: usize) -> usize {
-        row_height.max(1)
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -86,6 +78,7 @@ enum Job {
 pub struct NotificationService {
     jobs: Sender<Job>,
     events: Receiver<NotificationEvent>,
+    events_tx: Sender<NotificationEvent>,
     worker: Option<JoinHandle<()>>,
     control_hwnd: isize,
 }
@@ -94,6 +87,7 @@ impl NotificationService {
     pub fn start(control_hwnd: isize) -> Result<Self> {
         let (job_tx, job_rx) = mpsc::channel::<Job>();
         let (event_tx, event_rx) = mpsc::channel::<NotificationEvent>();
+        let worker_event_tx = event_tx.clone();
 
         let worker = thread::Builder::new()
             .name("norbanner-notifications".into())
@@ -107,7 +101,7 @@ impl NotificationService {
                 let mut last_access = NotificationAccess::Unspecified;
 
                 let publish = |event: NotificationEvent| {
-                    let _ = event_tx.send(event);
+                    let _ = worker_event_tx.send(event);
                     notify(control_hwnd);
                 };
 
@@ -225,6 +219,7 @@ impl NotificationService {
         let service = Self {
             jobs: job_tx,
             events: event_rx,
+            events_tx: event_tx,
             worker: Some(worker),
             control_hwnd,
         };
@@ -242,21 +237,24 @@ impl NotificationService {
             .context("could not request notification access")?;
 
         let jobs = self.jobs.clone();
+        let events = self.events_tx.clone();
         let control = self.control_hwnd;
         operation
             .when(move |result| {
                 match result {
                     Ok(status) => {
                         let access = access_from_status(status);
+                        let _ = events.send(NotificationEvent::Access(access));
                         if access == NotificationAccess::Allowed {
                             let _ = jobs.send(Job::Enable);
                         }
                     }
                     Err(error) => {
-                        let _ = jobs.send(Job::CheckAccess);
-                        norbanner_shell::log::line(&format!(
+                        let _ = events.send(NotificationEvent::Access(NotificationAccess::Unavailable));
+                        let _ = events.send(NotificationEvent::Error(format!(
                             "notification permission request failed: {error}"
-                        ));
+                        )));
+                        let _ = jobs.send(Job::CheckAccess);
                     }
                 }
                 notify(control);
