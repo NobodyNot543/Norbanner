@@ -151,6 +151,15 @@ export interface Config {
     position?: "top" | "center" | "bottom";
   };
   session: { enabled: boolean; dragThreshold: number; hotkey: string };
+  controlCenter: {
+    enabled: boolean;
+    corner: "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
+    style: "glassDark" | "glassLight" | "white" | "neon" | "liquidDark";
+    offsetX: number;
+    offsetY: number;
+    openDelay: number;
+    hideDelay: number;
+  };
   services: {
     useTwelveHourClock: boolean; maxVolume: number; audioIncrement: number;
     brightnessIncrement: number; weatherLocation: string; useFahrenheit: boolean;
