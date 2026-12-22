@@ -16,57 +16,32 @@ use crate::{
 /// Trigger and panel bounds in logical monitor coordinates.
 pub fn regions(size: (f32, f32)) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
     let (w, h) = (size.0.max(1.0), size.1.max(1.0));
-    let margin = 18.0_f32.min((w * 0.05).max(1.0)).min((h * 0.05).max(1.0));
-    let content_w = (w - margin * 2.0).max(1.0);
-    let panel_w = 360.0_f32.min(content_w);
-    let panel_x = (w - margin - panel_w).max(0.0);
-    let trigger_w = 42.0_f32.min(content_w);
-    let trigger_h = 34.0_f32.min((h - margin * 2.0).max(1.0));
-    let trigger_x = (w - margin - trigger_w).max(0.0);
+    let margin = 14.0_f32.min(w * 0.04).min(h * 0.04).max(2.0);
+    let panel_w = 380.0_f32.min((w - margin * 2.0).max(1.0));
+    let gap = 10.0;
+    let desired = [252.0_f32, 190.0_f32, 338.0_f32];
+    let available = (h - margin * 2.0 - gap * 2.0).max(3.0);
+    let scale = (available / desired.iter().sum::<f32>()).min(1.0);
+    let heights = desired.map(|height| (height * scale).max(1.0));
+    let group_h = heights.iter().sum::<f32>() + gap * 2.0;
+    let top = ((h - group_h) * 0.5).max(margin);
+    let x = (w - margin - panel_w).max(0.0);
 
-    // One coherent right-side stack: alerts, recorder, then quick actions.
-    // The recorder trigger sits between the notification and recorder surfaces;
-    // Quick Actions keeps its trigger at the bottom edge.
-    let gap = 8.0_f32;
-    let usable_h = (h - margin * 2.0 - trigger_h * 3.0 - gap * 5.0).max(1.0);
-    let desired = [300.0_f32, 230.0_f32, 360.0_f32];
-    let scale = (usable_h / desired.iter().sum::<f32>()).min(1.0);
-    let notice_h = (desired[0] * scale).max(1.0);
-    let recorder_h = (desired[1] * scale).max(1.0);
-    let quick_h = (desired[2] * scale).max(1.0);
+    let notices = Rect::new(x, top, panel_w, heights[0]);
+    let recorder = Rect::new(x, notices.bottom() + gap, panel_w, heights[1]);
+    let quick = Rect::new(x, recorder.bottom() + gap, panel_w, heights[2]);
 
-    let notice_trigger = Rect::new(trigger_x, margin, trigger_w, trigger_h);
-    let notice_panel = Rect::new(panel_x, notice_trigger.bottom() + gap, panel_w, notice_h);
-    let recorder_trigger = Rect::new(
-        trigger_x,
-        notice_panel.bottom() + gap,
-        trigger_w,
-        trigger_h,
-    );
-    let recorder_panel = Rect::new(
-        panel_x,
-        recorder_trigger.bottom() + gap,
-        panel_w,
-        recorder_h,
-    );
-    let quick_panel = Rect::new(
-        panel_x,
-        recorder_panel.bottom() + gap,
-        panel_w,
-        quick_h,
-    );
-    let quick_trigger = Rect::new(
-        trigger_x,
-        (quick_panel.bottom() + gap).min((h - margin - trigger_h).max(margin)),
-        trigger_w,
-        trigger_h,
-    );
+    // Invisible edge dwell zones: a pointer crossing the desktop does not
+    // activate a panel unless it deliberately rests on this narrow strip.
+    let edge_width = 4.0_f32.min(w);
+    let zone_height = 54.0_f32.min(h);
+    let zone_x = (w - edge_width).max(0.0);
+    let zone = |panel: Rect| {
+        let y = (panel.center().1 - zone_height * 0.5).clamp(0.0, (h - zone_height).max(0.0));
+        Rect::new(zone_x, y, edge_width, zone_height)
+    };
 
-    (
-        (quick_trigger, quick_panel),
-        (notice_trigger, notice_panel),
-        (recorder_trigger, recorder_panel),
-    )
+    ((zone(quick), quick), (zone(notices), notices), (zone(recorder), recorder))
 }
 
 /// Number of notification rows fully available in a panel of this height.
