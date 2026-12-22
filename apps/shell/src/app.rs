@@ -7429,7 +7429,7 @@ impl App {
                 continue;
             }
             let ((quick_trigger, quick_panel), (notice_trigger, notice_panel), (record_trigger, record_panel)) =
-                crate::modules::floating_panels::regions(p.size);
+                crate::modules::floating_panels::regions(p.size, &config.control_center);
             // A deliberate pause on the 4px edge strip is required to open.
             // The generous hide delay prevents flicker while moving into controls.
             let open_delay = Duration::from_millis(260);
@@ -7438,13 +7438,20 @@ impl App {
             // selecting text, or holding a control on the desktop.
             if !mouse_button_held() {
                 let point = pointer.unwrap_or((-1.0, -1.0));
-                screen.quick_activation.update(point, quick_trigger, quick_panel, now, open_delay, hide_delay);
+                if config.control_center.enabled {
+                    screen.quick_activation.update(
+                        point, quick_trigger, quick_panel, now,
+                        Duration::from_millis(config.control_center.open_delay as u64),
+                        Duration::from_millis(config.control_center.hide_delay as u64),
+                    );
+                } else {
+                    screen.quick_activation.close();
+                }
                 screen.notification_activation.update(point, notice_trigger, notice_panel, now, open_delay, hide_delay);
-                screen.recorder_activation.update(point, record_trigger, record_panel, now, open_delay, hide_delay);
             }
             let quick_visible = screen.quick_activation.visible();
             let notice_visible = screen.notification_activation.visible();
-            let recorder_visible = screen.recorder_activation.visible();
+            let recorder_visible = false;
             if quick_visible != screen.quick_actions.wanted {
                 screen.quick_actions.set(quick_visible, scale, now);
                 if quick_visible
@@ -7461,10 +7468,6 @@ impl App {
                     self.state.notifications.refreshing = true;
                     self.notification_service.refresh();
                 }
-                screen.dirty = true;
-            }
-            if recorder_visible != screen.recorder.wanted {
-                screen.recorder.set(recorder_visible, scale, now);
                 screen.dirty = true;
             }
             // Dashboard: the edge it opens from, and the drawer itself.
