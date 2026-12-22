@@ -144,6 +144,12 @@ const TIMER_KEYBOARD: usize = 41;
 const TIMER_LANGUAGE: usize = 42;
 /// Is the panel of Windows that came to the front its Start menu?
 const TIMER_START: usize = 43;
+/// A corner panel's dwell or dismissal delay ends.
+const TIMER_PANEL: usize = 47;
+/// Once a second while recording.
+const TIMER_RECORDER: usize = 48;
+/// A recording's outcome has been shown long enough.
+const TIMER_RECORDED: usize = 49;
 /// The Windows key held for a moment: the bar's apps show their numbers.
 const TIMER_NUMBERS: usize = 44;
 /// Start reaches the front a little before Windows says it is open.
@@ -213,6 +219,8 @@ enum Work {
     /// words' key for when it did not.
     BluetoothDone(String, bool, &'static str),
     /// Confirmed snapshots from the Quick Actions worker.
+    /// The saved recordings, or why they could not be listed.
+    Recordings(Result<Vec<crate::screen_recorder::Recording>, String>),
     QuickToggles(
         Vec<(
             norbanner_shell::quick_toggles::ToggleKind,
@@ -283,6 +291,8 @@ enum MixerJob {
 enum QuickToggleJob {
     Refresh,
     Set(norbanner_shell::quick_toggles::ToggleKind, bool),
+    /// Lists the saved recordings.
+    Recordings,
 }
 
 unsafe extern "system" fn control_proc(
@@ -979,6 +989,22 @@ fn open_uri(uri: &str) {
     }
 }
 
+/// Opens Explorer on a file's folder with it selected.
+fn show_in_folder(path: &std::path::Path) {
+    let argument = HSTRING::from(format!("/select,\"{}\"", path.display()));
+    // SAFETY: The strings live for the call.
+    unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            w!("explorer.exe"),
+            &argument,
+            None,
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
 /// Whether the pointer is on `bubble` (hanging off `edge`) or on the way
 /// there from `button`, the bar icon it grows out of.
 fn bubble_reached(
@@ -1615,6 +1641,19 @@ impl App {
                 while let Ok(job) = quick_toggle_rx.recv() {
                     match job {
                         QuickToggleJob::Refresh => refresh(),
+                        QuickToggleJob::Recordings => {
+                            use crate::screen_recorder::{list_recordings, recordings_dir};
+                            let found = recordings_dir()
+                                .and_then(|folder| {
+                                    list_recordings(
+                                        &folder,
+                                        crate::modules::floating_panels::RECORDINGS,
+                                    )
+                                })
+                                .map_err(|error| format!("{error:#}"));
+                            let _ = quick_work_tx.send(Work::Recordings(found));
+                            notify_worker(quick_control);
+                        }
                         QuickToggleJob::Set(kind, on) => {
                             use norbanner_shell::quick_toggles::ToggleKind;
                             let result = match kind {
@@ -3769,11 +3808,13 @@ impl App {
                     .find(|screen| screen.notifications.wanted)
             });
         let visible = screen.map_or(1, |screen| {
-            let (_, (_, panel), _) = crate::modules::floating_panels::regions(
+            let panel = crate::modules::floating_panels::regions(
                 screen.placements.size,
                 screen.placements.inner,
                 &self.config.control_center,
-            );
+                self.state.notifications.items.len(),
+            )
+            .notices;
             crate::modules::floating_panels::notification_visible_rows(panel.h)
         });
         self.state.notifications.items.len().saturating_sub(visible)
@@ -4649,27 +4690,20 @@ impl App {
         let now = Instant::now();
         let delay = Duration::from_millis(u64::from(self.config.osd.hide_delay));
         let scale = self.config.appearance.anim();
-        let control_config = &self.config.control_center;
         let screen = &mut self.screens[i];
-        let ((_, quick_panel), (_, notice_panel), _) = crate::modules::floating_panels::regions(
+        let corners = crate::modules::floating_panels::regions(
             screen.placements.size,
             screen.placements.inner,
-            control_config,
+            &self.config.control_center,
+            self.state.notifications.items.len(),
         );
         let osd = screen.placements.osd_open;
-        let overlaps_osd = |panel: norbanner_core::geom::Rect| {
-            osd.x < panel.right()
-                && osd.right() > panel.x
-                && osd.y < panel.bottom()
-                && osd.bottom() > panel.y
-        };
-
-        if overlaps_osd(quick_panel) {
+        if osd.intersects(corners.control) {
             screen.quick_activation.close();
             screen.quick_actions.set(false, scale, now);
             screen.dirty = true;
         }
-        let hide_notifications = overlaps_osd(notice_panel);
+        let hide_notifications = osd.intersects(corners.notices);
         if hide_notifications {
             screen.notification_activation.close();
             screen.notifications.set(false, scale, now);
@@ -4747,6 +4781,11 @@ impl App {
                 }
             }
             Action::ScreenRecorderStart(source) => {
+                // The picker and the region selector need the screen: the
+                // panel does not stay in front of them.
+                if source != crate::screen_recorder::RecorderSource::Display {
+                    self.close_corner_panels();
+                }
                 let target = match source {
                     crate::screen_recorder::RecorderSource::Display => self
                         .pointer_screen()
@@ -4777,7 +4816,34 @@ impl App {
                         };
                     }
                 }
+                self.watch_recorder();
                 self.mark_all_dirty();
+            }
+            Action::ScreenRecorderCancel => {
+                if self.state.recorder.status.busy() {
+                    self.recorder.cancel();
+                    self.state.recorder.status = crate::screen_recorder::RecorderStatus::Finalizing;
+                    self.mark_all_dirty();
+                }
+            }
+            Action::ShowRecording(path) => {
+                if path.is_file() {
+                    show_in_folder(&path);
+                } else if let Some(tx) = &self.quick_toggle_tx {
+                    // Gone since it was listed: list what there is.
+                    let _ = tx.send(QuickToggleJob::Recordings);
+                }
+            }
+            Action::OpenRecordingsFolder => {
+                match crate::screen_recorder::recordings_dir().and_then(|folder| {
+                    std::fs::create_dir_all(&folder)?;
+                    Ok(folder)
+                }) {
+                    Ok(folder) => open_uri(&folder.display().to_string()),
+                    Err(error) => {
+                        norbanner_shell::log::line(&format!("recordings folder: {error:#}"))
+                    }
+                }
             }
             Action::ScreenRecorderPause => {
                 if self.state.recorder.status == crate::screen_recorder::RecorderStatus::Recording {
@@ -4809,14 +4875,17 @@ impl App {
             }
             Action::RefreshNotifications => {
                 self.state.notifications.refreshing = true;
+                self.state.notifications.action_error = None;
                 self.notification_service.refresh();
                 self.mark_all_dirty();
             }
             Action::DismissNotification(id) => {
+                self.state.notifications.action_error = None;
                 self.notification_service.dismiss(id);
             }
             Action::ClearNotifications => {
                 self.state.notifications.refreshing = true;
+                self.state.notifications.action_error = None;
                 self.notification_service.clear();
             }
             Action::NotificationScroll(delta) => {
@@ -6254,6 +6323,25 @@ impl App {
                     self.desk_poll();
                 }
             }
+            Event::Timer(TIMER_PANEL) => {
+                // SAFETY: One-shot: stop it.
+                unsafe {
+                    let _ = KillTimer(Some(self.control), TIMER_PANEL);
+                }
+                self.poll_pointer();
+            }
+            Event::Timer(TIMER_RECORDER) => self.tick_recorder(),
+            Event::Timer(TIMER_RECORDED) => {
+                // SAFETY: One-shot: stop it.
+                unsafe {
+                    let _ = KillTimer(Some(self.control), TIMER_RECORDED);
+                }
+                if self.state.recorder.status.feedback().is_some() {
+                    self.state.recorder.status = crate::screen_recorder::RecorderStatus::Idle;
+                    self.state.recorder.error = None;
+                    self.mark_all_dirty();
+                }
+            }
             Event::Timer(TIMER_DWELL) => {
                 // SAFETY: One-shot: stop it.
                 unsafe {
@@ -6760,6 +6848,45 @@ impl App {
         }
     }
 
+    /// Ticks the recording's clock while there is one.
+    fn watch_recorder(&mut self) {
+        // SAFETY: A repeating timer on our window, stopped when idle.
+        unsafe {
+            if self.state.recorder.status.busy() {
+                SetTimer(Some(self.control), TIMER_RECORDER, 500, None);
+            } else {
+                let _ = KillTimer(Some(self.control), TIMER_RECORDER);
+            }
+        }
+    }
+
+    fn tick_recorder(&mut self) {
+        if !matches!(
+            self.state.recorder.status,
+            crate::screen_recorder::RecorderStatus::Recording
+        ) {
+            return;
+        }
+        let elapsed = self.recorder.elapsed();
+        if elapsed.as_secs() != self.state.recorder.elapsed.as_secs() {
+            self.state.recorder.elapsed = elapsed;
+            self.mark_all_dirty();
+        }
+    }
+
+    fn close_corner_panels(&mut self) {
+        let now = Instant::now();
+        let scale = self.config.appearance.anim();
+        for screen in &mut self.screens {
+            screen.quick_activation.close();
+            screen.notification_activation.close();
+            screen.quick_actions.set(false, scale, now);
+            screen.notifications.set(false, scale, now);
+            screen.dirty = true;
+        }
+        self.notification_service.set_visible(false);
+    }
+
     fn receive_work(&mut self) {
         let now = Instant::now();
         for mut snapshot in self.recorder.drain_updates() {
@@ -6781,7 +6908,29 @@ impl App {
                 }
                 _ => {}
             }
+            let status = snapshot.status;
             self.state.recorder = snapshot;
+            match status.feedback() {
+                Some(Duration::ZERO) => {
+                    self.state.recorder.status = crate::screen_recorder::RecorderStatus::Idle;
+                }
+                // SAFETY: One-shot timer on our window.
+                Some(shown) => unsafe {
+                    SetTimer(
+                        Some(self.control),
+                        TIMER_RECORDED,
+                        shown.as_millis() as u32,
+                        None,
+                    );
+                },
+                None => {}
+            }
+            if !status.busy()
+                && let Some(tx) = &self.quick_toggle_tx
+            {
+                let _ = tx.send(QuickToggleJob::Recordings);
+            }
+            self.watch_recorder();
             self.mark_all_dirty();
         }
         for event in self.notification_service.drain_events() {
@@ -6827,10 +6976,19 @@ impl App {
                     self.state.notifications.error = Some(error);
                     self.mark_all_dirty();
                 }
+                crate::notifications::NotificationEvent::ActionFailed(error) => {
+                    self.state.notifications.refreshing = false;
+                    self.state.notifications.action_error = Some(error);
+                    self.mark_all_dirty();
+                }
             }
         }
         while let Ok(work) = self.work_rx.try_recv() {
             match work {
+                Work::Recordings(found) => {
+                    self.state.recordings = Some(found);
+                    self.mark_all_dirty();
+                }
                 Work::QuickToggles(values) => {
                     for (kind, value) in values {
                         self.state.quick_toggles.refresh(kind, value);
@@ -7475,6 +7633,7 @@ impl App {
         let mut wanted_session = false;
         let mut wanted_dwell = false;
         let mut wanted_keyboard = false;
+        let mut panel_deadline: Option<Instant> = None;
         // While something is carried over the bar only the folders open, to
         // take it.
         let carrying = self.desk_icon_drag.as_ref().is_some_and(|d| d.moved);
@@ -7486,56 +7645,63 @@ impl App {
             if screen.is_fullscreen {
                 continue;
             }
-            let ((quick_trigger, quick_panel), (notice_trigger, notice_panel), _) =
-                crate::modules::floating_panels::regions(p.size, p.inner, &config.control_center);
-            // A deliberate pause on the 4px edge strip is required to open.
-            // The generous hide delay prevents flicker while moving into controls.
-            let open_delay = Duration::from_millis(260);
-            let hide_delay = Duration::from_millis(700);
-            // A transient Volume OSD takes precedence over a corner panel
-            // when their visible bounds intersect. Without this guard the OSD
-            // can be hidden behind a panel attached to the same frame edge.
-            let osd_occludes_quick = screen.osd.wanted
-                && p.osd_open.x < quick_panel.right()
-                && p.osd_open.right() > quick_panel.x
-                && p.osd_open.y < quick_panel.bottom()
-                && p.osd_open.bottom() > quick_panel.y;
-            let osd_occludes_notifications = screen.osd.wanted
-                && p.osd_open.x < notice_panel.right()
-                && p.osd_open.right() > notice_panel.x
-                && p.osd_open.y < notice_panel.bottom()
-                && p.osd_open.bottom() > notice_panel.y;
-
-            // Never open a drawer while the user is dragging a scrollbar,
-            // selecting text, or holding a control on the desktop.
+            // The corner panels: a still pause on the strip at the corner
+            // opens one, and it stays while the pointer is on it.
+            let corners = crate::modules::floating_panels::regions(
+                p.size,
+                p.inner,
+                &config.control_center,
+                self.state.notifications.items.len(),
+            );
             let point = pointer.unwrap_or((-1.0, -1.0));
-            if osd_occludes_quick {
-                screen.quick_activation.close();
-            } else if !mouse_button_held() {
-                if config.control_center.enabled {
-                    screen.quick_activation.update(
-                        point,
-                        quick_trigger,
-                        quick_panel,
-                        now,
-                        Duration::from_millis(config.control_center.open_delay as u64),
-                        Duration::from_millis(config.control_center.hide_delay as u64),
-                    );
+            let open_delay = Duration::from_millis(u64::from(config.control_center.open_delay));
+            let hide_delay = Duration::from_millis(u64::from(config.control_center.hide_delay));
+            // Not while something is dragged or selected.
+            let held = mouse_button_held();
+            for (enabled, activation, trigger, panel) in [
+                (
+                    config.control_center.enabled,
+                    &mut screen.quick_activation,
+                    corners.control_trigger,
+                    corners.control,
+                ),
+                (
+                    config.quick_actions.notifications_enabled,
+                    &mut screen.notification_activation,
+                    corners.notice_trigger,
+                    corners.notices,
+                ),
+            ] {
+                if !enabled {
+                    activation.close();
+                } else if held {
+                    activation.interrupt();
                 } else {
-                    screen.quick_activation.close();
+                    activation.update(point, trigger, panel, now, open_delay, hide_delay);
                 }
             }
-            if osd_occludes_notifications {
+            // Whatever else opens there (the volume, a flyout, the
+            // launcher) has the place to itself.
+            if screen.another_panel_over(corners.control) {
+                screen.quick_activation.close();
+            }
+            if screen.another_panel_over(corners.notices) {
                 screen.notification_activation.close();
-            } else if !mouse_button_held() {
-                screen.notification_activation.update(
-                    point,
-                    notice_trigger,
-                    notice_panel,
-                    now,
-                    open_delay,
-                    hide_delay,
-                );
+            }
+            // One at a time: the one just opened takes the other's place.
+            if screen.quick_activation.visible() && !screen.quick_actions.wanted {
+                screen.notification_activation.close();
+            } else if screen.notification_activation.visible() && !screen.notifications.wanted {
+                screen.quick_activation.close();
+            }
+            for deadline in [
+                screen.quick_activation.deadline(open_delay),
+                screen.notification_activation.deadline(open_delay),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                panel_deadline = Some(panel_deadline.map_or(deadline, |d| d.min(deadline)));
             }
             let quick_visible = screen.quick_activation.visible();
             let notice_visible = screen.notification_activation.visible();
@@ -7543,16 +7709,14 @@ impl App {
                 screen.quick_actions.set(quick_visible, scale, now);
                 if quick_visible && let Some(tx) = &self.quick_toggle_tx {
                     let _ = tx.send(QuickToggleJob::Refresh);
+                    let _ = tx.send(QuickToggleJob::Recordings);
                 }
                 screen.dirty = true;
             }
             if notice_visible != screen.notifications.wanted {
                 screen.notifications.set(notice_visible, scale, now);
+                // Reads the list again as it comes into view.
                 self.notification_service.set_visible(notice_visible);
-                if notice_visible {
-                    self.state.notifications.refreshing = true;
-                    self.notification_service.refresh();
-                }
                 screen.dirty = true;
             }
             // Dashboard: the edge it opens from, and the drawer itself.
@@ -7653,6 +7817,13 @@ impl App {
                 // monitor or reaching for a window's scroll bar; and never
                 // with a button held, dragging that scroll bar.
                 if hovered && !screen.osd.wanted && mouse_button_held() {
+                    hovered = false;
+                }
+                // Nor from the control centre's own side of that edge.
+                if !screen.osd.wanted
+                    && screen.quick_actions.wanted
+                    && pointer.is_some_and(|(x, y)| corners.control.contains(x, y))
+                {
                     hovered = false;
                 }
                 let dwell = if shared { EDGE_DWELL } else { OSD_DWELL };
@@ -7936,6 +8107,13 @@ impl App {
         }
         if wanted_keyboard {
             self.keyboard_timer(KEYBOARD_LEFT);
+        }
+        if let Some(deadline) = panel_deadline {
+            let wait = deadline.saturating_duration_since(now).as_millis() as u32 + 10;
+            // SAFETY: One-shot timer on our window, re-armed as it changes.
+            unsafe {
+                SetTimer(Some(self.control), TIMER_PANEL, wait, None);
+            }
         }
         if wanted_dwell {
             // SAFETY: One-shot timer on our window.

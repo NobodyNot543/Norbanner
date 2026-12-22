@@ -86,10 +86,110 @@ impl Default for RecorderSnapshot {
     }
 }
 
+impl RecorderStatus {
+    /// A recording is being made or written out.
+    #[must_use]
+    pub fn busy(self) -> bool {
+        matches!(
+            self,
+            Self::Starting | Self::Recording | Self::Paused | Self::Finalizing
+        )
+    }
+
+    /// How long a finished recording's outcome stays on the panel before it
+    /// is ready again; `None` for states that do not expire.
+    #[must_use]
+    pub fn feedback(self) -> Option<Duration> {
+        match self {
+            Self::Completed => Some(Duration::from_secs(6)),
+            Self::Failed => Some(Duration::from_secs(12)),
+            Self::Cancelled => Some(Duration::ZERO),
+            Self::Idle | Self::Starting | Self::Recording | Self::Paused | Self::Finalizing => None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct PauseTimeline {
+    /// When the first frame was taken.
+    started: Option<Instant>,
     paused_since: Option<Instant>,
     total_paused: Duration,
+}
+
+impl PauseTimeline {
+    /// The recorded time at `now`: what has passed since the first frame,
+    /// pauses apart. Windows only delivers frames when the picture changes,
+    /// so the clock cannot be read from them.
+    fn elapsed(&self, now: Instant) -> Duration {
+        let Some(started) = self.started else {
+            return Duration::ZERO;
+        };
+        let pausing = self
+            .paused_since
+            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        now.saturating_duration_since(started)
+            .saturating_sub(self.total_paused + pausing)
+    }
+}
+
+/// A finished video in the recordings folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recording {
+    pub path: PathBuf,
+    pub name: String,
+    pub bytes: u64,
+    /// Unix seconds.
+    pub modified: i64,
+}
+
+/// `%USERPROFILE%\Videos\Norbanner`.
+pub fn recordings_dir() -> Result<PathBuf> {
+    let profile = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .context("USERPROFILE is not available")?;
+    Ok(profile.join("Videos").join("Norbanner"))
+}
+
+/// The newest `limit` videos in `folder`; none if it does not exist yet.
+pub fn list_recordings(folder: &Path, limit: usize) -> Result<Vec<Recording>> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => {
+            return Err(error).with_context(|| format!("could not read {}", folder.display()));
+        }
+    };
+    let mut found: Vec<Recording> = entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let path = entry.path();
+            if !path.extension()?.eq_ignore_ascii_case("mp4") {
+                return None;
+            }
+            let data = entry.metadata().ok()?;
+            if !data.is_file() || data.len() == 0 {
+                return None;
+            }
+            Some(Recording {
+                name: path.file_name()?.to_string_lossy().into_owned(),
+                bytes: data.len(),
+                modified: data
+                    .modified()
+                    .ok()
+                    .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |at| at.as_secs() as i64),
+                path,
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| {
+        b.modified
+            .cmp(&a.modified)
+            .then_with(|| b.name.cmp(&a.name))
+    });
+    found.truncate(limit);
+    Ok(found)
 }
 
 pub struct RecorderController {
@@ -98,6 +198,8 @@ pub struct RecorderController {
     updates_rx: Receiver<RecorderSnapshot>,
     paused: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
+    /// The recording being stopped is to be thrown away.
+    discard: Arc<AtomicBool>,
     busy: Arc<AtomicBool>,
     thread_id: Arc<AtomicU32>,
     timeline: Arc<Mutex<PauseTimeline>>,
@@ -113,6 +215,7 @@ impl RecorderController {
             updates_rx,
             paused: Arc::new(AtomicBool::new(false)),
             stop: Arc::new(AtomicBool::new(false)),
+            discard: Arc::new(AtomicBool::new(false)),
             busy: Arc::new(AtomicBool::new(false)),
             thread_id: Arc::new(AtomicU32::new(0)),
             timeline: Arc::new(Mutex::new(PauseTimeline::default())),
@@ -133,6 +236,7 @@ impl RecorderController {
         let output = default_output_path()?;
         self.paused.store(false, Ordering::Release);
         self.stop.store(false, Ordering::Release);
+        self.discard.store(false, Ordering::Release);
         self.thread_id.store(0, Ordering::Release);
         if let Ok(mut timeline) = self.timeline.lock() {
             *timeline = PauseTimeline::default();
@@ -141,6 +245,7 @@ impl RecorderController {
 
         let paused = Arc::clone(&self.paused);
         let stop = Arc::clone(&self.stop);
+        let discard = Arc::clone(&self.discard);
         let busy = Arc::clone(&self.busy);
         let thread_id = Arc::clone(&self.thread_id);
         let timeline = Arc::clone(&self.timeline);
@@ -217,10 +322,11 @@ impl RecorderController {
                     &publish,
                 );
 
+                let discarded = discard.load(Ordering::Acquire);
                 match result {
-                    Ok((elapsed, 0)) => {
-                        // Cancelled before the first frame: do not leave an
-                        // empty or misleading MP4 in the user's Videos folder.
+                    Ok((elapsed, frames)) if frames == 0 || discarded => {
+                        // Cancelled: do not leave an unwanted or empty MP4
+                        // in the user's Videos folder.
                         let _ = std::fs::remove_file(&output_for_thread);
                         publish(RecorderSnapshot {
                             status: RecorderStatus::Cancelled,
@@ -288,6 +394,24 @@ impl RecorderController {
         self.paused.store(false, Ordering::Release);
     }
 
+    /// Stops and throws the recording away.
+    pub fn cancel(&self) {
+        if !self.busy.load(Ordering::Acquire) {
+            return;
+        }
+        self.discard.store(true, Ordering::Release);
+        self.stop();
+    }
+
+    /// The recorded time so far, pauses apart.
+    #[must_use]
+    pub fn elapsed(&self) -> Duration {
+        self.timeline
+            .lock()
+            .map(|timeline| timeline.elapsed(Instant::now()))
+            .unwrap_or_default()
+    }
+
     #[must_use]
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::Acquire)
@@ -340,10 +464,7 @@ impl Drop for RecorderController {
 }
 
 fn default_output_path() -> Result<PathBuf> {
-    let profile = std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .context("USERPROFILE is not available")?;
-    let folder = profile.join("Videos").join("Norbanner");
+    let folder = recordings_dir()?;
     std::fs::create_dir_all(&folder)
         .with_context(|| format!("could not create recording folder {}", folder.display()))?;
     let timestamp_ms = SystemTime::now()
@@ -470,6 +591,9 @@ fn run_recording(
 
         let timestamp = frame.render_time()?;
         let start = *origin.get_or_insert(timestamp);
+        if let Ok(mut state) = timeline.lock() {
+            state.started.get_or_insert_with(Instant::now);
+        }
         let total_paused = timeline
             .lock()
             .map(|state| state.total_paused)
@@ -710,6 +834,51 @@ fn pack_ratio(numerator: u32, denominator: u32) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_recorded_time_leaves_pauses_out() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut timeline = PauseTimeline::default();
+        assert_eq!(timeline.elapsed(at(5)), Duration::ZERO);
+        timeline.started = Some(start);
+        assert_eq!(timeline.elapsed(at(5)), Duration::from_secs(5));
+        timeline.total_paused = Duration::from_secs(2);
+        timeline.paused_since = Some(at(6));
+        assert_eq!(timeline.elapsed(at(30)), Duration::from_secs(4));
+    }
+
+    #[test]
+    fn only_finished_recordings_expire() {
+        use RecorderStatus::*;
+        for status in [Idle, Starting, Recording, Paused, Finalizing] {
+            assert_eq!(status.feedback(), None);
+        }
+        assert_eq!(Cancelled.feedback(), Some(Duration::ZERO));
+        assert!(Completed.feedback() < Failed.feedback());
+        assert!(Finalizing.busy() && !Completed.busy());
+    }
+
+    #[test]
+    fn the_history_lists_videos_newest_first() -> Result<()> {
+        let folder = std::env::temp_dir().join(format!("norbanner-rec-{}", std::process::id()));
+        assert!(list_recordings(&folder.join("missing"), 3)?.is_empty());
+        std::fs::create_dir_all(&folder)?;
+        for (name, body) in [
+            ("a.mp4", "1"),
+            ("b.MP4", "22"),
+            ("empty.mp4", ""),
+            ("c.txt", "x"),
+        ] {
+            std::fs::write(folder.join(name), body)?;
+        }
+        let found = list_recordings(&folder, 8);
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut names: Vec<String> = found?.into_iter().map(|r| r.name).collect();
+        names.sort();
+        assert_eq!(names, ["a.mp4", "b.MP4"]);
+        Ok(())
+    }
 
     #[test]
     fn crop_copies_only_the_selected_rectangle() -> Result<()> {

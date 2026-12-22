@@ -3,13 +3,15 @@
 //! RequestAccessAsync is initiated on the shell's UI thread, as required by
 //! Windows. Snapshot reads and mutations run on a dedicated MTA worker.
 //! Unpackaged Windows 11 processes can read notifications after consent, but
-//! NotificationChanged is not dependable for them, so this service polls:
-//! frequently while the panel is visible and slowly while it is hidden.
+//! NotificationChanged is not available to them (subscribing fails with
+//! ERROR_NOT_FOUND), so this service polls: frequently while the panel is
+//! visible and slowly while it is hidden. A poll that finds nothing new
+//! publishes nothing, so an idle shell is not redrawn.
 
 use std::{
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result};
@@ -54,6 +56,8 @@ pub struct NotificationState {
     pub items: Vec<NotificationItem>,
     pub refreshing: bool,
     pub error: Option<String>,
+    /// Why the last Dismiss or Clear did not happen.
+    pub action_error: Option<String>,
     /// Number of rows scrolled from the newest notification.
     pub scroll: usize,
 }
@@ -65,7 +69,10 @@ pub enum NotificationEvent {
     /// The explicit RequestAccessAsync result, including a user-cancelled dialog.
     Permission(NotificationAccess),
     Items(Vec<NotificationItem>),
+    /// The Action Center could not be read.
     Error(String),
+    /// Dismiss or Clear was refused; the list itself is still good.
+    ActionFailed(String),
 }
 
 enum Job {
@@ -73,6 +80,8 @@ enum Job {
     Enable,
     SetVisible(bool),
     Refresh,
+    /// Windows said the Action Center changed.
+    Changed,
     Dismiss(u32),
     Clear,
     Stop,
@@ -107,188 +116,50 @@ impl NotificationService {
                     notify(control_hwnd);
                     return;
                 }
-                let mut listener: Option<UserNotificationListener> = None;
-                let mut visible = false;
-                let mut last_access = NotificationAccess::Unspecified;
-                let mut notification_changed_token = None;
-                let mut notification_changed_attempted = false;
-
-                let publish = |event: NotificationEvent| {
-                    let _ = worker_event_tx.send(event);
-                    notify(control_hwnd);
+                let mut worker = Worker {
+                    events: worker_event_tx,
+                    jobs: worker_job_tx,
+                    control_hwnd,
+                    listener: None,
+                    access: NotificationAccess::Unspecified,
+                    visible: false,
+                    published: Published::default(),
+                    token: None,
+                    subscribed: false,
                 };
-
-                let check_listener = || UserNotificationListener::Current();
-
-                let ensure_listener =
-                    |listener: &mut Option<UserNotificationListener>| -> Result<()> {
-                        if listener.is_none() {
-                            *listener = Some(check_listener().context(
-                                "Windows UserNotificationListener is unavailable in this session",
-                            )?);
-                        }
-                        Ok(())
-                    };
-
-                let subscribe_changes = |listener: &UserNotificationListener,
-                                          access: NotificationAccess,
-                                          attempted: &mut bool,
-                                          token: &mut Option<i64>| {
-                    if access != NotificationAccess::Allowed || *attempted {
-                        return;
-                    }
-                    *attempted = true;
-                    match subscribe_notification_changes(
-                        listener,
-                        &worker_job_tx,
-                        control_hwnd,
-                    ) {
-                        Ok(registered) => *token = Some(registered),
-                        Err(error) => norbanner_shell::log::line(&format!(
-                            "Windows notification event subscription unavailable; polling remains active: {error:#}"
-                        )),
-                    }
-                };
-
-                let poll = |listener: &UserNotificationListener,
-                            last_access: &mut NotificationAccess| {
-                    match listener.GetAccessStatus() {
-                        Ok(status) if status == UserNotificationListenerAccessStatus::Allowed => {
-                            if *last_access != NotificationAccess::Allowed {
-                                *last_access = NotificationAccess::Allowed;
-                                publish(NotificationEvent::Access(NotificationAccess::Allowed));
-                            }
-                            match read_snapshot(listener) {
-                                Ok(items) => publish(NotificationEvent::Items(items)),
-                                Err(error) => publish(NotificationEvent::Error(error.to_string())),
-                            }
-                        }
-                        Ok(status) => {
-                            let access = access_from_status(status);
-                            if *last_access != access {
-                                *last_access = access;
-                                publish(NotificationEvent::Access(access));
-                            }
-                        }
-                        Err(error) => publish(NotificationEvent::Error(format!(
-                            "could not read notification access status: {error}"
-                        ))),
-                    }
-                };
-
-                publish(NotificationEvent::Access(NotificationAccess::Unspecified));
-                let mut stop = false;
-                while !stop {
-                    let interval = if visible {
-                        Duration::from_secs(2)
-                    } else {
-                        Duration::from_secs(5)
-                    };
-
+                worker.publish(NotificationEvent::Access(NotificationAccess::Unspecified));
+                loop {
+                    let interval = Duration::from_secs(if worker.visible { 2 } else { 8 });
                     match job_rx.recv_timeout(interval) {
-                        Ok(Job::Stop) => stop = true,
-                        Ok(Job::CheckAccess | Job::Enable | Job::Refresh) => {
-                            if let Err(error) = ensure_listener(&mut listener) {
-                                last_access = NotificationAccess::Unavailable;
-                                publish(NotificationEvent::Access(NotificationAccess::Unavailable));
-                                publish(NotificationEvent::Error(format!("{error:#}")));
-                            } else if let Some(current) = listener.as_ref() {
-                                poll(current, &mut last_access);
-                                subscribe_changes(
-                                    current,
-                                    last_access,
-                                    &mut notification_changed_attempted,
-                                    &mut notification_changed_token,
-                                );
-                            }
-                        }
-                        Ok(Job::SetVisible(is_visible)) => {
-                            visible = is_visible;
+                        Ok(Job::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+                        // Asked for by the user: answer even if nothing changed.
+                        Ok(Job::CheckAccess | Job::Enable | Job::Refresh) => worker.poll(true),
+                        Ok(Job::Changed) | Err(RecvTimeoutError::Timeout) => worker.poll(false),
+                        Ok(Job::SetVisible(visible)) => {
+                            worker.visible = visible;
                             if visible {
-                                if let Err(error) = ensure_listener(&mut listener) {
-                                    last_access = NotificationAccess::Unavailable;
-                                    publish(NotificationEvent::Access(
-                                        NotificationAccess::Unavailable,
-                                    ));
-                                    publish(NotificationEvent::Error(format!("{error:#}")));
-                                } else if let Some(current) = listener.as_ref() {
-                                    poll(current, &mut last_access);
-                                    subscribe_changes(
-                                        current,
-                                        last_access,
-                                        &mut notification_changed_attempted,
-                                        &mut notification_changed_token,
-                                    );
-                                }
+                                worker.poll(true);
                             }
                         }
-                        Ok(Job::Dismiss(id)) => {
-                            if let Some(current) = listener.as_ref() {
-                                match current.RemoveNotification(id) {
-                                    Ok(()) => {
-                                        poll(current, &mut last_access);
-                                        subscribe_changes(
-                                            current,
-                                            last_access,
-                                            &mut notification_changed_attempted,
-                                            &mut notification_changed_token,
-                                        );
-                                    },
-                                    Err(error) => publish(NotificationEvent::Error(format!(
-                                        "could not dismiss notification {id}: {error}"
-                                    ))),
-                                }
-                            }
-                        }
-                        Ok(Job::Clear) => {
-                            if let Some(current) = listener.as_ref() {
-                                match current.ClearNotifications() {
-                                    Ok(()) => {
-                                        poll(current, &mut last_access);
-                                        subscribe_changes(
-                                            current,
-                                            last_access,
-                                            &mut notification_changed_attempted,
-                                            &mut notification_changed_token,
-                                        );
-                                    },
-                                    Err(error) => publish(NotificationEvent::Error(format!(
-                                        "could not clear Windows notifications: {error}"
-                                    ))),
-                                }
-                            }
-                        }
-                        Err(RecvTimeoutError::Timeout) => {
-                            if let Some(current) = listener.as_ref() {
-                                poll(current, &mut last_access);
-                                subscribe_changes(
-                                    current,
-                                    last_access,
-                                    &mut notification_changed_attempted,
-                                    &mut notification_changed_token,
-                                );
-                            } else if let Err(error) = ensure_listener(&mut listener)
-                                && last_access != NotificationAccess::Unavailable
-                            {
-                                last_access = NotificationAccess::Unavailable;
-                                publish(NotificationEvent::Access(NotificationAccess::Unavailable));
-                                publish(NotificationEvent::Error(format!("{error:#}")));
-                            }
-                        }
-                        Err(RecvTimeoutError::Disconnected) => stop = true,
+                        Ok(Job::Dismiss(id)) => worker.change(
+                            |listener| listener.RemoveNotification(id),
+                            "Windows would not dismiss this notification",
+                        ),
+                        Ok(Job::Clear) => worker.change(
+                            |listener| listener.ClearNotifications(),
+                            "Windows would not clear the notifications",
+                        ),
                     }
                 }
 
-                if let (Some(current), Some(token)) =
-                    (listener.as_ref(), notification_changed_token)
-                {
+                if let (Some(current), Some(token)) = (worker.listener.as_ref(), worker.token) {
                     let _ = current.RemoveNotificationChanged(token);
                 }
 
-                if com_initialized {
-                    // SAFETY: Balances CoInitializeEx on this worker thread.
-                    unsafe { CoUninitialize() };
-                }
+                // The WinRT objects go before their apartment.
+                drop(worker);
+                // SAFETY: Balances CoInitializeEx on this worker thread.
+                unsafe { CoUninitialize() };
             })
             .context("could not start Windows notification worker")?;
 
@@ -375,10 +246,148 @@ impl Drop for NotificationService {
     }
 }
 
+/// What the shell was last told, so that a poll that finds the same says
+/// nothing.
+#[derive(Default)]
+struct Published {
+    items: Option<Vec<NotificationItem>>,
+    /// The minute it was said: ages ("3m ago") are redrawn as it turns.
+    minute: u64,
+    error: Option<String>,
+}
+
+impl Published {
+    fn items_are_news(&mut self, items: &[NotificationItem], minute: u64, visible: bool) -> bool {
+        let news = self.items.as_deref() != Some(items)
+            || self.error.is_some()
+            || (visible && self.minute != minute);
+        if news {
+            self.items = Some(items.to_vec());
+            self.minute = minute;
+            self.error = None;
+        }
+        news
+    }
+
+    fn error_is_news(&mut self, error: &str) -> bool {
+        let news = self.error.as_deref() != Some(error);
+        if news {
+            self.error = Some(error.to_string());
+        }
+        news
+    }
+}
+
+/// The state the notification thread owns.
+struct Worker {
+    events: Sender<NotificationEvent>,
+    jobs: Sender<Job>,
+    control_hwnd: isize,
+    listener: Option<UserNotificationListener>,
+    access: NotificationAccess,
+    visible: bool,
+    published: Published,
+    token: Option<i64>,
+    /// Subscribing was tried: a refusal is for good, polling goes on.
+    subscribed: bool,
+}
+
+impl Worker {
+    fn publish(&self, event: NotificationEvent) {
+        let _ = self.events.send(event);
+        notify(self.control_hwnd);
+    }
+
+    fn set_access(&mut self, access: NotificationAccess) {
+        if self.access != access {
+            self.access = access;
+            self.published = Published::default();
+            self.publish(NotificationEvent::Access(access));
+        }
+    }
+
+    fn fail(&mut self, error: String, forced: bool) {
+        if self.published.error_is_news(&error) || forced {
+            self.publish(NotificationEvent::Error(error));
+        }
+    }
+
+    fn poll(&mut self, forced: bool) {
+        if self.listener.is_none() {
+            match UserNotificationListener::Current() {
+                Ok(listener) => self.listener = Some(listener),
+                Err(error) => {
+                    self.set_access(NotificationAccess::Unavailable);
+                    self.fail(
+                        format!("Windows notification access is unavailable: {error}"),
+                        forced,
+                    );
+                    return;
+                }
+            }
+        }
+        let Some(listener) = self.listener.clone() else {
+            return;
+        };
+        match listener.GetAccessStatus() {
+            Ok(status) => self.set_access(access_from_status(status)),
+            Err(error) => {
+                self.fail(
+                    format!("Could not read notification access: {error}"),
+                    forced,
+                );
+                return;
+            }
+        }
+        if self.access != NotificationAccess::Allowed {
+            return;
+        }
+        self.subscribe(&listener);
+        match read_snapshot(&listener) {
+            Ok(items) => {
+                let minute = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs() / 60);
+                if self.published.items_are_news(&items, minute, self.visible) || forced {
+                    self.publish(NotificationEvent::Items(items));
+                }
+            }
+            Err(error) => self.fail(format!("Could not read notifications: {error:#}"), forced),
+        }
+    }
+
+    fn change(
+        &mut self,
+        change: impl FnOnce(&UserNotificationListener) -> windows::core::Result<()>,
+        refused: &str,
+    ) {
+        let Some(listener) = self.listener.clone() else {
+            return;
+        };
+        if let Err(error) = change(&listener) {
+            self.publish(NotificationEvent::ActionFailed(format!(
+                "{refused}: {error}"
+            )));
+        }
+        self.poll(true);
+    }
+
+    fn subscribe(&mut self, listener: &UserNotificationListener) {
+        if std::mem::replace(&mut self.subscribed, true) {
+            return;
+        }
+        match subscribe_notification_changes(listener, &self.jobs) {
+            Ok(token) => self.token = Some(token),
+            Err(error) => norbanner_shell::log::line(&format!(
+                "Windows notification events are unavailable, polling instead: {error:#}"
+            )),
+        }
+    }
+}
+
 fn subscribe_notification_changes(
     listener: &UserNotificationListener,
     jobs: &Sender<Job>,
-    control_hwnd: isize,
 ) -> Result<i64> {
     let jobs = jobs.clone();
     let handler =
@@ -386,8 +395,7 @@ fn subscribe_notification_changes(
             move |_, _| {
                 // The event does not include the full toast payload. Re-read the
                 // Action Center snapshot on the listener's MTA worker instead.
-                let _ = jobs.send(Job::Refresh);
-                notify(control_hwnd);
+                let _ = jobs.send(Job::Changed);
                 Ok(())
             },
         );
@@ -433,11 +441,12 @@ fn read_snapshot(listener: &UserNotificationListener) -> Result<Vec<Notification
                     .and_then(|info| info.DisplayName())
                     .or_else(|_| app.AppUserModelId())
             })
-            .map(|value| value.to_string())
-            .unwrap_or_else(|_| "Windows app".to_string());
+            .map(|value| clean_line(&value.to_string()))
+            .ok()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "Windows app".to_string());
 
-        let (title, body) = notification_text(&notification)
-            .unwrap_or_else(|_| ("Notification".to_string(), String::new()));
+        let (title, body) = compose_text(notification_text(&notification).unwrap_or_default());
 
         items.push(NotificationItem {
             id,
@@ -448,18 +457,27 @@ fn read_snapshot(listener: &UserNotificationListener) -> Result<Vec<Notification
         });
     }
 
+    order(&mut items);
+    Ok(items)
+}
+
+/// Newest first, each notification once.
+fn order(items: &mut Vec<NotificationItem>) {
     items.sort_by(|left, right| {
         right
             .created_unix_seconds
             .cmp(&left.created_unix_seconds)
             .then_with(|| right.id.cmp(&left.id))
     });
-    Ok(items)
+    // An id repeated by the snapshot sorts together unless its times differ.
+    let mut seen = std::collections::HashSet::new();
+    items.retain(|item| seen.insert(item.id));
 }
 
+/// The text lines of the toast's first binding that has any.
 fn notification_text(
     notification: &windows::UI::Notifications::UserNotification,
-) -> Result<(String, String)> {
+) -> Result<Vec<String>> {
     let visual = notification.Notification()?.Visual()?;
     let bindings = visual.Bindings()?;
     let mut candidates = Vec::new();
@@ -485,29 +503,40 @@ fn notification_text(
         let Ok(size) = elements.Size() else {
             continue;
         };
-        let mut parts = Vec::new();
-        for index in 0..size.min(8) {
-            let Ok(element) = elements.GetAt(index) else {
-                continue;
-            };
-            let Ok(text) = element.Text() else {
-                continue;
-            };
-            let text = text.to_string();
-            let text = text.trim();
-            if !text.is_empty() {
-                parts.push(text.to_string());
-            }
-        }
-        if let Some(title) = parts.first().cloned() {
-            return Ok((
-                title,
-                parts.into_iter().skip(1).collect::<Vec<_>>().join("\n"),
-            ));
+        let parts = (0..size.min(8))
+            .filter_map(|index| elements.GetAt(index).ok()?.Text().ok())
+            .map(|text| text.to_string())
+            .filter(|text| !text.trim().is_empty())
+            .collect::<Vec<_>>();
+        if !parts.is_empty() {
+            return Ok(parts);
         }
     }
+    Ok(Vec::new())
+}
 
-    Ok(("Notification".to_string(), String::new()))
+/// The title and body of a toast's text lines: the first line with words is
+/// the title, the rest the body, their own line breaks kept.
+fn compose_text(parts: Vec<String>) -> (String, String) {
+    let mut lines = parts
+        .iter()
+        .flat_map(|part| part.lines())
+        .map(clean_line)
+        .filter(|line| !line.is_empty());
+    let title = lines.next().unwrap_or_else(|| "Notification".to_string());
+    (title, lines.collect::<Vec<_>>().join("\n"))
+}
+
+/// One line without control characters or the invisible direction marks
+/// browsers wrap names in, its spaces run together.
+fn clean_line(line: &str) -> String {
+    line.chars()
+        .filter(|c| !matches!(c, '\u{200e}' | '\u{200f}' | '\u{2066}'..='\u{2069}' | '\u{202a}'..='\u{202e}'))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn bounded(text: String, max_chars: usize) -> String {
@@ -539,6 +568,57 @@ mod tests {
     fn bounded_text_does_not_split_unicode_scalars() {
         assert_eq!(bounded("Привет".to_string(), 3), "При…");
         assert_eq!(bounded("OK".to_string(), 3), "OK");
+    }
+
+    fn item(id: u32, at: i64) -> NotificationItem {
+        NotificationItem {
+            id,
+            created_unix_seconds: at,
+            ..NotificationItem::default()
+        }
+    }
+
+    #[test]
+    fn toast_lines_become_a_title_and_a_body() {
+        let text = |parts: &[&str]| compose_text(parts.iter().map(ToString::to_string).collect());
+        assert_eq!(text(&[]), ("Notification".into(), String::new()));
+        assert_eq!(text(&["  ", "\n"]), ("Notification".into(), String::new()));
+        assert_eq!(
+            text(&[
+                "Mail  from\tAnn 🎉",
+                "Hello\r\n\r\nSee   you",
+                "mail.google.com"
+            ]),
+            (
+                "Mail from Ann 🎉".into(),
+                "Hello\nSee you\nmail.google.com".into()
+            )
+        );
+        assert_eq!(text(&["\u{2068}Ann\u{2069}"]).0, "Ann");
+    }
+
+    #[test]
+    fn notifications_are_newest_first_and_never_twice() {
+        let mut items = vec![item(1, 10), item(3, 30), item(2, 30), item(1, 40)];
+        order(&mut items);
+        let ids: Vec<u32> = items.iter().map(|i| i.id).collect();
+        assert_eq!(ids, [1, 3, 2]);
+    }
+
+    #[test]
+    fn an_unchanged_snapshot_is_not_published_again() {
+        let mut published = Published::default();
+        let items = vec![item(1, 10)];
+        assert!(published.items_are_news(&items, 5, false));
+        assert!(!published.items_are_news(&items, 5, true));
+        // Ages are redrawn only while someone can see them.
+        assert!(!published.items_are_news(&items, 6, false));
+        assert!(published.items_are_news(&items, 6, true));
+        // An error is said once, and its end is news.
+        assert!(published.error_is_news("no"));
+        assert!(!published.error_is_news("no"));
+        assert!(published.items_are_news(&items, 6, true));
+        assert!(published.items_are_news(&[], 6, true));
     }
 
     #[test]

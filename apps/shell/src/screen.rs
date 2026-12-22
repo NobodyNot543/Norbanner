@@ -335,10 +335,8 @@ pub struct Screen {
     /// Independent floating panels activated by their own hover regions.
     pub quick_actions: Drawer,
     pub notifications: Drawer,
-    pub recorder: Drawer,
     pub quick_activation: crate::modules::panel_activation::PanelActivation,
     pub notification_activation: crate::modules::panel_activation::PanelActivation,
-    pub recorder_activation: crate::modules::panel_activation::PanelActivation,
     /// The dashboard was opened by a shortcut or click, not hover: it stays
     /// until the pointer has been over it and left.
     pub dashboard_pinned: bool,
@@ -416,7 +414,6 @@ pub struct Placements {
     /// Floating panels use the same liquid-glass backdrop and SDF surface path as drawers.
     pub quick_actions: Placement,
     pub notifications: Placement,
-    pub recorder: Placement,
     /// Where each drawer would be fully open (for hover triggers).
     pub dashboard_open: Rect,
     pub osd_open: Rect,
@@ -466,6 +463,27 @@ fn floating_placement_from_corner(
 }
 
 impl Screen {
+    /// Whether another panel that is out wants some of `rect`: a corner
+    /// panel there gives way to it.
+    pub fn another_panel_over(&self, rect: Rect) -> bool {
+        let p = &self.placements;
+        [
+            (&self.dashboard, p.dashboard_open),
+            (&self.launcher, p.launcher.content),
+            (&self.session, p.session.content),
+            (&self.osd, p.osd_open),
+            (&self.mixer, p.mixer_open),
+            (&self.tray, p.tray.content),
+            (&self.wifi, p.wifi.content),
+            (&self.bluetooth, p.bluetooth.content),
+            (&self.battery, p.battery.content),
+            (&self.windows, p.windows.content),
+            (&self.folder, p.folder.content),
+        ]
+        .iter()
+        .any(|(drawer, at)| drawer.wanted && at.w > 0.0 && at.intersects(rect))
+    }
+
     /// Whether a point (logical) is over the bar's edge strip, where a
     /// dragged app is pinned. A bar that slides away still takes drops on
     /// its edge.
@@ -581,10 +599,8 @@ impl Screen {
             folder: Drawer::default(),
             quick_actions: Drawer::default(),
             notifications: Drawer::default(),
-            recorder: Drawer::default(),
             quick_activation: crate::modules::panel_activation::PanelActivation::default(),
             notification_activation: crate::modules::panel_activation::PanelActivation::default(),
-            recorder_activation: crate::modules::panel_activation::PanelActivation::default(),
             window_app: None,
             dashboard_pinned: false,
             session_pinned: false,
@@ -690,10 +706,8 @@ impl Screen {
             self.folder.set(false, anim_scale, now);
             self.quick_actions.set(false, anim_scale, now);
             self.notifications.set(false, anim_scale, now);
-            self.recorder.set(false, anim_scale, now);
             self.quick_activation.close();
             self.notification_activation.close();
-            self.recorder_activation.close();
         } else if self.hidden {
             // SAFETY: Shows our own window again without focusing it.
             unsafe {
@@ -722,7 +736,6 @@ impl Screen {
             &self.folder,
             &self.quick_actions,
             &self.notifications,
-            &self.recorder,
         ]
         .iter()
         .any(|drawer| drawer.wanted)
@@ -745,7 +758,6 @@ impl Screen {
             || self.folder.animating(now)
             || self.quick_actions.animating(now)
             || self.notifications.animating(now)
-            || self.recorder.animating(now)
             || self.dash_state.animating(now)
             || self.bar_width.animating(now)
             || self.fullscreen.animating(now)
@@ -1041,8 +1053,12 @@ impl Screen {
                 (out, None)
             }
         };
-        let ((_, quick_panel), (_, notification_panel), _) =
-            crate::modules::floating_panels::regions((w, h), inner, &config.control_center);
+        let corners = crate::modules::floating_panels::regions(
+            (w, h),
+            inner,
+            &config.control_center,
+            ctx.state.notifications.items.len(),
+        );
         let floating_radius = ctx.t.rounding.large_increased;
         self.placements = Placements {
             dashboard: {
@@ -1233,34 +1249,22 @@ impl Screen {
             mixer: mixer_place,
             quick_actions: melt_into_frame(
                 floating_placement_from_corner(
-                    quick_panel,
+                    corners.control,
                     self.quick_actions.progress(now),
                     floating_radius,
                     &config.control_center.corner,
                 ),
                 inner,
             ),
-            notifications: {
-                let notice_corner = match (
-                    config.control_center.corner.starts_with("top"),
-                    config.control_center.corner.ends_with("Left"),
-                ) {
-                    (true, true) => "bottomLeft",
-                    (true, false) => "bottomRight",
-                    (false, true) => "topLeft",
-                    (false, false) => "topRight",
-                };
-                melt_into_frame(
-                    floating_placement_from_corner(
-                        notification_panel,
-                        self.notifications.progress(now),
-                        floating_radius,
-                        notice_corner,
-                    ),
-                    inner,
-                )
-            },
-            recorder: Placement::default(),
+            notifications: melt_into_frame(
+                floating_placement_from_corner(
+                    corners.notices,
+                    self.notifications.progress(now),
+                    floating_radius,
+                    crate::modules::floating_panels::notice_corner(&config.control_center.corner),
+                ),
+                inner,
+            ),
             dashboard_open: match Edge::from(config.dashboard.side) {
                 Edge::Top => Rect::new(center_x - dw / 2.0, inner.y, dw, dh),
                 Edge::Bottom => Rect::new(center_x - dw / 2.0, inner.bottom() - dh, dw, dh),
@@ -1550,6 +1554,32 @@ impl Screen {
                 ui.p.rect(lit, radius, palette.primary.with_alpha(0.14));
             }
             drawer(&mut ui, &placements.lyrics, lyrics::draw);
+            // Under the other drawers: whatever opens over a corner panel
+            // is seen and clicked first.
+            {
+                use crate::modules::floating_panels::{Panel, draw};
+                for (panel, placement, progress) in [
+                    (Panel::Control, placements.quick_actions, quick_progress),
+                    (
+                        Panel::Notices,
+                        placements.notifications,
+                        notifications_progress,
+                    ),
+                ] {
+                    if let Some(blob) = placement.blob {
+                        let shown = placement.clip.intersection(blob.rect);
+                        draw(
+                            &mut ui,
+                            panel,
+                            placement.content,
+                            shown,
+                            progress,
+                            state,
+                            &config.control_center,
+                        );
+                    }
+                }
+            }
             drawer(&mut ui, &placements.dashboard, |ui, r| {
                 // Drawn with the dashboard's own size.
                 let mut dash = Ui {
@@ -1648,16 +1678,6 @@ impl Screen {
                 });
             }
             // The intro or the Game Over, over everything.
-            crate::modules::floating_panels::draw(
-                &mut ui,
-                quick_progress,
-                notifications_progress,
-                placements.size,
-                placements.inner,
-                state,
-                (placements.quick_actions.clip, placements.notifications.clip),
-                &config.control_center,
-            );
             if let Some(overlay) = state.overlay {
                 let (w, h) = placements.size;
                 crate::modules::overlay::draw(&mut ui, Rect::new(0.0, 0.0, w, h), overlay, now);
@@ -1786,7 +1806,6 @@ impl Screen {
             &p.keyboard,
             &p.quick_actions,
             &p.notifications,
-            &p.recorder,
         ]
         .into_iter()
         .filter(|p| p.blob.is_some())

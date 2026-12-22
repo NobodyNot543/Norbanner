@@ -1193,3 +1193,280 @@ fn star_play() -> Result<()> {
     }
     Ok(())
 }
+
+/// The Control Center and the Notification Center, in every appearance and
+/// their main states, written as `panels-*.bgra`.
+#[test]
+#[ignore = "writes pictures; needs a GPU and NORBANNER_PREVIEW"]
+fn corner_panels() -> Result<()> {
+    use crate::{
+        notifications::{NotificationAccess, NotificationItem},
+        screen_recorder::{RecorderStatus, Recording},
+    };
+    use norbanner_shell::quick_toggles::{ToggleKind, ToggleValue};
+
+    let Ok(folder) = std::env::var("NORBANNER_PREVIEW") else {
+        return Ok(());
+    };
+    let folder = PathBuf::from(folder);
+    // SAFETY: COM for this test thread.
+    let _ = unsafe {
+        windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        )
+    };
+    register_class()?;
+    let gpu = Gpu::new()?;
+    let (Some(wall), Some(back)) = (
+        wallpaper::full(&folder.join("wall.png"), 4096),
+        wallpaper::full(&folder.join("back.png"), 4096),
+    ) else {
+        anyhow::bail!("wall.png and back.png are needed");
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let notice = |id, application: &str, title: &str, body: &str, ago| NotificationItem {
+        id,
+        application: application.into(),
+        title: title.into(),
+        body: body.into(),
+        created_unix_seconds: now - ago,
+    };
+    let wall = Arc::new(wall);
+    let filled = || {
+        let mut full = SystemState {
+            clock: Clock::now(),
+            wallpaper: Some((1, wall.clone())),
+            ..Default::default()
+        };
+        full.keep_awake.prevent_sleep = true;
+        for (kind, value) in [
+            (ToggleKind::Wifi, ToggleValue::State { on: true }),
+            (ToggleKind::Bluetooth, ToggleValue::State { on: false }),
+            (ToggleKind::Microphone, ToggleValue::Unavailable),
+            (ToggleKind::Focus, ToggleValue::SettingsShortcut),
+            (ToggleKind::WindowsSettings, ToggleValue::SettingsShortcut),
+        ] {
+            full.quick_toggles.refresh(kind, value);
+        }
+        full.recordings = Some(Ok((0..3)
+            .map(|i| Recording {
+                path: format!("C:/Videos/{i}.mp4").into(),
+                name: format!("Norbanner-17{i}5012345678-a-rather-long-recording-name.mp4"),
+                bytes: 48 << (20 + i),
+                modified: now - 3600 * i64::from(i + 1),
+            })
+            .collect()));
+        full.notifications.access = NotificationAccess::Allowed;
+        full.notifications.items = vec![
+            notice(
+                1,
+                "Google Chrome",
+                "Anna Petrova — Quarterly report",
+                "Hi! I attached the latest numbers, could you look before Friday? 🎉\nmail.google.com",
+                20,
+            ),
+            notice(
+                2,
+                "Unigram",
+                "Команда Norbanner",
+                "Новая сборка готова: проверьте панель управления и уведомления на разных экранах.",
+                300,
+            ),
+            notice(
+                3,
+                "Snipping Tool",
+                "Screenshot copied to clipboard",
+                "Automatically saved to screenshots folder.",
+                4000,
+            ),
+            notice(
+                4,
+                "Windows Security",
+                "A very long notification title that cannot possibly fit on one line of the panel",
+                "",
+                90_000,
+            ),
+            notice(
+                5,
+                "Microsoft Edge",
+                "Download finished",
+                "installer.exe",
+                100_000,
+            ),
+            notice(6, "System", "Updates are available", "", 200_000),
+        ];
+        full
+    };
+    let full = filled();
+    let mut recording = filled();
+    recording.recorder.status = RecorderStatus::Recording;
+    recording.recorder.elapsed = Duration::from_secs(83);
+    let mut bare = filled();
+    bare.recordings = Some(Ok(Vec::new()));
+    bare.notifications.items.clear();
+    let mut denied = filled();
+    denied.recorder.status = RecorderStatus::Failed;
+    denied.recorder.error = Some("the capture source went away unexpectedly".into());
+    denied.recordings = None;
+    denied.notifications.access = NotificationAccess::Denied;
+    denied.quick_toggles.begin(ToggleKind::Wifi);
+
+    // Name, appearance, corner, dark, glass, state, screen size.
+    type Case<'a> = (
+        &'a str,
+        &'a str,
+        &'a str,
+        bool,
+        bool,
+        &'a SystemState,
+        (i32, i32),
+    );
+    let cases: [Case<'_>; 11] = [
+        (
+            "liquidDark",
+            "liquidDark",
+            "bottomRight",
+            true,
+            true,
+            &full,
+            (1536, 864),
+        ),
+        (
+            "glassDark",
+            "glassDark",
+            "bottomLeft",
+            true,
+            false,
+            &recording,
+            (1536, 864),
+        ),
+        (
+            "glassLight",
+            "glassLight",
+            "topRight",
+            false,
+            true,
+            &full,
+            (1536, 864),
+        ),
+        ("white", "white", "topLeft", true, false, &full, (1536, 864)),
+        (
+            "neon",
+            "neon",
+            "bottomRight",
+            true,
+            false,
+            &recording,
+            (1536, 864),
+        ),
+        (
+            "theme-dark",
+            "theme",
+            "bottomRight",
+            true,
+            false,
+            &full,
+            (1536, 864),
+        ),
+        (
+            "theme-light",
+            "theme",
+            "bottomRight",
+            false,
+            true,
+            &bare,
+            (1536, 864),
+        ),
+        (
+            "states",
+            "liquidDark",
+            "bottomRight",
+            true,
+            false,
+            &denied,
+            (1536, 864),
+        ),
+        (
+            "720p",
+            "liquidDark",
+            "bottomRight",
+            true,
+            false,
+            &full,
+            (1280, 720),
+        ),
+        (
+            "small",
+            "glassDark",
+            "bottomRight",
+            true,
+            false,
+            &full,
+            (1024, 500),
+        ),
+        (
+            "1440p",
+            "liquidDark",
+            "bottomRight",
+            true,
+            true,
+            &recording,
+            (2560, 1440),
+        ),
+    ];
+    let each = cases
+        .into_iter()
+        .flat_map(|case| [(case, false), (case, true)]);
+    for ((name, style, corner, dark, glass, state, (w, h)), notices) in each {
+        let mut config = norbanner_config::Config::default();
+        config.appearance.neon_frame = false;
+        config.control_center.style = style.into();
+        config.control_center.corner = corner.into();
+        config.theme.mode = if dark { Mode::Dark } else { Mode::Light };
+        config.theme.liquid_glass = glass;
+        let mut palette = Theme::from_source(0x0030_60d0, dark, Variant::Fidelity).palette;
+        if glass {
+            palette = palette.liquid(dark);
+        }
+        let rect = RECT {
+            left: -20_000,
+            top: 0,
+            right: -20_000 + w,
+            bottom: h,
+        };
+        let mut screen = Screen::new(&gpu, 1, rect, 1.0)?;
+        (screen.rect.left, screen.rect.right) = (0, w);
+        let drawer = if notices {
+            &mut screen.notifications
+        } else {
+            &mut screen.quick_actions
+        };
+        drawer.set(true, 0.0, Instant::now());
+        let tokens = Tokens::for_scale(&config, 1.0);
+        for _ in 0..3 {
+            screen.behind = gpu.picture(&back, back.width, back.height);
+            screen.draw(
+                &gpu,
+                &config,
+                &tokens,
+                &palette,
+                state,
+                &LauncherState::default(),
+                &SessionState::default(),
+                Instant::now() + Duration::from_secs(5),
+            )?;
+        }
+        let image = screen.surface.pixels(&gpu)?;
+        std::fs::write(
+            folder.join(format!(
+                "panels-{name}-{}-{w}x{h}.bgra",
+                if notices { "notices" } else { "control" }
+            )),
+            &image.bgra,
+        )?;
+    }
+    Ok(())
+}

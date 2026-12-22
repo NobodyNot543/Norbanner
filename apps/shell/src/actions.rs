@@ -23,6 +23,11 @@ pub enum Action {
     ScreenRecorderResume,
     /// Stops capture and finalizes the MP4 file.
     ScreenRecorderStop,
+    /// Stops the recording and throws it away.
+    ScreenRecorderCancel,
+    /// Shows a recording in its folder.
+    ShowRecording(std::path::PathBuf),
+    OpenRecordingsFolder,
     /// Asks Windows on the UI thread for permission to read other apps' toasts.
     RequestNotificationAccess,
     /// Opens Windows notification privacy settings.

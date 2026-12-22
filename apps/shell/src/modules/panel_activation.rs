@@ -96,7 +96,7 @@ impl PanelActivation {
             let moved = self.hover_point.is_some_and(|previous| {
                 let dx = pointer.0 - previous.0;
                 let dy = pointer.1 - previous.1;
-                dx * dx + dy * dy > 4.0
+                dx * dx + dy * dy > 36.0
             });
             if moved {
                 self.hover_since = Some(now);
@@ -126,6 +126,22 @@ impl PanelActivation {
             false
         }
     }
+    /// When `update` has to be called again although the pointer has not
+    /// moved: the end of a dwell or of a dismissal delay.
+    #[must_use]
+    pub fn deadline(self, open_delay: Duration) -> Option<Instant> {
+        self.hover_since
+            .map(|since| since + open_delay)
+            .or(self.hide_at)
+    }
+
+    /// Forgets a dwell under way: a button is held, so the pointer is busy
+    /// with something else.
+    pub fn interrupt(&mut self) {
+        self.hover_since = None;
+        self.hover_point = None;
+    }
+
     pub fn close(&mut self) -> bool {
         self.hide_at = None;
         self.hover_since = None;
@@ -211,7 +227,7 @@ mod tests {
 
         assert!(!state.update((998.0, 470.0), trigger, panel, now, open, hide));
         assert!(!state.update(
-            (998.0, 475.0),
+            (998.0, 478.0),
             trigger,
             panel,
             now + Duration::from_millis(180),
@@ -219,7 +235,7 @@ mod tests {
             hide
         ));
         assert!(!state.update(
-            (998.0, 475.0),
+            (998.0, 478.0),
             trigger,
             panel,
             now + Duration::from_millis(300),
@@ -227,7 +243,7 @@ mod tests {
             hide
         ));
         assert!(state.update(
-            (998.0, 475.0),
+            (998.0, 478.0),
             trigger,
             panel,
             now + Duration::from_millis(421),
@@ -336,6 +352,22 @@ mod tests {
         ));
         assert!(!state.close());
         assert!(!state.visible());
+    }
+
+    #[test]
+    fn a_still_pointer_has_a_deadline_to_be_looked_at_again() {
+        let now = Instant::now();
+        let (trigger, panel) = regions();
+        let (open, hide) = (Duration::from_millis(240), Duration::from_millis(680));
+        let mut state = PanelActivation::default();
+        assert_eq!(state.deadline(open), None);
+        state.update((998.0, 470.0), trigger, panel, now, open, hide);
+        assert_eq!(state.deadline(open), Some(now + open));
+        state.interrupt();
+        assert_eq!(state.deadline(open), None);
+        state.open();
+        state.update((100.0, 100.0), trigger, panel, now, open, hide);
+        assert_eq!(state.deadline(open), Some(now + hide));
     }
 
     #[test]
