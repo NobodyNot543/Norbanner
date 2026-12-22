@@ -22,11 +22,13 @@ pub fn regions(
     config: &norbanner_config::ControlCenter,
 ) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
     let (w, h) = (size.0.max(1.0), size.1.max(1.0));
+    let inner_x = inner.x.clamp(0.0, w);
+    let inner_y = inner.y.clamp(0.0, h);
     let inner = Rect::new(
-        inner.x.clamp(0.0, w),
-        inner.y.clamp(0.0, h),
-        inner.w.max(0.0).min(w),
-        inner.h.max(0.0).min(h),
+        inner_x,
+        inner_y,
+        inner.w.max(0.0).min((w - inner_x).max(0.0)),
+        inner.h.max(0.0).min((h - inner_y).max(0.0)),
     );
     let corner = config.corner.as_str();
     let left = corner.ends_with("Left");
@@ -618,7 +620,7 @@ mod tests {
     fn control_center_is_corner_anchored_and_fits_the_monitor() {
         let config = norbanner_config::ControlCenter::default();
         for size in [(1920.0, 1080.0), (1280.0, 540.0), (360.0, 240.0)] {
-            let ((trigger, panel), (notice_trigger, notices), _) = regions(size, Rect::new(0.0, 0.0, size.0, size.1), &config);
+            let ((trigger, panel), (notice_trigger, notices), _) = regions(size, Rect::new(8.0, 8.0, (size.0 - 16.0).max(0.0), (size.1 - 16.0).max(0.0)), &config);
             for rect in [trigger, panel, notice_trigger, notices] {
                 assert!(rect.x >= 0.0 && rect.y >= 0.0, "out of bounds: {rect:?} on {size:?}");
                 assert!(rect.right() <= size.0 + 0.01 && rect.bottom() <= size.1 + 0.01,
