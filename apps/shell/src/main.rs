@@ -29,6 +29,7 @@ mod draft;
 mod dragdrop;
 mod events;
 mod exclusive;
+mod external;
 mod flyouts;
 mod guard;
 mod hotkeys;

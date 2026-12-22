@@ -36,13 +36,13 @@ use windows::{
         DirectWrite::{
             DWRITE_FONT_AXIS_VALUE, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
             DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER,
-            DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS, DWRITE_TRIMMING,
+            DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_TRIMMING,
             DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
             DWRITE_WORD_WRAPPING_WRAP, IDWriteTextFormat, IDWriteTextLayout,
         },
         Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
     },
-    core::Interface,
+    core::{HSTRING, Interface},
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
@@ -82,6 +82,8 @@ pub struct TextStyle {
     pub face: u8,
     pub align: Align,
     pub wrap: bool,
+    /// Whose shapes Han characters take (`ja-JP`…); empty is the system's.
+    pub locale: &'static str,
 }
 
 impl TextStyle {
@@ -94,6 +96,7 @@ impl TextStyle {
             face: 0,
             align: Align::Start,
             wrap: false,
+            locale: "",
         }
     }
 
@@ -114,6 +117,20 @@ impl TextStyle {
     #[must_use]
     pub const fn wrap(mut self) -> Self {
         self.wrap = true;
+        self
+    }
+
+    /// Written in `lang`: Japanese, Korean and Chinese share characters
+    /// that each draws its own way.
+    #[must_use]
+    pub fn lang(mut self, lang: &str) -> Self {
+        self.locale = match lang {
+            "ja" => "ja-JP",
+            "ko" => "ko-KR",
+            "zh" => "zh-Hant",
+            "zh-Hans" => "zh-Hans",
+            _ => "",
+        };
         self
     }
 
@@ -493,7 +510,7 @@ fn layout_key(text: &str, style: TextStyle, max_w: f32, max_h: f32) -> u64 {
         text,
         style.size.to_bits(),
         style.weight.to_bits(),
-        (style.mono, style.face, style.wrap),
+        (style.mono, style.face, style.wrap, style.locale),
         style.align == Align::Center,
         max_w.to_bits(),
         max_h.to_bits(),
@@ -754,6 +771,13 @@ impl<'a> Painter<'a> {
                 Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
             };
             let _ = layout.SetTextAlignment(align);
+            if !style.locale.is_empty() {
+                let all = DWRITE_TEXT_RANGE {
+                    startPosition: 0,
+                    length: u32::MAX,
+                };
+                let _ = layout.SetLocaleName(&HSTRING::from(style.locale), all);
+            }
             let _ = layout.SetWordWrapping(if style.wrap {
                 DWRITE_WORD_WRAPPING_WRAP
             } else {
@@ -792,6 +816,15 @@ impl<'a> Painter<'a> {
             return (0.0, style.size * 1.2);
         }
         (metrics.widthIncludingTrailingWhitespace, metrics.height)
+    }
+
+    /// The height `text` takes on as many lines as it needs in `width`.
+    pub fn wrapped_height(&mut self, text: &str, style: TextStyle, width: f32) -> f32 {
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        self.layout(text, style.wrap(), width, 8192.0)
+            // SAFETY: Out-pointer is a valid local.
+            .and_then(|layout| unsafe { layout.GetMetrics(&mut metrics) }.ok())
+            .map_or(style.size * 1.2, |()| metrics.height)
     }
 
     /// Draws `text` in `rect`, vertically centred, aligned horizontally per

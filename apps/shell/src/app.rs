@@ -236,6 +236,8 @@ enum Work {
         norbanner_shell::claude_usage::Usage,
         std::io::Result<Option<norbanner_config::quota::Quota>>,
     ),
+    /// What an external widget's program did, in which of its runs.
+    External(u64, crate::external::News),
     /// A picture of a file on the dashboard's shelf.
     ShelfThumb(PathBuf, Option<IconImage>),
     /// A picture for the shelf was fetched from its link.
@@ -6790,6 +6792,13 @@ impl App {
                         } else {
                             self.mark_desks_dirty();
                         }
+                    }
+                }
+                Work::External(run, news) => {
+                    let slowest =
+                        self.config.appearance.performance() == norbanner_config::Performance::Max;
+                    if self.state.external.arrived(run, news, slowest) {
+                        self.mark_desks_dirty();
                     }
                 }
                 Work::Pinned(pin) => {

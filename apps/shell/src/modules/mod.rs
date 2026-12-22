@@ -9,6 +9,7 @@ pub mod clocks;
 pub mod dashboard;
 pub mod depth;
 pub mod drip;
+pub mod external;
 pub mod folder;
 pub mod gallery;
 pub mod inspector;

@@ -570,6 +570,9 @@ fn draw_one(
             let (ink, _, _) = accent(&w_ui, widget);
             crate::modules::clocks::date_widget(&mut w_ui, widget, inner, ink);
         }
+        crate::external::KIND => {
+            super::external::draw(&mut w_ui, widget, i, inner, view.editing);
+        }
         _ => {}
     }
     w_ui.p.end_tilt(tilt);

@@ -2485,6 +2485,24 @@ const WORDS: &[(&str, [&str; 4])] = &[
         "visualizer",
         ["Visualizer", "Visualizador", "Visualiseur", "Visualizador"],
     ),
+    (
+        "external_widgets",
+        [
+            "More widgets…",
+            "Más widgets…",
+            "Plus de widgets…",
+            "Mais widgets…",
+        ],
+    ),
+    (
+        "external_folder",
+        [
+            "Open its folder",
+            "Abrir su carpeta",
+            "Ouvrir son dossier",
+            "Abrir a pasta dele",
+        ],
+    ),
     ("seconds", ["Seconds", "Segundos", "Secondes", "Segundos"]),
     ("title", ["Title", "Título", "Titre", "Título"]),
     ("artist", ["Artist", "Artista", "Artiste", "Artista"]),
