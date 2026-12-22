@@ -271,10 +271,8 @@ fn draw_notifications_panel(
     if state.access == NotificationAccess::Allowed {
         let clear = Rect::new(rect.right() - pad - 54.0, rect.y + 8.0, 54.0, 22.0);
         let refresh = Rect::new(clear.x - 58.0, rect.y + 8.0, 52.0, 22.0);
-        let _ = ui.button(refresh, 6.0, pal.primary, Action::RefreshNotifications);
         ui.p.text("Refresh", Rect::new(refresh.x + 2.0, refresh.y + 4.0, refresh.w - 4.0, 14.0), TextStyle::new(t.font.small * 0.72), pal.on_surface);
         if !state.items.is_empty() {
-            let _ = ui.button(clear, 6.0, pal.error, Action::ClearNotifications);
             ui.p.text("Clear", Rect::new(clear.x + 2.0, clear.y + 4.0, clear.w - 4.0, 14.0), TextStyle::new(t.font.small * 0.72), pal.on_surface);
         }
     }
@@ -322,7 +320,6 @@ fn draw_notifications_panel(
         NotificationAccess::Denied => {
             ui.p.text("Notification access is disabled in Windows privacy settings.", Rect::new(content.x + 2.0, content.y + 8.0, content.w - 4.0, 54.0), TextStyle::new(t.font.small).wrap(), pal.on_surface_variant);
             let button = Rect::new(content.x + 2.0, content.y + 68.0, content.w - 4.0, 34.0);
-            let _ = ui.button(button, 8.0, pal.primary, Action::OpenNotificationSettings);
             ui.p.text("Open Windows settings", Rect::new(button.x + 6.0, button.y + 9.0, button.w - 12.0, 16.0), TextStyle::new(t.font.small * 0.9).weight(650.0), pal.on_surface);
         }
         NotificationAccess::Unavailable => {
@@ -333,7 +330,6 @@ fn draw_notifications_panel(
                 pal.error,
             );
             let button = Rect::new(content.x + 2.0, content.y + 82.0, content.w - 4.0, 32.0);
-            let _ = ui.button(button, 8.0, pal.primary, Action::RequestNotificationAccess);
             ui.p.text(
                 "Retry access",
                 Rect::new(button.x + 6.0, button.y + 8.0, button.w - 12.0, 16.0),
@@ -346,7 +342,6 @@ fn draw_notifications_panel(
                 let empty = if state.refreshing { "Loading notifications…" } else { "You're all caught up." };
                 ui.p.text(empty, Rect::new(content.x + 2.0, content.y + 12.0, content.w - 4.0, 28.0), TextStyle::new(t.font.small), pal.on_surface_variant);
             } else {
-                ui.scroll(content, Action::NotificationScroll(1));
                 let row_h = 62.0;
                 let row_gap = 6.0;
                 let visible = notification_visible_rows(rect.h);
@@ -357,7 +352,7 @@ fn draw_notifications_panel(
                         ui,
                         Rect::new(content.x, y, content.w, row_h),
                         item,
-                        true,
+                        false,
                     );
                 }
             }
