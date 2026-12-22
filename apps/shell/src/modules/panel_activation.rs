@@ -39,7 +39,7 @@ impl From<norbanner_core::geom::Rect> for PanelRect {
 }
 
 /// Independent visibility state for one floating panel.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PanelActivation {
     visible: bool,
     hide_at: Option<Instant>,
