@@ -1565,7 +1565,13 @@ impl Screen {
                 });
             }
             // The intro or the Game Over, over everything.
-            crate::modules::floating_panels::draw(&mut ui, quick_progress, notifications_progress, placements.size);
+            crate::modules::floating_panels::draw(
+                &mut ui,
+                quick_progress,
+                notifications_progress,
+                placements.size,
+                state,
+            );
             if let Some(overlay) = state.overlay {
                 let (w, h) = placements.size;
                 crate::modules::overlay::draw(&mut ui, Rect::new(0.0, 0.0, w, h), overlay, now);

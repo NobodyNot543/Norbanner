@@ -13,6 +13,8 @@ pub enum Action {
     KeepAwakeSleep(bool),
     /// Prevents the display from sleeping while Keep Awake is active.
     KeepAwakeDisplay(bool),
+    /// Changes a Quick Actions control or opens its associated settings page.
+    QuickToggle(norbanner_shell::quick_toggles::ToggleKind),
     ToggleDashboard,
     /// Switches the dashboard category.
     DashboardPage(crate::modules::dashboard::Page),

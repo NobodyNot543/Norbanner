@@ -212,6 +212,10 @@ enum Work {
     /// How a change to a device went: its id, whether it worked, and the
     /// words' key for when it did not.
     BluetoothDone(String, bool, &'static str),
+    /// Confirmed snapshots from the Quick Actions worker.
+    QuickToggles(Vec<(norbanner_shell::quick_toggles::ToggleKind, norbanner_shell::quick_toggles::ToggleValue)>),
+    /// Completion of one requested Quick Actions operation.
+    QuickToggleResult(norbanner_shell::quick_toggles::ToggleKind, Result<norbanner_shell::quick_toggles::ToggleValue, String>),
     Brightness(isize, f32),
     Weather(Result<crate::weather::Report, String>),
     /// The bar's pins, rebuilt after `bar.pins` changed.
@@ -244,6 +248,19 @@ enum Work {
     ),
 }
 
+/// Wakes the control window after a background worker has queued a result.
+fn notify_worker(control: isize) {
+    // SAFETY: Posting to a possibly destroyed window is harmless.
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+            Some(HWND(control as *mut _)),
+            WM_WORKER,
+            WPARAM(0),
+            LPARAM(0),
+        );
+    }
+}
+
 /// What the volume mixer's worker does, off the UI thread.
 enum MixerJob {
     /// Look again at the apps playing and the sound devices.
@@ -252,6 +269,12 @@ enum MixerJob {
     SetLevel(String, f32),
     /// Mute or unmute an app.
     SetMute(String, bool),
+}
+
+/// Work requested from the Quick Actions worker.
+enum QuickToggleJob {
+    Refresh,
+    Set(norbanner_shell::quick_toggles::ToggleKind, bool),
 }
 
 unsafe extern "system" fn control_proc(
@@ -1220,6 +1243,8 @@ pub struct App {
     work_tx: Sender<Work>,
     work_rx: Receiver<Work>,
     brightness_tx: Option<Sender<(isize, Option<f32>)>>,
+    /// Serializes Wi-Fi, Bluetooth and microphone operations off the UI thread.
+    quick_toggle_tx: Option<Sender<QuickToggleJob>>,
     /// When Settings last looked for a newer version in the background,
     /// and the version whose bubble the user closed.
     update_check: UpdateCheck,
@@ -1440,6 +1465,7 @@ impl App {
             work_tx,
             work_rx,
             brightness_tx: None,
+            quick_toggle_tx: None,
             update_check: UpdateCheck::load(&update_check_path(&config_path)),
             update_done: None,
             reservation_repaired: None,
@@ -1570,6 +1596,60 @@ impl App {
                 );
             }
         };
+
+        // WinRT radio and Core Audio calls are serialized on this MTA worker.
+        let (quick_toggle_tx, quick_toggle_rx) = mpsc::channel::<QuickToggleJob>();
+        let quick_work_tx = self.work_tx.clone();
+        let quick_control = self.control.0 as isize;
+        let quick_spawned = thread::Builder::new()
+            .name("quick-actions".into())
+            .spawn(move || {
+                // SAFETY: COM is initialized for this worker thread only.
+                let com_initialized = unsafe {
+                    CoInitializeEx(None, COINIT_MULTITHREADED).is_ok()
+                };
+                let build = norbanner_shell::quick_toggles::windows_build();
+
+                let refresh = || {
+                    let values = norbanner_shell::quick_toggles::read_states(build)
+                        .into_iter()
+                        .collect();
+                    let _ = quick_work_tx.send(Work::QuickToggles(values));
+                    notify_worker(quick_control);
+                };
+                refresh();
+
+                while let Ok(job) = quick_toggle_rx.recv() {
+                    match job {
+                        QuickToggleJob::Refresh => refresh(),
+                        QuickToggleJob::Set(kind, on) => {
+                            use norbanner_shell::quick_toggles::ToggleKind;
+                            let result = match kind {
+                                ToggleKind::Wifi => norbanner_shell::quick_toggles::set_wifi(on),
+                                ToggleKind::Bluetooth => norbanner_shell::quick_toggles::set_bluetooth(on),
+                                ToggleKind::Microphone => norbanner_shell::quick_toggles::set_microphone_on(on),
+                                ToggleKind::Focus => norbanner_shell::quick_toggles::set_focus(on, build),
+                                ToggleKind::WindowsSettings | ToggleKind::Extra => {
+                                    Err("this action does not support a binary state change".to_string())
+                                }
+                            };
+                            let _ = quick_work_tx.send(Work::QuickToggleResult(kind, result));
+                            notify_worker(quick_control);
+                        }
+                    }
+                }
+
+                if com_initialized {
+                    // SAFETY: Balances successful CoInitializeEx on this thread.
+                    unsafe { windows::Win32::System::Com::CoUninitialize() };
+                }
+            });
+        if quick_spawned.is_ok() {
+            self.quick_toggle_tx = Some(quick_toggle_tx);
+        } else {
+            norbanner_shell::log::line("could not start Quick Actions worker");
+        }
+
         self.load_backdrop(self.wallpaper_generation);
         // Apps, the account picture and the logo, once.
         let tx = self.work_tx.clone();
@@ -4574,13 +4654,43 @@ impl App {
                 if let Err(error) = self.keep_awake.set_prevent_sleep(on) {
                     norbanner_shell::log::line(&format!("could not update Keep Awake: {error}"));
                 }
+                self.state.keep_awake = self.keep_awake.state();
                 self.mark_all_dirty();
             }
             Action::KeepAwakeDisplay(on) => {
                 if let Err(error) = self.keep_awake.set_keep_display_on(on) {
                     norbanner_shell::log::line(&format!("could not update Keep Awake display state: {error}"));
                 }
+                self.state.keep_awake = self.keep_awake.state();
                 self.mark_all_dirty();
+            }
+            Action::QuickToggle(kind) => {
+                use norbanner_shell::quick_toggles::{ToggleKind, ToggleValue};
+                let view = self.state.quick_toggles.view(kind);
+                match view.value {
+                    ToggleValue::SettingsShortcut => {
+                        let uri = if kind == ToggleKind::Focus {
+                            "ms-settings:notifications"
+                        } else {
+                            "ms-settings:"
+                        };
+                        open_uri(uri);
+                    }
+                    ToggleValue::State { on } if !view.busy => {
+                        self.state.quick_toggles.begin(kind);
+                        let queued = self.quick_toggle_tx.as_ref().is_some_and(|tx| {
+                            tx.send(QuickToggleJob::Set(kind, !on)).is_ok()
+                        });
+                        if !queued {
+                            self.state.quick_toggles.complete(
+                                kind,
+                                Err("Quick Actions worker is unavailable".to_string()),
+                            );
+                        }
+                        self.mark_all_dirty();
+                    }
+                    ToggleValue::State { .. } | ToggleValue::Unavailable => {}
+                }
             }
             Action::ToggleDashboard => self.toggle_dashboard(),
             Action::DashboardPage(page) => {
@@ -6505,6 +6615,19 @@ impl App {
         let now = Instant::now();
         while let Ok(work) = self.work_rx.try_recv() {
             match work {
+                Work::QuickToggles(values) => {
+                    for (kind, value) in values {
+                        self.state.quick_toggles.refresh(kind, value);
+                    }
+                    self.mark_all_dirty();
+                }
+                Work::QuickToggleResult(kind, result) => {
+                    if let Err(error) = &result {
+                        norbanner_shell::log::line(&format!("quick action {kind:?} failed: {error}"));
+                    }
+                    self.state.quick_toggles.complete(kind, result);
+                    self.mark_all_dirty();
+                }
                 Work::Theme(generation, source) => {
                     if !wallpaper_result_is_current(self.wallpaper_generation, generation) {
                         continue;
@@ -7155,6 +7278,11 @@ impl App {
             let notice_visible = screen.notification_activation.visible();
             if quick_visible != screen.quick_actions.wanted {
                 screen.quick_actions.set(quick_visible, scale, now);
+                if quick_visible
+                    && let Some(tx) = &self.quick_toggle_tx
+                {
+                    let _ = tx.send(QuickToggleJob::Refresh);
+                }
                 screen.dirty = true;
             }
             if notice_visible != screen.notifications.wanted {
