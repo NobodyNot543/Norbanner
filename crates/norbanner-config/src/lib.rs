@@ -24,7 +24,7 @@ use thiserror::Error;
 
 pub mod quota;
 
-pub const CURRENT_VERSION: u32 = 6;
+pub const CURRENT_VERSION: u32 = 7;
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -992,6 +992,33 @@ impl Desktop {
 }
 
 section!(
+    /// The floating Quick Actions (bottom-right) and Notification Center
+    /// (top-right) panels.
+    QuickActions {
+        enabled: bool = true,
+        notifications_enabled: bool = true,
+        hover_activation: bool = true,
+        /// Milliseconds the pointer may leave a panel before it closes.
+        hide_delay: u32 = 500,
+        /// Folder for MP4 recordings; empty is `%USERPROFILE%\Videos\Norbanner`.
+        recording_dir: String = String::new(),
+        /// Default capture mode: `screen`, `window` or `region`.
+        recording_mode: String = "screen".into(),
+        /// H.264 bitrate tier: `low`, `medium` or `high`.
+        recording_quality: String = "high".into(),
+        toggle_wifi: bool = true,
+        toggle_bluetooth: bool = true,
+        toggle_microphone: bool = true,
+        toggle_settings: bool = true,
+        toggle_focus: bool = true,
+        toggle_extra: bool = true,
+        /// Target of the sixth toggle: `taskmgr`, an `ms-settings:` URI, a
+        /// command id of the launcher, or a program path. Empty uses `taskmgr`.
+        extra_shortcut: String = "taskmgr".into(),
+    }
+);
+
+section!(
     /// The whole configuration.
     Config {
         version: u32 = CURRENT_VERSION,
@@ -1007,6 +1034,7 @@ section!(
         services: Services = Services::default(),
         paths: Paths = Paths::default(),
         desktop: Desktop = Desktop::default(),
+        quick_actions: QuickActions = QuickActions::default(),
     }
 );
 
@@ -1263,6 +1291,18 @@ impl Config {
         s.max_volume = s.max_volume.clamp(0.1, 1.0);
         s.audio_increment = s.audio_increment.clamp(0.01, 0.5);
         s.brightness_increment = s.brightness_increment.clamp(0.01, 0.5);
+        let qa = &mut self.quick_actions;
+        qa.hide_delay = qa.hide_delay.clamp(100, 10_000);
+        if !matches!(qa.recording_mode.as_str(), "screen" | "window" | "region") {
+            qa.recording_mode = "screen".into();
+        }
+        if !matches!(qa.recording_quality.as_str(), "low" | "medium" | "high") {
+            qa.recording_quality = "high".into();
+        }
+        qa.extra_shortcut = qa.extra_shortcut.trim().to_string();
+        if qa.extra_shortcut.is_empty() {
+            qa.extra_shortcut = "taskmgr".into();
+        }
         self.version = CURRENT_VERSION;
         self
     }
@@ -1710,6 +1750,30 @@ mod tests {
         let loaded: Config = serde_json::from_value(saved)?;
         assert_eq!(loaded.desktop, config.desktop);
         Ok(())
+    }
+
+    #[test]
+    fn quick_actions_settings_default_and_sanitize() {
+        let mut c = Config::default();
+        assert!(c.quick_actions.enabled);
+        assert!(c.quick_actions.notifications_enabled);
+        assert!(c.quick_actions.hover_activation);
+        assert_eq!(c.quick_actions.hide_delay, 500);
+        assert_eq!(c.quick_actions.recording_mode, "screen");
+        assert_eq!(c.quick_actions.recording_quality, "high");
+        // An old file without the section loads with the defaults.
+        let old: Config = serde_json::from_str("{}").unwrap_or_default();
+        assert_eq!(old.quick_actions, QuickActions::default());
+        c.quick_actions.hide_delay = 5;
+        c.quick_actions.recording_mode = "invalid".into();
+        c.quick_actions.recording_quality = "ultra".into();
+        c.quick_actions.extra_shortcut = "  ".into();
+        let c = c.sanitized();
+        assert_eq!(c.quick_actions.hide_delay, 100);
+        assert_eq!(c.quick_actions.recording_mode, "screen");
+        assert_eq!(c.quick_actions.recording_quality, "high");
+        assert_eq!(c.quick_actions.extra_shortcut, "taskmgr");
+        assert_eq!(c.version, CURRENT_VERSION);
     }
 
     #[test]
