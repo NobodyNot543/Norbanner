@@ -8,9 +8,10 @@ pub fn regions(size: (f32, f32)) -> ((Rect, Rect), (Rect, Rect)) {
     let margin = 18.0;
     let trigger_w = 42.0;
     let trigger_h = 34.0;
-    let panel_w = 320.0_f32.min((w - margin * 2.0).max(180.0));
-    let quick_h = 250.0_f32.min((h * 0.55).max(150.0));
-    let notice_h = 300.0_f32.min((h * 0.62).max(170.0));
+    let panel_w = (w - margin * 2.0).min(320.0).max(120.0);
+    let available = (h - margin * 2.0 - trigger_h - 32.0).max(180.0);
+    let quick_h = 250.0_f32.min(available * 0.48);
+    let notice_h = 300.0_f32.min(available * 0.48);
     let quick_panel = Rect::new(
         (w - panel_w - margin).max(margin),
         (h - quick_h - margin).max(margin),
@@ -63,4 +64,24 @@ pub fn draw(ui: &mut Ui<'_, '_>, quick_progress: f32, notice_progress: f32, size
     };
     draw_panel(ui, quick_panel, quick_progress, "Quick Actions", "Floating controls are ready for service bindings.");
     draw_panel(ui, notice_panel, notice_progress, "Notification Center", "Windows notification access will be connected through a supported API.");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn floating_panels_remain_inside_a_regular_monitor() {
+        let ((quick_trigger, quick), (notice_trigger, notices)) = regions((1920.0, 1080.0));
+        for rect in [quick_trigger, quick, notice_trigger, notices] {
+            assert!(rect.x >= 0.0 && rect.y >= 0.0);
+            assert!(rect.right() <= 1920.0 && rect.bottom() <= 1080.0);
+        }
+    }
+
+    #[test]
+    fn panels_do_not_overlap_on_short_monitors() {
+        let ((_, quick), (_, notices)) = regions((1280.0, 540.0));
+        assert!(notices.bottom() <= quick.y);
+    }
 }
