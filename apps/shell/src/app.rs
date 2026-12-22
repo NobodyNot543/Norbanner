@@ -4651,12 +4651,11 @@ impl App {
         let scale = self.config.appearance.anim();
         let control_config = &self.config.control_center;
         let screen = &mut self.screens[i];
-        let ((_, quick_panel), (_, notice_panel), _) =
-            crate::modules::floating_panels::regions(
-                screen.placements.size,
-                screen.placements.inner,
-                control_config,
-            );
+        let ((_, quick_panel), (_, notice_panel), _) = crate::modules::floating_panels::regions(
+            screen.placements.size,
+            screen.placements.inner,
+            control_config,
+        );
         let osd = screen.placements.osd_open;
         let overlaps_osd = |panel: norbanner_core::geom::Rect| {
             osd.x < panel.right()
