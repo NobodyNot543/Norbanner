@@ -133,62 +133,127 @@ fn draw_tile(
     enabled: bool,
     action: Action,
 ) {
-    let pal = *palette;
     let t = *ui.t;
-    let radius = 10.0;
+    let radius = 11.0;
     let background = if active {
-        pal.primary.with_alpha(0.14)
+        palette.primary.with_alpha(0.16)
     } else {
-        ui.layer
+        palette.surface_container
     };
     ui.p.rect(rect, radius, background);
-    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.30));
-    if enabled {
-        let _ = ui.button(rect, radius, pal.primary, action);
-    }
-    let left = rect.x + 11.0;
-    ui.p.icon(
-        glyph,
-        left,
-        rect.y + rect.h * 0.5,
-        15.0,
-        0.0,
+    ui.p.outline(
+        rect,
+        radius,
+        1.0,
         if active {
-            pal.primary
+            palette.primary.with_alpha(0.42)
         } else {
-            pal.on_surface_variant
+            palette.outline_variant.fade(0.30)
         },
     );
-    let text_x = rect.x + 24.0;
-    let text_width = (rect.w - 30.0).max(1.0);
-    let font = if rect.h < 32.0 {
-        t.font.small * 0.78
-    } else {
-        t.font.small * 0.88
-    };
+    if enabled {
+        let _ = ui.button(rect, radius, palette.primary, action);
+    }
+
+    let icon_x = rect.x + 15.0;
+    let center_y = rect.y + rect.h * 0.5;
+    ui.p.icon(
+        glyph,
+        icon_x,
+        center_y,
+        16.0,
+        0.0,
+        if active { palette.primary } else { palette.on_surface_variant },
+    );
+
+    let text_x = rect.x + 31.0;
+    let text_width = (rect.w - 40.0).max(1.0);
     ui.p.text(
         title,
-        Rect::new(text_x, rect.y + 4.0, text_width, (rect.h * 0.48).max(11.0)),
-        TextStyle::new(font).weight(650.0),
-        pal.on_surface,
+        Rect::new(text_x, rect.y + 7.0, text_width, 17.0),
+        TextStyle::new(t.font.small * 0.88).weight(650.0),
+        palette.on_surface,
     );
     ui.p.text(
         status,
-        Rect::new(
-            text_x,
-            rect.y + rect.h * 0.52,
-            text_width,
-            (rect.h * 0.38).max(9.0),
-        ),
-        TextStyle::new(font * 0.82),
-        if status.starts_with("FAILED") {
-            pal.error
+        Rect::new(text_x, rect.y + 27.0, text_width, 12.0),
+        TextStyle::new(t.font.small * 0.72).weight(500.0),
+        if status == "RETRY" || status.starts_with("FAILED") {
+            palette.error
         } else {
-            pal.on_surface_variant
+            palette.on_surface_variant
         },
     );
 }
 
+fn draw_action_button(
+    ui: &mut Ui<'_, '_>,
+    palette: &Palette,
+    rect: Rect,
+    label: &str,
+    action: Action,
+    accent: Color,
+) {
+    let t = *ui.t;
+    let radius = 10.0;
+    let base = palette.surface_container;
+    ui.p.rect(rect, radius, base);
+    ui.p.outline(rect, radius, 1.0, palette.outline_variant.fade(0.30));
+    let _ = ui.button(rect, radius, accent, action);
+    ui.p.text(
+        label,
+        Rect::new(rect.x + 6.0, rect.y + 2.0, (rect.w - 12.0).max(1.0), rect.h - 4.0),
+        TextStyle::new(t.font.small * 0.82).weight(650.0).center(),
+        palette.on_surface,
+    );
+}
+
+fn draw_quick_toggle(
+    ui: &mut Ui<'_, '_>,
+    palette: &Palette,
+    rect: Rect,
+    glyph: char,
+    label: &str,
+    active: bool,
+    enabled: bool,
+    action: Action,
+) {
+    let t = *ui.t;
+    let radius = 13.0;
+    let fill = if active {
+        palette.primary.with_alpha(0.16)
+    } else {
+        palette.surface_container
+    };
+    ui.p.rect(rect, radius, fill);
+    ui.p.outline(
+        rect,
+        radius,
+        1.0,
+        if active {
+            palette.primary.with_alpha(0.42)
+        } else {
+            palette.outline_variant.fade(0.30)
+        },
+    );
+    if enabled {
+        let _ = ui.button(rect, radius, palette.primary, action);
+    }
+    ui.p.icon(
+        glyph,
+        rect.x + rect.w * 0.5,
+        rect.y + 17.0,
+        18.0,
+        0.0,
+        if active { palette.primary } else { palette.on_surface_variant },
+    );
+    ui.p.text(
+        label,
+        Rect::new(rect.x + 3.0, rect.y + 32.0, rect.w - 6.0, 13.0),
+        TextStyle::new(t.font.small * 0.68).weight(600.0).center(),
+        palette.on_surface_variant,
+    );
+}
 fn draw_corner_surface(
     ui: &mut Ui<'_, '_>,
     rect: Rect,
@@ -239,6 +304,48 @@ fn draw_corner_surface(
     }
 }
 
+fn palette_for_style(base: &Palette, style: &str) -> Palette {
+    let mut palette = *base;
+    match style {
+        "glassLight" => {
+            palette.surface_container_high = Color::rgba(0.91, 0.95, 0.98, 0.72);
+            palette.surface_container = Color::rgba(0.97, 0.98, 1.0, 0.68);
+            palette.on_surface = Color::rgba(0.10, 0.13, 0.17, 1.0);
+            palette.on_surface_variant = Color::rgba(0.27, 0.32, 0.38, 1.0);
+            palette.outline_variant = Color::rgba(0.35, 0.42, 0.50, 0.55);
+        }
+        "white" => {
+            palette.surface_container_high = Color::rgba(0.98, 0.99, 1.0, 0.96);
+            palette.surface_container = Color::rgba(0.91, 0.93, 0.96, 0.96);
+            palette.on_surface = Color::rgba(0.08, 0.10, 0.13, 1.0);
+            palette.on_surface_variant = Color::rgba(0.27, 0.30, 0.34, 1.0);
+            palette.outline_variant = Color::rgba(0.45, 0.49, 0.54, 0.48);
+        }
+        "glassDark" => {
+            palette.surface_container_high = Color::rgba(0.075, 0.085, 0.11, 0.82);
+            palette.surface_container = Color::rgba(0.13, 0.15, 0.18, 0.82);
+            palette.on_surface = Color::rgba(0.94, 0.96, 0.99, 1.0);
+            palette.on_surface_variant = Color::rgba(0.70, 0.74, 0.80, 1.0);
+            palette.outline_variant = Color::rgba(0.70, 0.76, 0.84, 0.34);
+        }
+        "neon" => {
+            palette.surface_container_high = Color::rgba(0.025, 0.035, 0.075, 0.90);
+            palette.surface_container = Color::rgba(0.07, 0.09, 0.16, 0.92);
+            palette.on_surface = Color::rgba(0.92, 0.97, 1.0, 1.0);
+            palette.on_surface_variant = Color::rgba(0.62, 0.78, 0.92, 1.0);
+            palette.outline_variant = Color::rgba(0.22, 0.72, 1.0, 0.62);
+        }
+        _ => {
+            palette.surface_container_high = Color::rgba(0.045, 0.055, 0.075, 0.76);
+            palette.surface_container = Color::rgba(0.11, 0.13, 0.16, 0.78);
+            palette.on_surface = Color::rgba(0.94, 0.96, 0.99, 1.0);
+            palette.on_surface_variant = Color::rgba(0.69, 0.74, 0.82, 1.0);
+            palette.outline_variant = Color::rgba(0.65, 0.72, 0.82, 0.40);
+        }
+    }
+    palette
+}
+
 fn draw_control_center(
     ui: &mut Ui<'_, '_>,
     rect: Rect,
@@ -247,67 +354,22 @@ fn draw_control_center(
     style: &str,
     corner: &str,
 ) {
-    let mut pal = *ui.pal;
+    let pal = palette_for_style(ui.pal, style);
     let t = *ui.t;
     let previous_opacity = ui.p.opacity;
     ui.p.opacity = previous_opacity * progress.clamp(0.0, 1.0);
-    match style {
-        "glassLight" => {
-            pal.surface_container_high = Color::rgba(0.91, 0.95, 0.98, 0.72);
-            pal.surface_container = Color::rgba(0.97, 0.98, 1.0, 0.68);
-            pal.on_surface = Color::rgba(0.10, 0.13, 0.17, 1.0);
-            pal.on_surface_variant = Color::rgba(0.27, 0.32, 0.38, 1.0);
-            pal.outline_variant = Color::rgba(0.35, 0.42, 0.50, 0.55);
-        }
-        "white" => {
-            pal.surface_container_high = Color::rgba(0.98, 0.99, 1.0, 0.96);
-            pal.surface_container = Color::rgba(0.91, 0.93, 0.96, 0.96);
-            pal.on_surface = Color::rgba(0.08, 0.10, 0.13, 1.0);
-            pal.on_surface_variant = Color::rgba(0.27, 0.30, 0.34, 1.0);
-            pal.outline_variant = Color::rgba(0.45, 0.49, 0.54, 0.48);
-        }
-        "glassDark" => {
-            pal.surface_container_high = Color::rgba(0.075, 0.085, 0.11, 0.82);
-            pal.surface_container = Color::rgba(0.13, 0.15, 0.18, 0.82);
-            pal.on_surface = Color::rgba(0.94, 0.96, 0.99, 1.0);
-            pal.on_surface_variant = Color::rgba(0.70, 0.74, 0.80, 1.0);
-            pal.outline_variant = Color::rgba(0.70, 0.76, 0.84, 0.34);
-        }
-        "neon" => {
-            pal.surface_container_high = Color::rgba(0.025, 0.035, 0.075, 0.90);
-            pal.surface_container = Color::rgba(0.07, 0.09, 0.16, 0.92);
-            pal.on_surface = Color::rgba(0.92, 0.97, 1.0, 1.0);
-            pal.on_surface_variant = Color::rgba(0.62, 0.78, 0.92, 1.0);
-            pal.outline_variant = Color::rgba(0.22, 0.72, 1.0, 0.62);
-        }
-        _ => {
-            pal.surface_container_high = Color::rgba(0.045, 0.055, 0.075, 0.76);
-            pal.surface_container = Color::rgba(0.11, 0.13, 0.16, 0.78);
-            pal.on_surface = Color::rgba(0.94, 0.96, 0.99, 1.0);
-            pal.on_surface_variant = Color::rgba(0.69, 0.74, 0.82, 1.0);
-            pal.outline_variant = Color::rgba(0.65, 0.72, 0.82, 0.40);
-        }
-    }
     let radius = t.rounding.large_increased.max(18.0);
     let pad = 18.0;
     let inner_w = (rect.w - pad * 2.0).max(1.0);
-    let (surface_alpha, border_alpha, glow_alpha) = match style {
-        "glassLight" => (0.82, 0.66, 0.08),
-        "white" => (0.98, 0.82, 0.0),
-        "neon" => (0.94, 0.86, 0.58),
-        "glassDark" => (0.88, 0.68, 0.14),
-        _ => (0.84, 0.72, 0.22),
-    };
-    if glow_alpha > 0.0 {
-        ui.p.glow(rect, radius, pal.primary.with_alpha(glow_alpha), 22.0);
+    if style == "neon" {
+        ui.p.glow(rect, radius, pal.primary.with_alpha(0.24), 18.0);
     }
-    let surface = pal.surface_container_high.fade(surface_alpha);
     draw_corner_surface(
         ui,
         rect,
         radius,
-        surface,
-        pal.outline_variant.fade(border_alpha),
+        pal.surface_container_high,
+        pal.outline_variant.fade(0.70),
         corner,
     );
 
@@ -329,7 +391,7 @@ fn draw_control_center(
     ui.p.rect(
         Rect::new(rect.x + pad, rect.y + 43.0, inner_w, 1.0),
         0.5,
-        pal.outline_variant.fade(0.42),
+        pal.outline_variant.fade(0.34),
     );
 
     // Keep Awake: a single coherent row with two quiet, accessible toggles.
@@ -395,7 +457,7 @@ fn draw_control_center(
         RecorderStatus::Paused => (format!("Paused · {time}"), pal.primary),
         RecorderStatus::Finalizing => ("Saving recording…".to_string(), pal.primary),
         RecorderStatus::Completed => ("Recording saved".to_string(), pal.primary),
-        RecorderStatus::Cancelled => ("Recording cancelled".to_string(), pal.on_surface_variant),
+        RecorderStatus::Cancelled => ("Ready".to_string(), pal.on_surface_variant),
         RecorderStatus::Failed => ("Recording failed".to_string(), pal.error),
     };
     let status_y = recorder_y + 19.0;
@@ -429,19 +491,13 @@ fn draw_control_center(
                 button_w,
                 34.0,
             );
-            ui.p.rect(button, 9.0, ui.layer);
-            ui.p.outline(button, 9.0, 1.0, pal.outline_variant.fade(0.30));
-            let _ = ui.button(
+            draw_action_button(
+                ui,
+                &pal,
                 button,
-                11.0,
-                pal.primary,
-                Action::ScreenRecorderStart(source),
-            );
-            ui.p.text(
                 label,
-                Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0),
-                TextStyle::new(t.font.small * 0.82).weight(650.0),
-                pal.on_surface,
+                Action::ScreenRecorderStart(source),
+                pal.primary,
             );
         }
     } else {
@@ -466,20 +522,8 @@ fn draw_control_center(
                 button_w,
                 34.0,
             );
-            ui.p.rect(button, 9.0, ui.layer);
-            ui.p.outline(button, 9.0, 1.0, pal.outline_variant.fade(0.30));
-            let _ = ui.button(
-                button,
-                11.0,
-                if index == 1 { pal.error } else { pal.primary },
-                action,
-            );
-            ui.p.text(
-                label,
-                Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0),
-                TextStyle::new(t.font.small * 0.82).weight(650.0),
-                pal.on_surface,
-            );
+            let accent = if index == 1 { pal.error } else { pal.primary };
+            draw_action_button(ui, &pal, button, label, action, accent);
         }
     }
     let recordings_y = controls_y + 43.0;
@@ -547,42 +591,15 @@ fn draw_control_center(
             toggle_w,
             48.0,
         );
-        let fill = if active {
-            pal.primary.with_alpha(0.20)
-        } else {
-            pal.surface_container
-        };
-        ui.p.rect(rect, 13.0, fill);
-        ui.p.outline(
+        draw_quick_toggle(
+            ui,
+            &pal,
             rect,
-            13.0,
-            1.0,
-            if active {
-                pal.primary.with_alpha(0.48)
-            } else {
-                pal.outline_variant.fade(0.28)
-            },
-        );
-        if !view.busy && !matches!(view.value, ToggleValue::Unavailable) {
-            let _ = ui.button(rect, 13.0, pal.primary, Action::QuickToggle(kind));
-        }
-        ui.p.icon(
             glyph,
-            rect.x + rect.w * 0.5,
-            rect.y + 19.0,
-            18.0,
-            0.0,
-            if active {
-                pal.primary
-            } else {
-                pal.on_surface_variant
-            },
-        );
-        ui.p.text(
             label,
-            Rect::new(rect.x + 3.0, rect.y + 31.0, rect.w - 6.0, 14.0),
-            TextStyle::new(t.font.small * 0.70).weight(600.0),
-            pal.on_surface_variant,
+            active,
+            !view.busy && !matches!(view.value, ToggleValue::Unavailable),
+            Action::QuickToggle(kind),
         );
     }
     ui.p.opacity = previous_opacity;
