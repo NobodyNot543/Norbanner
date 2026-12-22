@@ -280,10 +280,10 @@ impl RecorderController {
         if !self.busy.load(Ordering::Acquire) || !self.paused.load(Ordering::Acquire) {
             return;
         }
-        if let Ok(mut timeline) = self.timeline.lock() {
-            if let Some(started) = timeline.paused_since.take() {
-                timeline.total_paused += started.elapsed();
-            }
+        if let Ok(mut timeline) = self.timeline.lock()
+            && let Some(started) = timeline.paused_since.take()
+        {
+            timeline.total_paused += started.elapsed();
         }
         self.paused.store(false, Ordering::Release);
     }
@@ -302,10 +302,10 @@ impl RecorderController {
     /// shell begins restoring native Windows resources.
     pub fn shutdown(&mut self) {
         self.stop();
-        if let Some(worker) = self.worker.take() {
-            if worker.join().is_err() {
-                norbanner_shell::log::line("screen recorder worker panicked during shutdown");
-            }
+        if let Some(worker) = self.worker.take()
+            && worker.join().is_err()
+        {
+            norbanner_shell::log::line("screen recorder worker panicked during shutdown");
         }
     }
 
