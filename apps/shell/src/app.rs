@@ -7542,24 +7542,24 @@ impl App {
             self.state.battery = battery;
             self.mark_all_dirty();
         }
-        let resources_visible = self.screens.iter().any(|screen| {
-            screen.dashboard.wanted
-                && matches!(
-                    screen.dash_state.page,
-                    crate::modules::dashboard::Page::Dashboard
-                )
-        });
+        // The pages that show live figures.
+        let measured = |page| {
+            matches!(
+                page,
+                crate::modules::dashboard::Page::Dashboard
+                    | crate::modules::dashboard::Page::Performance
+            )
+        };
+        let resources_visible = self
+            .screens
+            .iter()
+            .any(|screen| screen.dashboard.wanted && measured(screen.dash_state.page));
         if resources_visible {
             let usage = self.sampler.sample();
             if usage != self.state.usage {
                 self.state.usage = usage;
                 for screen in &mut self.screens {
-                    if screen.dashboard.wanted
-                        && matches!(
-                            screen.dash_state.page,
-                            crate::modules::dashboard::Page::Dashboard
-                        )
-                    {
+                    if screen.dashboard.wanted && measured(screen.dash_state.page) {
                         screen.dirty = true;
                     }
                 }

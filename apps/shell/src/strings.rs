@@ -448,6 +448,29 @@ pub fn word(key: &str) -> &str {
 /// English, Spanish, French, Portuguese.
 const WORDS: &[(&str, [&str; 4])] = &[
     (
+        "workspaces_empty",
+        [
+            "No windows are open on any desktop",
+            "No hay ventanas abiertas en ningún escritorio",
+            "Aucune fenêtre ouverte sur les bureaux",
+            "Nenhuma janela aberta em nenhuma área de trabalho",
+        ],
+    ),
+    ("perf_network", ["Network", "Red", "Réseau", "Rede"]),
+    (
+        "perf_battery",
+        ["Battery", "Batería", "Batterie", "Bateria"],
+    ),
+    (
+        "perf_none",
+        [
+            "Turn on a card in Settings",
+            "Activa una tarjeta en Ajustes",
+            "Activez une carte dans les réglages",
+            "Ative um cartão nas Configurações",
+        ],
+    ),
+    (
         "wall_choose_folder",
         [
             "Choose folder…",
@@ -2500,3 +2523,40 @@ const WORDS: &[(&str, [&str; 4])] = &[
         ["Bongo cat", "Gato bongo", "Chat bongo", "Gato bongo"],
     ),
 ];
+
+#[cfg(test)]
+mod word_tests {
+    use super::*;
+
+    /// A key with no row is drawn as the key itself.
+    #[test]
+    fn every_word_the_shell_asks_for_is_in_the_table() {
+        fn visit(folder: &std::path::Path, missing: &mut Vec<String>) {
+            let Ok(entries) = std::fs::read_dir(folder) else {
+                return;
+            };
+            for path in entries.flatten().map(|e| e.path()) {
+                if path.is_dir() {
+                    visit(&path, missing);
+                    continue;
+                }
+                let Ok(source) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                for rest in source.split("word(\"").skip(1) {
+                    if let Some((key, _)) = rest.split_once("\")")
+                        && !WORDS.iter().any(|(k, _)| *k == key)
+                    {
+                        missing.push(key.to_string());
+                    }
+                }
+            }
+        }
+        let mut missing = Vec::new();
+        visit(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut missing,
+        );
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+}

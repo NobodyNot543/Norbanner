@@ -1089,6 +1089,29 @@ export function App() {
             ]}
             onChange={(performanceStyle) => change({ dashboard: { performanceStyle: performanceStyle as "rings" | "tiles" | "caelestia" } })} />
         </Row>
+        {([
+          ["performanceCards", t.performanceCards, t.performanceCardsHint, [
+            ["cpu", t.cardCpu], ["memory", t.cardMemory], ["storage", t.cardStorage],
+            ["network", t.cardNetwork], ["battery", t.cardBattery],
+          ]],
+          ["weatherSections", t.weatherParts, undefined, [
+            ["details", t.weatherDetails], ["hourly", t.weatherHourly], ["forecast", t.weatherForecast],
+          ]],
+        ] as const).map(([field, title, hint, parts]) => {
+          const chosen: string[] = config.dashboard[field] ?? parts.map(([id]) => id);
+          return <SubRow key={field} open={config.dashboard.enabled} label={title} hint={hint} stacked>
+            <div className="dashboard-sections">
+              {parts.map(([id, label]) => (
+                <Row key={id} label={label}>
+                  <Toggle label={label} checked={chosen.includes(id)}
+                    onChange={(next) => change({ dashboard: { [field]: next
+                      ? [...chosen, id]
+                      : chosen.filter((part) => part !== id) } })} />
+                </Row>
+              ))}
+            </div>
+          </SubRow>;
+        })}
         <SubRow open={config.dashboard.enabled} label={t.dashboardWidgets} hint={t.dashboardWidgetsHint} stacked>
           <div className="dashboard-sections">
             {([

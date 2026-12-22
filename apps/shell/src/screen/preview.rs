@@ -1488,3 +1488,146 @@ fn corner_panels() -> Result<()> {
     }
     Ok(())
 }
+
+/// Every dashboard page on a dark and a custom white theme, written as
+/// `dash-*.bgra`.
+#[test]
+#[ignore = "writes pictures; needs a GPU and NORBANNER_PREVIEW"]
+fn dashboard_pages() -> Result<()> {
+    use crate::{
+        modules::dashboard::Page,
+        weather::{Day, Hour, Report},
+    };
+
+    let Ok(folder) = std::env::var("NORBANNER_PREVIEW") else {
+        return Ok(());
+    };
+    let folder = PathBuf::from(folder);
+    // SAFETY: COM for this test thread.
+    let _ = unsafe {
+        windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        )
+    };
+    register_class()?;
+    let gpu = Gpu::new()?;
+    let (Some(wall), Some(back)) = (
+        wallpaper::full(&folder.join("wall.png"), 4096),
+        wallpaper::full(&folder.join("back.png"), 4096),
+    ) else {
+        anyhow::bail!("wall.png and back.png are needed");
+    };
+    let mut state = SystemState {
+        clock: Clock::now(),
+        wallpaper: Some((1, Arc::new(wall))),
+        user_name: "Akrom".into(),
+        ..Default::default()
+    };
+    let mut song = crate::media::Track::default();
+    song.title = "Rain Over Me".into();
+    song.artist = "Pitbull, Marc Anthony".into();
+    song.playing = true;
+    state.media = Some(song);
+    let mut sampler = norbanner_shell::sysinfo::Sampler::default();
+    let _ = sampler.sample();
+    std::thread::sleep(Duration::from_millis(300));
+    // A graph's worth of samples.
+    for _ in 0..24 {
+        std::thread::sleep(Duration::from_millis(80));
+        state.usage = sampler.sample();
+    }
+    state.battery = Some(norbanner_shell::system::Battery {
+        percent: 79,
+        charging: true,
+        saver: false,
+    });
+    state.weather.report = Some(Report {
+        location: "Tashkent".into(),
+        temperature: 7.0,
+        code: 2,
+        is_day: true,
+        feels_like: 4.0,
+        humidity: 62,
+        wind_kmh: 11.0,
+        rain_chance: 20,
+        sunrise: "07:45".into(),
+        sunset: "17:02".into(),
+        hourly: (0..8)
+            .map(|i| Hour {
+                hour: 10 + i * 2,
+                code: 2,
+                temperature: 5.0 + i as f32,
+            })
+            .collect(),
+        forecast: (0..7)
+            .map(|i| Day {
+                year: 2026,
+                month: 12,
+                day: 23 + i,
+                code: [0, 2, 61, 3, 71, 1, 45][i as usize],
+                high: 9.0 - i as f32,
+                low: -1.0 - i as f32,
+                rain_chance: 10 * i,
+                wind_kmh: 8.0 + i as f32,
+                sunrise: "07:45".into(),
+                sunset: "17:02".into(),
+                hourly: (0..24)
+                    .map(|hour| Hour {
+                        hour,
+                        code: 2,
+                        temperature: 2.0 + (hour % 12) as f32,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    });
+    for dark in [true, false] {
+        for page in Page::ALL {
+            let mut config = norbanner_config::Config::default();
+            config.appearance.neon_frame = false;
+            config.dashboard.sections = Page::ALL
+                .iter()
+                .map(|p| format!("{p:?}").to_lowercase())
+                .collect();
+            config.theme.mode = if dark { Mode::Dark } else { Mode::Light };
+            let (seed, variant) = if dark {
+                (0x0030_60d0, Variant::Fidelity)
+            } else {
+                (0x00ff_ffff, Variant::Monochrome)
+            };
+            let palette = Theme::from_source(seed, dark, variant).palette;
+            let rect = RECT {
+                left: -20_000,
+                top: 0,
+                right: -20_000 + 1536,
+                bottom: 864,
+            };
+            let mut screen = Screen::new(&gpu, 1, rect, 1.0)?;
+            (screen.rect.left, screen.rect.right) = (0, 1536);
+            screen.dashboard.set(true, 0.0, Instant::now());
+            screen.dash_state.page = page;
+            let tokens = Tokens::for_scale(&config, 1.0);
+            for _ in 0..4 {
+                screen.behind = gpu.picture(&back, back.width, back.height);
+                screen.draw(
+                    &gpu,
+                    &config,
+                    &tokens,
+                    &palette,
+                    &state,
+                    &LauncherState::default(),
+                    &SessionState::default(),
+                    Instant::now() + Duration::from_secs(5),
+                )?;
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            let mode = if dark { "dark" } else { "light" };
+            std::fs::write(
+                folder.join(format!("dash-{page:?}-{mode}-1536x864.bgra")),
+                &screen.surface.pixels(&gpu)?.bgra,
+            )?;
+        }
+    }
+    Ok(())
+}

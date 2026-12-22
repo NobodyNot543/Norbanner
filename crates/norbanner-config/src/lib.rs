@@ -423,6 +423,16 @@ section!(
         media_style: String = "front".into(),
         /// Performance page arrangement: `rings`, `tiles` or `caelestia`.
         performance_style: String = "caelestia".into(),
+        /// Cards of the performance page: `cpu`, `memory`, `storage`,
+        /// `network` and `battery`.
+        performance_cards: Vec<String> = ["cpu", "memory", "storage", "network", "battery"]
+            .map(String::from)
+            .to_vec(),
+        /// Parts of the weather page beside the current weather: `details`,
+        /// `hourly` and `forecast`.
+        weather_sections: Vec<String> = ["details", "hourly", "forecast"]
+            .map(String::from)
+            .to_vec(),
         /// Size of the dashboard, 1 = normal.
         scale: f32 = 1.0,
         /// Arrangement of the main page: `classic`, `showcase` (wider media

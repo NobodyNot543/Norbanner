@@ -111,6 +111,10 @@ export interface Config {
     mediaStyle?: "front" | "classic";
     /** Arrangement of the Performance page gauges. */
     performanceStyle?: "rings" | "tiles" | "caelestia";
+    /** Cards of the Performance page's Caelestia layout. */
+    performanceCards?: string[];
+    /** Parts of the Weather page beside the current weather. */
+    weatherSections?: string[];
     /** Arrangement of the main Dashboard page. */
     layoutStyle?: "classic" | "showcase" | "compact";
     /** Widgets shown on the main Dashboard page. */
