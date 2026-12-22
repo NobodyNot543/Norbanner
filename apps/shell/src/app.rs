@@ -3753,7 +3753,7 @@ impl App {
             .or_else(|| self.screens.iter().find(|screen| screen.notifications.wanted));
         let visible = screen.map_or(1, |screen| {
             let (_, (_, panel), _) =
-                crate::modules::floating_panels::regions(screen.placements.size);
+                crate::modules::floating_panels::regions(screen.placements.size, &self.config.control_center);
             crate::modules::floating_panels::notification_visible_rows(panel.h)
         });
         self.state.notifications.items.len().saturating_sub(visible)
@@ -7428,7 +7428,7 @@ impl App {
             if screen.is_fullscreen {
                 continue;
             }
-            let ((quick_trigger, quick_panel), (notice_trigger, notice_panel), (record_trigger, record_panel)) =
+            let ((quick_trigger, quick_panel), (notice_trigger, notice_panel), _) =
                 crate::modules::floating_panels::regions(p.size, &config.control_center);
             // A deliberate pause on the 4px edge strip is required to open.
             // The generous hide delay prevents flicker while moving into controls.
@@ -7451,7 +7451,6 @@ impl App {
             }
             let quick_visible = screen.quick_activation.visible();
             let notice_visible = screen.notification_activation.visible();
-            let recorder_visible = false;
             if quick_visible != screen.quick_actions.wanted {
                 screen.quick_actions.set(quick_visible, scale, now);
                 if quick_visible
