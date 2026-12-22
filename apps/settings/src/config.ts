@@ -94,6 +94,8 @@ export interface Config {
     popouts: { activeWindow: boolean; tray: boolean; statusIcons: boolean };
   };
   dashboard: {
+    /** Ordered dashboard tabs; mirrors the Rust Dashboard.sections field. */
+    sections?: string[];
     enabled: boolean; showOnHover: boolean; dragThreshold: number; resourceUpdateInterval: number;
     /** The screen edge the dashboard opens from. */
     side: "left" | "right" | "top" | "bottom";
