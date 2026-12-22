@@ -14,10 +14,13 @@ use std::{
 
 use anyhow::{Context, Result};
 use windows::{
+    Foundation::TypedEventHandler,
     UI::Notifications::Management::{
         UserNotificationListener, UserNotificationListenerAccessStatus,
     },
-    UI::Notifications::{KnownNotificationBindings, NotificationKinds},
+    UI::Notifications::{
+        KnownNotificationBindings, NotificationKinds, UserNotificationChangedEventArgs,
+    },
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
         System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
@@ -88,6 +91,7 @@ impl NotificationService {
         let (job_tx, job_rx) = mpsc::channel::<Job>();
         let (event_tx, event_rx) = mpsc::channel::<NotificationEvent>();
         let worker_event_tx = event_tx.clone();
+        let worker_job_tx = job_tx.clone();
 
         let worker = thread::Builder::new()
             .name("norbanner-notifications".into())
@@ -106,6 +110,8 @@ impl NotificationService {
                 let mut listener: Option<UserNotificationListener> = None;
                 let mut visible = false;
                 let mut last_access = NotificationAccess::Unspecified;
+                let mut notification_changed_token = None;
+                let mut notification_changed_attempted = false;
 
                 let publish = |event: NotificationEvent| {
                     let _ = worker_event_tx.send(event);
@@ -123,6 +129,26 @@ impl NotificationService {
                         }
                         Ok(())
                     };
+
+                let subscribe_changes = |listener: &UserNotificationListener,
+                                          access: NotificationAccess,
+                                          attempted: &mut bool,
+                                          token: &mut Option<i64>| {
+                    if access != NotificationAccess::Allowed || *attempted {
+                        return;
+                    }
+                    *attempted = true;
+                    match subscribe_notification_changes(
+                        listener,
+                        &worker_job_tx,
+                        control_hwnd,
+                    ) {
+                        Ok(registered) => *token = Some(registered),
+                        Err(error) => norbanner_shell::log::line(&format!(
+                            "Windows notification event subscription unavailable; polling remains active: {error:#}"
+                        )),
+                    }
+                };
 
                 let poll = |listener: &UserNotificationListener,
                             last_access: &mut NotificationAccess| {
@@ -154,9 +180,9 @@ impl NotificationService {
                 let mut stop = false;
                 while !stop {
                     let interval = if visible {
-                        Duration::from_secs(4)
+                        Duration::from_secs(2)
                     } else {
-                        Duration::from_secs(30)
+                        Duration::from_secs(5)
                     };
 
                     match job_rx.recv_timeout(interval) {
@@ -168,6 +194,12 @@ impl NotificationService {
                                 publish(NotificationEvent::Error(format!("{error:#}")));
                             } else if let Some(current) = listener.as_ref() {
                                 poll(current, &mut last_access);
+                                subscribe_changes(
+                                    current,
+                                    last_access,
+                                    &mut notification_changed_attempted,
+                                    &mut notification_changed_token,
+                                );
                             }
                         }
                         Ok(Job::SetVisible(is_visible)) => {
@@ -181,13 +213,27 @@ impl NotificationService {
                                     publish(NotificationEvent::Error(format!("{error:#}")));
                                 } else if let Some(current) = listener.as_ref() {
                                     poll(current, &mut last_access);
+                                    subscribe_changes(
+                                        current,
+                                        last_access,
+                                        &mut notification_changed_attempted,
+                                        &mut notification_changed_token,
+                                    );
                                 }
                             }
                         }
                         Ok(Job::Dismiss(id)) => {
                             if let Some(current) = listener.as_ref() {
                                 match current.RemoveNotification(id) {
-                                    Ok(()) => poll(current, &mut last_access),
+                                    Ok(()) => {
+                                        poll(current, &mut last_access);
+                                        subscribe_changes(
+                                            current,
+                                            last_access,
+                                            &mut notification_changed_attempted,
+                                            &mut notification_changed_token,
+                                        );
+                                    },
                                     Err(error) => publish(NotificationEvent::Error(format!(
                                         "could not dismiss notification {id}: {error}"
                                     ))),
@@ -197,7 +243,15 @@ impl NotificationService {
                         Ok(Job::Clear) => {
                             if let Some(current) = listener.as_ref() {
                                 match current.ClearNotifications() {
-                                    Ok(()) => poll(current, &mut last_access),
+                                    Ok(()) => {
+                                        poll(current, &mut last_access);
+                                        subscribe_changes(
+                                            current,
+                                            last_access,
+                                            &mut notification_changed_attempted,
+                                            &mut notification_changed_token,
+                                        );
+                                    },
                                     Err(error) => publish(NotificationEvent::Error(format!(
                                         "could not clear Windows notifications: {error}"
                                     ))),
@@ -207,6 +261,12 @@ impl NotificationService {
                         Err(RecvTimeoutError::Timeout) => {
                             if let Some(current) = listener.as_ref() {
                                 poll(current, &mut last_access);
+                                subscribe_changes(
+                                    current,
+                                    last_access,
+                                    &mut notification_changed_attempted,
+                                    &mut notification_changed_token,
+                                );
                             } else if let Err(error) = ensure_listener(&mut listener)
                                 && last_access != NotificationAccess::Unavailable
                             {
@@ -217,6 +277,12 @@ impl NotificationService {
                         }
                         Err(RecvTimeoutError::Disconnected) => stop = true,
                     }
+                }
+
+                if let (Some(current), Some(token)) =
+                    (listener.as_ref(), notification_changed_token)
+                {
+                    let _ = current.RemoveNotificationChanged(token);
                 }
 
                 if com_initialized {
@@ -307,6 +373,27 @@ impl Drop for NotificationService {
             let _ = worker.join();
         }
     }
+}
+
+fn subscribe_notification_changes(
+    listener: &UserNotificationListener,
+    jobs: &Sender<Job>,
+    control_hwnd: isize,
+) -> Result<i64> {
+    let jobs = jobs.clone();
+    let handler =
+        TypedEventHandler::<UserNotificationListener, UserNotificationChangedEventArgs>::new(
+            move |_, _| {
+                // The event does not include the full toast payload. Re-read the
+                // Action Center snapshot on the listener's MTA worker instead.
+                let _ = jobs.send(Job::Refresh);
+                notify(control_hwnd);
+                Ok(())
+            },
+        );
+    listener
+        .NotificationChanged(handler)
+        .context("could not subscribe to Windows notification changes")
 }
 
 fn access_from_status(status: UserNotificationListenerAccessStatus) -> NotificationAccess {
