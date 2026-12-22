@@ -408,5 +408,11 @@
   "bongoPosition": "बोंगो कैट स्थिति",
   "bongoFooter": "फ़ुटर",
   "bongoInMedia": "मीडिया कार्ड",
-  "bongoAnimation": "बोंगो कैट एनिमेशन"
+  "bongoAnimation": "बोंगो कैट एनिमेशन",
+  "dashboardSections": "अनुभाग",
+  "dashboardMedia": "संगीत",
+  "dashboardPerformance": "प्रदर्शन",
+  "dashboardWeather": "मौसम",
+  "dashboardWorkspaces": "वर्कस्पेस",
+  "dashboardTerminal": "टर्मिनल"
 }
