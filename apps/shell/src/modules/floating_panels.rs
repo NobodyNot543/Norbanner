@@ -221,7 +221,7 @@ fn draw_notifications_panel(
     ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.72));
     ui.p.text(
         "Notification Center",
-        Rect::new(rect.x + pad, rect.y + 8.0, inner_w * 0.62, 23.0),
+        Rect::new(rect.x + pad, rect.y + 8.0, inner_w * 0.52, 23.0),
         TextStyle::new(t.font.normal).weight(700.0),
         pal.on_surface,
     );

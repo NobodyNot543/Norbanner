@@ -27,7 +27,13 @@ try {
     if ([IO.Path]::GetFileName($packageFile) -ne 'Norbanner.Identity.msix') {
         throw 'Unexpected sparse package filename.'
     }
+    $shellExecutable = Join-Path $externalDirectory 'norbanner.exe'
+    if (-not (Test-Path -LiteralPath $shellExecutable -PathType Leaf)) {
+        throw "The sparse package external location does not contain norbanner.exe: $externalDirectory"
+    }
 
+    # Add-AppxPackage validates the MSIX signature and Publisher trust.
+    # Never import certificates or weaken trust from this installation helper.
     Add-AppxPackage -Path $packageFile -ExternalLocation $externalDirectory -ForceUpdateFromAnyVersion -ErrorAction Stop
     Write-Host "Registered Norbanner package identity at $externalDirectory"
     exit 0
