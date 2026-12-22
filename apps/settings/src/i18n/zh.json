@@ -408,5 +408,11 @@
   "bongoPosition": "邦戈猫位置",
   "bongoFooter": "底栏",
   "bongoInMedia": "媒体卡片",
-  "bongoAnimation": "邦戈猫动画"
+  "bongoAnimation": "邦戈猫动画",
+  "dashboardSections": "页面",
+  "dashboardMedia": "音乐",
+  "dashboardPerformance": "性能",
+  "dashboardWeather": "天气",
+  "dashboardWorkspaces": "桌面",
+  "dashboardTerminal": "终端"
 }
