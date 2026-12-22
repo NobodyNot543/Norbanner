@@ -2255,6 +2255,7 @@ dependencies = [
  "norbanner-theme",
  "serde",
  "serde_json",
+ "wgc",
  "windows",
  "windows-core",
  "windows-future",
@@ -3581,6 +3582,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 
 [[package]]
+name = "smart-default"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0eb01866308440fc64d6c44d9e86c5cc17adfe33c4d6eed55da9145044d0ffc1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "socket2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4862,6 +4874,19 @@ dependencies = [
  "thiserror 2.0.21",
  "windows",
  "windows-core",
+]
+
+[[package]]
+name = "wgc"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57d052895336f308a8974a90d91c8436ba2dc4c0597e2e90415acfe0a01a43c7"
+dependencies = [
+ "smart-default",
+ "thiserror 2.0.21",
+ "tracing",
+ "windows",
+ "windows-future",
 ]
 
 [[package]]
