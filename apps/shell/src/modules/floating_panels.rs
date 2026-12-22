@@ -6,6 +6,7 @@ use norbanner_shell::quick_toggles::{ToggleKind, ToggleValue};
 
 use crate::{
     actions::Action,
+    icons,
     notifications::{NotificationAccess, NotificationItem, NotificationState},
     render::paint::TextStyle,
     screen_recorder::{RecorderSource, RecorderStatus},
@@ -95,7 +96,7 @@ fn draw_tile(
         let _ = ui.button(rect, radius, pal.primary, action);
     }
     let left = rect.x + 11.0;
-    ui.p.icon(glyph, left, rect.y + rect.h * 0.5, 15.0, 1.0, if active { pal.primary } else { pal.on_surface_variant });
+    ui.p.icon(glyph, left, rect.y + rect.h * 0.5, 15.0, 0.0, if active { pal.primary } else { pal.on_surface_variant });
     let text_x = rect.x + 24.0;
     let text_width = (rect.w - 30.0).max(1.0);
     let font = if rect.h < 32.0 { t.font.small * 0.78 } else { t.font.small * 0.88 };
@@ -111,12 +112,20 @@ fn draw_toggle(
     label: &str,
     _state: &SystemState,
 ) {
-    let (status, active) = match kind {
-        ToggleKind::Wifi | ToggleKind::Bluetooth | ToggleKind::Microphone => ("ON", true),
-        ToggleKind::Focus => ("OPEN SETTINGS", false),
-        ToggleKind::WindowsSettings => ("OPEN SETTINGS", false),
+    let view = state.quick_toggles.view(kind);
+    let (status, active, enabled) = if view.busy {
+        ("WORKING...", view.active(), false)
+    } else if view.failed {
+        ("FAILED - RETRY", view.active(), true)
+    } else {
+        match view.value {
+            ToggleValue::State { on: true } => ("ON", true, true),
+            ToggleValue::State { on: false } => ("OFF", false, true),
+            ToggleValue::SettingsShortcut => ("OPEN SETTINGS", false, true),
+            ToggleValue::Unavailable => ("UNAVAILABLE", false, false),
+        }
     };
-    draw_tile(ui, rect, glyph, label, status, active, false, Action::QuickToggle(kind));
+    draw_tile(ui, rect, glyph, label, status, active, enabled, Action::QuickToggle(kind));
 }
 
 fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &SystemState) {
@@ -142,8 +151,8 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
     ui.p.text("KEEP AWAKE", Rect::new(rect.x + pad, keep_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
     let tile_h = if compact { 24.0 } else { 40.0 };
     let keep_y = keep_label_y + 14.0;
-    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half_w, tile_h), 'Z', "Prevent sleep", "ON", true, false, Action::KeepAwakeSleep(false));
-    draw_tile(ui, Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h), 'D', "Display on", "OFF", false, false, Action::KeepAwakeDisplay(true));
+    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half_w, tile_h), icons::BEDTIME, "Prevent sleep", if state.keep_awake_failed { "FAILED - RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" }, state.keep_awake.prevent_sleep, true, Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep));
+    draw_tile(ui, Rect::new(rect.x + pad + half_w + gap, keep_y, half_w, tile_h), icons::BRIGHTNESS_HIGH, "Display on", if state.keep_awake_failed { "FAILED - RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" }, state.keep_awake.keep_display_on, true, Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on));
 
     let quick_label_y = keep_y + tile_h + section_gap;
     ui.p.text("QUICK TOGGLES", Rect::new(rect.x + pad, quick_label_y, inner_w, 12.0), TextStyle::new(t.font.small * 0.86).weight(700.0), pal.on_surface_variant);
@@ -151,11 +160,11 @@ fn draw_quick_panel(ui: &mut Ui<'_, '_>, rect: Rect, progress: f32, state: &Syst
     let controls_h = if compact { 22.0 } else { 38.0 };
     let row_gap = if compact { 3.0 } else { 8.0 };
     let row_step = controls_h + row_gap;
-    draw_toggle(ui, Rect::new(rect.x + pad, controls_y, half_w, controls_h), ToggleKind::Wifi, 'W', "Wi-Fi", state);
-    draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y, half_w, controls_h), ToggleKind::Bluetooth, 'B', "Bluetooth", state);
-    draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step, half_w, controls_h), ToggleKind::Microphone, 'M', "Microphone", state);
-    draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y + row_step, half_w, controls_h), ToggleKind::Focus, 'F', "Focus", state);
-    draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step * 2.0, inner_w, controls_h), ToggleKind::WindowsSettings, 'S', "Windows Settings", state);
+    draw_toggle(ui, Rect::new(rect.x + pad, controls_y, half_w, controls_h), ToggleKind::Wifi, icons::NETWORK_WIFI_3_BAR, "Wi-Fi", state);
+    draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y, half_w, controls_h), ToggleKind::Bluetooth, icons::BLUETOOTH, "Bluetooth", state);
+    draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step, half_w, controls_h), ToggleKind::Microphone, icons::MIC, "Microphone", state);
+    draw_toggle(ui, Rect::new(rect.x + pad + half_w + gap, controls_y + row_step, half_w, controls_h), ToggleKind::Focus, icons::BEDTIME, "Focus", state);
+    draw_toggle(ui, Rect::new(rect.x + pad, controls_y + row_step * 2.0, inner_w, controls_h), ToggleKind::WindowsSettings, icons::SETTINGS, "Windows Settings", state);
     ui.p.opacity = previous_opacity;
 }
 
