@@ -36,7 +36,7 @@ pub fn regions(size: (f32, f32)) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
     // activate a panel unless it deliberately rests on this narrow strip.
     let edge_width = 4.0_f32.min(w);
     let zone_height = 54.0_f32.min(h);
-    let zone_x = (w - edge_width).max(0.0);
+    let zone_x = (w - edge_width - 12.0).max(0.0);
     let zone = |panel: Rect| {
         let y = (panel.center().1 - zone_height * 0.5).clamp(0.0, (h - zone_height).max(0.0));
         Rect::new(zone_x, y, edge_width, zone_height)
@@ -509,9 +509,9 @@ mod tests {
                 assert!(rect.right() <= size.0 + 0.01 && rect.bottom() <= size.1 + 0.01,
                     "out of bounds: {rect:?} on {size:?}");
             }
-            assert!((notice_trigger.x - (size.0 - 4.0)).abs() < 0.01, "notification trigger must be a narrow edge zone");
-            assert!((record_trigger.x - (size.0 - 4.0)).abs() < 0.01, "recorder trigger must be a narrow edge zone");
-            assert!((quick_trigger.x - (size.0 - 4.0)).abs() < 0.01, "quick trigger must be a narrow edge zone");
+            assert!((notice_trigger.x - (size.0 - 16.0)).abs() < 0.01, "notification trigger must be a narrow edge zone");
+            assert!((record_trigger.x - (size.0 - 16.0)).abs() < 0.01, "recorder trigger must be a narrow edge zone");
+            assert!((quick_trigger.x - (size.0 - 16.0)).abs() < 0.01, "quick trigger must be a narrow edge zone");
             assert!(notice_trigger.w <= 4.0 && record_trigger.w <= 4.0 && quick_trigger.w <= 4.0,
                 "edge zones must remain unobtrusive");
             assert!(notices.bottom() < recorder.y && recorder.bottom() < quick.y,
