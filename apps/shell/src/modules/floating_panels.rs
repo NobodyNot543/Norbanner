@@ -215,7 +215,7 @@ fn draw_notification_item(
 
     let close = Rect::new(rect.right() - 24.0, rect.y + 19.0, 17.0, 17.0);
     if interactive {
-        let _ = ui.icon_button(close, '×', 10.0, 1.0, None, pal.on_surface_variant, Action::DismissNotification(item.id));
+        let _ = ui.icon_button(close, icons::CLOSE, 10.0, 0.0, None, pal.on_surface_variant, Action::DismissNotification(item.id));
     }
 
     if !item.body.is_empty() {
@@ -255,8 +255,10 @@ fn draw_notifications_panel(
     if state.access == NotificationAccess::Allowed {
         let clear = Rect::new(rect.right() - pad - 54.0, rect.y + 8.0, 54.0, 22.0);
         let refresh = Rect::new(clear.x - 58.0, rect.y + 8.0, 52.0, 22.0);
+        let _ = ui.button(refresh, 6.0, pal.primary, Action::RefreshNotifications);
         ui.p.text("Refresh", Rect::new(refresh.x + 2.0, refresh.y + 4.0, refresh.w - 4.0, 14.0), TextStyle::new(t.font.small * 0.72), pal.on_surface);
         if !state.items.is_empty() {
+            let _ = ui.button(clear, 6.0, pal.error, Action::ClearNotifications);
             ui.p.text("Clear", Rect::new(clear.x + 2.0, clear.y + 4.0, clear.w - 4.0, 14.0), TextStyle::new(t.font.small * 0.72), pal.on_surface);
         }
     }
@@ -297,6 +299,9 @@ fn draw_notifications_panel(
                 let y = content.y + 22.0 + index as f32 * 72.0;
                 draw_notification_item(ui, Rect::new(content.x, y, content.w, 66.0), item, false);
             }
+            let request = Rect::new(content.x + 2.0, content.bottom() - 34.0, content.w - 4.0, 30.0);
+            let _ = ui.button(request, 8.0, pal.primary, Action::RequestNotificationAccess);
+            ui.p.text("Enable notification access", Rect::new(request.x + 8.0, request.y + 7.0, request.w - 16.0, 16.0), TextStyle::new(t.font.small * 0.82).weight(650.0), pal.on_surface);
         }
         NotificationAccess::Requesting => {
             ui.p.text("Waiting for Windows permission…", Rect::new(content.x + 2.0, content.y + 12.0, content.w - 4.0, 34.0), TextStyle::new(t.font.small).wrap(), pal.primary);
@@ -304,6 +309,7 @@ fn draw_notifications_panel(
         NotificationAccess::Denied => {
             ui.p.text("Notification access is disabled in Windows privacy settings.", Rect::new(content.x + 2.0, content.y + 8.0, content.w - 4.0, 54.0), TextStyle::new(t.font.small).wrap(), pal.on_surface_variant);
             let button = Rect::new(content.x + 2.0, content.y + 68.0, content.w - 4.0, 34.0);
+            let _ = ui.button(button, 8.0, pal.primary, Action::OpenNotificationSettings);
             ui.p.text("Open Windows settings", Rect::new(button.x + 6.0, button.y + 9.0, button.w - 12.0, 16.0), TextStyle::new(t.font.small * 0.9).weight(650.0), pal.on_surface);
         }
         NotificationAccess::Unavailable => {
@@ -314,6 +320,7 @@ fn draw_notifications_panel(
                 pal.error,
             );
             let button = Rect::new(content.x + 2.0, content.y + 82.0, content.w - 4.0, 32.0);
+            let _ = ui.button(button, 8.0, pal.primary, Action::RequestNotificationAccess);
             ui.p.text(
                 "Retry access",
                 Rect::new(button.x + 6.0, button.y + 8.0, button.w - 12.0, 16.0),
@@ -336,9 +343,10 @@ fn draw_notifications_panel(
                         ui,
                         Rect::new(content.x, y, content.w, row_h),
                         item,
-                        false,
+                        true,
                     );
                 }
+                ui.scroll(content, Action::NotificationScroll(1));
             }
             if let Some(error) = state.error.as_deref() {
                 ui.p.text(error, Rect::new(content.x + 2.0, content.bottom() - 16.0, content.w - 4.0, 14.0), TextStyle::new(t.font.small * 0.72), pal.error);
@@ -403,12 +411,14 @@ fn draw_recorder_panel(
             let button = Rect::new(rect.x + pad + index as f32 * (button_w + gap), button_y, button_w, button_h);
             ui.p.rect(button, 8.0, pal.surface_container);
             ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.38));
+            let _ = ui.button(button, 8.0, pal.primary, Action::ScreenRecorderStart(_source));
             ui.p.text(label, Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.88).weight(650.0), pal.on_surface);
         }
     } else if state.status == RecorderStatus::Starting {
         let button = Rect::new(rect.x + pad, button_y, inner_w, button_h);
         ui.p.rect(button, 8.0, pal.surface_container);
         ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
+        let _ = ui.button(button, 8.0, pal.error, Action::ScreenRecorderStop);
         ui.p.text("Cancel", Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.9).weight(650.0), pal.on_surface);
     } else if matches!(state.status, RecorderStatus::Recording | RecorderStatus::Paused) {
         let controls = if state.status == RecorderStatus::Recording {
@@ -421,6 +431,7 @@ fn draw_recorder_panel(
             let button = Rect::new(rect.x + pad + index as f32 * (control_w + gap), button_y, control_w, button_h);
             ui.p.rect(button, 8.0, pal.surface_container);
             ui.p.outline(button, 8.0, 1.0, pal.outline_variant.fade(0.5));
+            let _ = ui.button(button, 8.0, pal.primary, _action);
             ui.p.text(label, Rect::new(button.x + 4.0, button.y + 9.0, button.w - 8.0, 16.0), TextStyle::new(t.font.small * 0.9).weight(650.0), pal.on_surface);
         }
     }
@@ -437,6 +448,7 @@ fn draw_recorder_panel(
             let open = Rect::new(rect.right() - pad - 48.0, detail_y, 48.0, 23.0);
             let file_name = Rect::new(rect.x + pad, detail_y, (inner_w - 56.0).max(1.0), 28.0);
             ui.p.text(&name, file_name, TextStyle::new(t.font.small * 0.78).wrap(), pal.on_surface_variant);
+            let _ = ui.button(open, 7.0, pal.primary, Action::OpenPath(output.clone()));
             ui.p.text(
                 "Open",
                 Rect::new(open.x + 3.0, open.y + 4.0, open.w - 6.0, 15.0),
@@ -467,27 +479,7 @@ pub fn draw(
     state: &SystemState,
     clips: (Rect, Rect, Rect),
 ) {
-    let ((quick_trigger, quick_panel), (notice_trigger, notice_panel), (recorder_trigger, recorder_panel)) = regions(size);
-    let pal = *ui.pal;
-    let t = *ui.t;
-    let radius = t.rounding.large_increased;
-    let subtitle = TextStyle::new(t.font.small);
-    let trigger = |ui: &mut Ui<'_, '_>, rect: Rect, glyph: char, label: &str, label_left: bool| {
-        ui.p.rect(rect, radius, pal.surface_container_high.fade(0.86));
-        ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.42));
-        if ui.hovered(rect) {
-            ui.p.rect(rect, radius, pal.primary.with_alpha(0.12));
-        }
-        let (x, y) = rect.center();
-        ui.p.icon(glyph, x, y, t.icon.medium, 1.0, pal.on_surface);
-        let preferred_x = if label_left { rect.x - 66.0 } else { rect.x + rect.w + 6.0 };
-        let label_x = preferred_x.clamp(0.0, (size.0 - 60.0).max(0.0));
-        ui.p.text(label, Rect::new(label_x, rect.y + 8.0, 60.0, 18.0), subtitle, pal.on_surface_variant);
-    };
-    trigger(ui, quick_trigger, 'Q', "Quick", true);
-    trigger(ui, notice_trigger, 'A', "Alerts", true);
-    trigger(ui, recorder_trigger, 'R', "Record", true);
-
+    let ((_, quick_panel), (_, notice_panel), (_, recorder_panel)) = regions(size);
     if quick_progress > 0.001 {
         draw_clipped_panel(ui, clips.0, |ui| draw_quick_panel(ui, quick_panel, quick_progress, state));
     }
