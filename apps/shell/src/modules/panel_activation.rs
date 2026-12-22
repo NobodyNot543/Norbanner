@@ -289,8 +289,10 @@ mod tests {
     fn dismissal_waits_for_hide_delay() {
         let now = Instant::now();
         let (trigger, panel) = regions();
-        let mut state = PanelActivation::default();
-        state.visible = true;
+        let mut state = PanelActivation {
+            visible: true,
+            ..PanelActivation::default()
+        };
         let hide = Duration::from_millis(680);
         assert!(!state.update(
             (100.0, 100.0),
