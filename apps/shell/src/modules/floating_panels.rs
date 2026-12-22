@@ -2,6 +2,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use norbanner_core::geom::Rect;
+use norbanner_theme::{Color, Palette};
 use norbanner_shell::quick_toggles::{ToggleKind, ToggleValue};
 
 use crate::{
@@ -98,6 +99,7 @@ fn draw_clipped_panel(
 
 fn draw_tile(
     ui: &mut Ui<'_, '_>,
+    palette: &Palette,
     rect: Rect,
     glyph: char,
     title: &str,
@@ -106,7 +108,7 @@ fn draw_tile(
     enabled: bool,
     action: Action,
 ) {
-    let pal = *ui.pal;
+    let pal = *palette;
     let t = *ui.t;
     let radius = 12.0;
     let background = if active { pal.primary.with_alpha(0.14) } else { pal.surface_container };
@@ -132,19 +134,56 @@ fn draw_control_center(
     state: &SystemState,
     style: &str,
 ) {
-    let pal = *ui.pal;
+    let mut pal = *ui.pal;
     let t = *ui.t;
     let previous_opacity = ui.p.opacity;
     ui.p.opacity = previous_opacity * progress.clamp(0.0, 1.0);
+    match style {
+        "glassLight" => {
+            pal.surface_container_high = Color::rgba(0.91, 0.95, 0.98, 0.72);
+            pal.surface_container = Color::rgba(0.97, 0.98, 1.0, 0.68);
+            pal.on_surface = Color::rgba(0.10, 0.13, 0.17, 1.0);
+            pal.on_surface_variant = Color::rgba(0.27, 0.32, 0.38, 1.0);
+            pal.outline_variant = Color::rgba(0.35, 0.42, 0.50, 0.55);
+        }
+        "white" => {
+            pal.surface_container_high = Color::rgba(0.98, 0.99, 1.0, 0.96);
+            pal.surface_container = Color::rgba(0.91, 0.93, 0.96, 0.96);
+            pal.on_surface = Color::rgba(0.08, 0.10, 0.13, 1.0);
+            pal.on_surface_variant = Color::rgba(0.27, 0.30, 0.34, 1.0);
+            pal.outline_variant = Color::rgba(0.45, 0.49, 0.54, 0.48);
+        }
+        "glassDark" => {
+            pal.surface_container_high = Color::rgba(0.075, 0.085, 0.11, 0.82);
+            pal.surface_container = Color::rgba(0.13, 0.15, 0.18, 0.82);
+            pal.on_surface = Color::rgba(0.94, 0.96, 0.99, 1.0);
+            pal.on_surface_variant = Color::rgba(0.70, 0.74, 0.80, 1.0);
+            pal.outline_variant = Color::rgba(0.70, 0.76, 0.84, 0.34);
+        }
+        "neon" => {
+            pal.surface_container_high = Color::rgba(0.025, 0.035, 0.075, 0.90);
+            pal.surface_container = Color::rgba(0.07, 0.09, 0.16, 0.92);
+            pal.on_surface = Color::rgba(0.92, 0.97, 1.0, 1.0);
+            pal.on_surface_variant = Color::rgba(0.62, 0.78, 0.92, 1.0);
+            pal.outline_variant = Color::rgba(0.22, 0.72, 1.0, 0.62);
+        }
+        _ => {
+            pal.surface_container_high = Color::rgba(0.045, 0.055, 0.075, 0.76);
+            pal.surface_container = Color::rgba(0.11, 0.13, 0.16, 0.78);
+            pal.on_surface = Color::rgba(0.94, 0.96, 0.99, 1.0);
+            pal.on_surface_variant = Color::rgba(0.69, 0.74, 0.82, 1.0);
+            pal.outline_variant = Color::rgba(0.65, 0.72, 0.82, 0.40);
+        }
+    }
     let radius = t.rounding.large_increased.max(18.0);
     let pad = 18.0;
     let inner_w = (rect.w - pad * 2.0).max(1.0);
     let (surface_alpha, border_alpha, glow_alpha) = match style {
-        "glassLight" => (0.68, 0.58, 0.10),
-        "white" => (0.94, 0.72, 0.0),
-        "neon" => (0.76, 0.78, 0.44),
-        "glassDark" => (0.78, 0.58, 0.16),
-        _ => (0.70, 0.64, 0.22),
+        "glassLight" => (0.82, 0.66, 0.08),
+        "white" => (0.98, 0.82, 0.0),
+        "neon" => (0.94, 0.86, 0.58),
+        "glassDark" => (0.88, 0.68, 0.14),
+        _ => (0.84, 0.72, 0.22),
     };
     ui.p.glow(rect, radius, pal.shadow.with_alpha(0.38), 30.0);
     if glow_alpha > 0.0 {
@@ -166,10 +205,10 @@ fn draw_control_center(
     let keep_y = section_y + 18.0;
     let gap = 8.0;
     let half = (inner_w - gap) * 0.5;
-    draw_tile(ui, Rect::new(rect.x + pad, keep_y, half, 48.0), icons::BEDTIME,
+    draw_tile(ui, &pal, Rect::new(rect.x + pad, keep_y, half, 48.0), icons::BEDTIME,
         "Prevent sleep", if state.keep_awake_failed { "RETRY" } else if state.keep_awake.prevent_sleep { "ON" } else { "OFF" },
         state.keep_awake.prevent_sleep, true, Action::KeepAwakeSleep(!state.keep_awake.prevent_sleep));
-    draw_tile(ui, Rect::new(rect.x + pad + half + gap, keep_y, half, 48.0), icons::BRIGHTNESS_HIGH,
+    draw_tile(ui, &pal, Rect::new(rect.x + pad + half + gap, keep_y, half, 48.0), icons::BRIGHTNESS_HIGH,
         "Display on", if state.keep_awake_failed { "RETRY" } else if state.keep_awake.keep_display_on { "ON" } else { "OFF" },
         state.keep_awake.keep_display_on, true, Action::KeepAwakeDisplay(!state.keep_awake.keep_display_on));
 
