@@ -43,33 +43,54 @@ impl From<norbanner_core::geom::Rect> for PanelRect {
 pub struct PanelActivation {
     visible: bool,
     hide_at: Option<Instant>,
+    hover_since: Option<Instant>,
 }
 
 impl PanelActivation {
     #[must_use]
     pub fn visible(self) -> bool { self.visible }
 
-    /// Opens while the pointer is in either region. Leaving both starts a
-    /// dismissal deadline; re-entry cancels it. Returns true on visibility change.
+    /// Opens only after a deliberate dwell on the invisible edge zone.
+    /// Once visible, the panel itself keeps it open. Leaving both starts a
+    /// delayed dismissal; returning cancels that deadline.
     pub fn update(
         &mut self,
         pointer: (f32, f32),
         trigger: impl Into<PanelRect>,
         panel: impl Into<PanelRect>,
         now: Instant,
+        open_delay: Duration,
         hide_delay: Duration,
     ) -> bool {
         let trigger = trigger.into();
         let panel = panel.into();
 
-        if trigger.contains(pointer) || panel.contains(pointer) {
+        if self.visible && panel.contains(pointer) {
+            self.hover_since = None;
             self.hide_at = None;
-            return self.set_visible(true);
+            return false;
         }
+
+        if trigger.contains(pointer) {
+            self.hide_at = None;
+            if self.visible {
+                self.hover_since = None;
+                return false;
+            }
+            let since = *self.hover_since.get_or_insert(now);
+            if now.duration_since(since) >= open_delay {
+                self.hover_since = None;
+                return self.set_visible(true);
+            }
+            return false;
+        }
+
+        self.hover_since = None;
         if !self.visible {
             self.hide_at = None;
             return false;
         }
+
         let deadline = *self.hide_at.get_or_insert(now + hide_delay);
         if now >= deadline {
             self.hide_at = None;
@@ -78,14 +99,15 @@ impl PanelActivation {
             false
         }
     }
-
     pub fn close(&mut self) -> bool {
         self.hide_at = None;
+        self.hover_since = None;
         self.set_visible(false)
     }
 
     pub fn open(&mut self) -> bool {
         self.hide_at = None;
+        self.hover_since = None;
         self.set_visible(true)
     }
 
@@ -130,9 +152,9 @@ mod tests {
         let now = Instant::now();
         let (trigger, panel) = regions();
         let mut state = PanelActivation::default();
-        assert!(state.update((950.0, 950.0), trigger, panel, now, Duration::from_millis(400)));
+        assert!(state.update((950.0, 950.0), trigger, panel, now, Duration::ZERO, Duration::from_millis(400)));
         assert!(state.visible());
-        assert!(!state.update((750.0, 750.0), trigger, panel, now, Duration::from_millis(400)));
+        assert!(!state.update((750.0, 750.0), trigger, panel, now, Duration::ZERO, Duration::from_millis(400)));
         assert!(state.visible());
     }
 
