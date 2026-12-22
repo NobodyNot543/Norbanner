@@ -408,5 +408,11 @@
   "bongoPosition": "Bongo position",
   "bongoFooter": "Footer",
   "bongoInMedia": "Media card",
-  "bongoAnimation": "Bongo animation"
+  "bongoAnimation": "Bongo animation",
+  "dashboardSections": "Sections",
+  "dashboardMedia": "Music",
+  "dashboardPerformance": "Performance",
+  "dashboardWeather": "Weather",
+  "dashboardWorkspaces": "Workspaces",
+  "dashboardTerminal": "Terminal"
 }
