@@ -1688,7 +1688,6 @@ mod tests {
         assert_eq!(config.bar.entries.len(), 5);
         assert_eq!(config.bar.entries[0].id, "claudeQuota");
         Ok(())
-
     }
 
     #[test]
