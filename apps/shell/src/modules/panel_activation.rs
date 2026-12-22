@@ -105,12 +105,6 @@ impl PanelActivation {
         self.set_visible(false)
     }
 
-    pub fn open(&mut self) -> bool {
-        self.hide_at = None;
-        self.hover_since = None;
-        self.set_visible(true)
-    }
-
     fn set_visible(&mut self, visible: bool) -> bool {
         if self.visible == visible { return false; }
         self.visible = visible;
@@ -178,7 +172,7 @@ mod tests {
         let now = Instant::now();
         let (trigger, panel) = regions();
         let mut state = PanelActivation::default();
-        state.open();
+        state.visible = true;
         let hide = Duration::from_millis(680);
         assert!(!state.update((100.0, 100.0), trigger, panel, now, Duration::from_millis(240), hide));
         assert!(!state.update((100.0, 100.0), trigger, panel, now + Duration::from_millis(600), Duration::from_millis(240), hide));
