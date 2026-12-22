@@ -46,6 +46,7 @@ mod popup;
 mod previews;
 mod render;
 mod screen;
+mod screen_recorder;
 mod shelf;
 mod state;
 mod strings;
