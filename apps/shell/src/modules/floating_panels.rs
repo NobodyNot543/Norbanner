@@ -138,6 +138,28 @@ fn draw_tile(
 }
 
 
+fn draw_corner_surface(
+    ui: &mut Ui<'_, '_>,
+    rect: Rect,
+    radius: f32,
+    surface: Color,
+    outline: Color,
+    corner: &str,
+) {
+    ui.p.rect(rect, radius, surface);
+    if corner.ends_with("Right") {
+        ui.p.rect(Rect::new(rect.right() - radius, rect.y, radius, rect.h), 0.0, surface);
+    } else {
+        ui.p.rect(Rect::new(rect.x, rect.y, radius, rect.h), 0.0, surface);
+    }
+    if corner.starts_with("top") {
+        ui.p.rect(Rect::new(rect.x, rect.y, rect.w, radius), 0.0, surface);
+    } else {
+        ui.p.rect(Rect::new(rect.x, rect.bottom() - radius, rect.w, radius), 0.0, surface);
+    }
+    ui.p.outline(rect, radius, 1.0, outline);
+}
+
 fn draw_control_center(
     ui: &mut Ui<'_, '_>,
     rect: Rect,
@@ -202,20 +224,14 @@ fn draw_control_center(
         ui.p.glow(rect, radius, pal.primary.with_alpha(glow_alpha), 22.0);
     }
     let surface = pal.surface_container_high.fade(surface_alpha);
-    ui.p.rect(rect, radius, surface);
-    // Square only the edges that physically meet Norbanner's frame. This
-    // removes the floating-card gap without changing the free corner radius.
-    if corner.ends_with("Right") {
-        ui.p.rect(Rect::new(rect.right() - radius, rect.y, radius, rect.h), 0.0, surface);
-    } else {
-        ui.p.rect(Rect::new(rect.x, rect.y, radius, rect.h), 0.0, surface);
-    }
-    if corner.starts_with("top") {
-        ui.p.rect(Rect::new(rect.x, rect.y, rect.w, radius), 0.0, surface);
-    } else {
-        ui.p.rect(Rect::new(rect.x, rect.bottom() - radius, rect.w, radius), 0.0, surface);
-    }
-    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(border_alpha));
+    draw_corner_surface(
+        ui,
+        rect,
+        radius,
+        surface,
+        pal.outline_variant.fade(border_alpha),
+        corner,
+    );
 
     let header_y = rect.y + 12.0;
     ui.p.icon(icons::SETTINGS, rect.x + pad + 9.0, header_y + 11.0, 18.0, 0.0, pal.primary);
@@ -406,6 +422,7 @@ fn draw_notifications_panel(
     rect: Rect,
     progress: f32,
     state: &NotificationState,
+    corner: &str,
 ) {
     let pal = *ui.pal;
     let t = *ui.t;
@@ -416,8 +433,14 @@ fn draw_notifications_panel(
     let inner_w = (rect.w - pad * 2.0).max(1.0);
 
     ui.p.glow(rect, radius, pal.shadow.with_alpha(0.34), 24.0);
-    ui.p.rect(rect, radius, pal.surface_container_high.fade(0.88));
-    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.48));
+    draw_corner_surface(
+        ui,
+        rect,
+        radius,
+        pal.surface_container_high.fade(0.88),
+        pal.outline_variant.fade(0.48),
+        corner,
+    );
     ui.p.text(
         "Notification Center",
         Rect::new(rect.x + pad, rect.y + 8.0, inner_w * 0.64, 23.0),
@@ -537,11 +560,12 @@ pub fn draw(
     control_progress: f32,
     notice_progress: f32,
     size: (f32, f32),
+    inner: Rect,
     state: &SystemState,
     clips: (Rect, Rect),
     config: &norbanner_config::ControlCenter,
 ) {
-    let ((_, control_panel), (_, notice_panel), _) = regions(size, Rect::new(0.0, 0.0, size.0, size.1), config);
+    let ((_, control_panel), (_, notice_panel), _) = regions(size, inner, config);
     if control_progress > 0.001 && config.enabled {
         let progress = control_progress.clamp(0.0, 1.0);
         let left = if config.corner.ends_with("Left") {
@@ -561,14 +585,28 @@ pub fn draw(
     }
     if notice_progress > 0.001 {
         let progress = notice_progress.clamp(0.0, 1.0);
-        let shifted = Rect::new(
-            notice_panel.x + notice_panel.w * (1.0 - progress),
-            notice_panel.y,
-            notice_panel.w,
-            notice_panel.h,
-        );
+        let notice_corner = match (
+            config.corner.starts_with("top"),
+            config.corner.ends_with("Left"),
+        ) {
+            (true, true) => "bottomLeft",
+            (true, false) => "bottomRight",
+            (false, true) => "topLeft",
+            (false, false) => "topRight",
+        };
+        let x = if notice_corner.ends_with("Left") {
+            notice_panel.x - notice_panel.w * (1.0 - progress)
+        } else {
+            notice_panel.x + notice_panel.w * (1.0 - progress)
+        };
+        let y = if notice_corner.starts_with("top") {
+            notice_panel.y - notice_panel.h * (1.0 - progress)
+        } else {
+            notice_panel.y + notice_panel.h * (1.0 - progress)
+        };
+        let shifted = Rect::new(x, y, notice_panel.w, notice_panel.h);
         draw_clipped_panel(ui, clips.1, |ui| {
-            draw_notifications_panel(ui, shifted, progress, &state.notifications)
+            draw_notifications_panel(ui, shifted, progress, &state.notifications, notice_corner)
         });
     }
 }
@@ -580,7 +618,7 @@ mod tests {
     fn control_center_is_corner_anchored_and_fits_the_monitor() {
         let config = norbanner_config::ControlCenter::default();
         for size in [(1920.0, 1080.0), (1280.0, 540.0), (360.0, 240.0)] {
-            let ((trigger, panel), (notice_trigger, notices), _) = regions(size, &config);
+            let ((trigger, panel), (notice_trigger, notices), _) = regions(size, Rect::new(0.0, 0.0, size.0, size.1), &config);
             for rect in [trigger, panel, notice_trigger, notices] {
                 assert!(rect.x >= 0.0 && rect.y >= 0.0, "out of bounds: {rect:?} on {size:?}");
                 assert!(rect.right() <= size.0 + 0.01 && rect.bottom() <= size.1 + 0.01,
