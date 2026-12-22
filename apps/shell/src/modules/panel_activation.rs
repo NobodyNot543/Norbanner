@@ -49,7 +49,17 @@ pub struct PanelActivation {
 
 impl PanelActivation {
     #[must_use]
-    pub fn visible(self) -> bool { self.visible }
+    pub fn visible(self) -> bool {
+        self.visible
+    }
+
+    /// Opens the drawer explicitly, e.g. from a hotkey or a pinned action.
+    pub fn open(&mut self) -> bool {
+        self.hide_at = None;
+        self.hover_since = None;
+        self.hover_point = None;
+        self.set_visible(true)
+    }
 
     /// Opens only after a deliberate dwell on the invisible edge zone.
     /// Once visible, the panel itself keeps it open. Leaving both starts a
