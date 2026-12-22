@@ -430,7 +430,7 @@ pub struct Placements {
     pub size: (f32, f32),
 }
 
-/// Places a floating panel in the shared SDF scene while it fades in/out.
+/// Places a floating panel in the shared SDF scene while it slides in/out.
 fn floating_placement(rect: Rect, progress: f32, radius: f32) -> Placement {
     let progress = progress.clamp(0.0, 1.0);
     if progress <= 0.001 || rect.w <= 1.0 || rect.h <= 1.0 {
