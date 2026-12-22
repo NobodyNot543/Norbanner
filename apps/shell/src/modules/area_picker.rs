@@ -292,16 +292,21 @@ impl PickerState {
     fn run(&mut self) -> Result<Option<RegionSelection>, windows::core::Error> {
         unsafe {
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, self as *mut Self as isize);
-            ShowWindow(self.hwnd, SW_SHOW);
+            let _ = ShowWindow(self.hwnd, SW_SHOW);
             let _ = SetForegroundWindow(self.hwnd);
             let _ = SetFocus(Some(self.hwnd));
             SetCapture(self.hwnd);
         }
 
         let mut message = windows::Win32::UI::WindowsAndMessaging::MSG::default();
-        while self.running {
+        loop {
+            if !self.running {
+                break;
+            }
             let result = unsafe { GetMessageW(&mut message, None, 0, 0) };
-            if result.0 <= 0 { break; }
+            if result.0 <= 0 {
+                break;
+            }
             unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::TranslateMessage(&message);
                 DispatchMessageW(&message);
