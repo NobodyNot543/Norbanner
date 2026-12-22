@@ -408,5 +408,11 @@
   "bongoPosition": "বোঙ্গো ক্যাটের অবস্থান",
   "bongoFooter": "ফুটার",
   "bongoInMedia": "মিডিয়া কার্ড",
-  "bongoAnimation": "বোঙ্গো ক্যাট অ্যানিমেশন"
+  "bongoAnimation": "বোঙ্গো ক্যাট অ্যানিমেশন",
+  "dashboardSections": "বিভাগ",
+  "dashboardMedia": "সঙ্গীত",
+  "dashboardPerformance": "পারফরম্যান্স",
+  "dashboardWeather": "আবহাওয়া",
+  "dashboardWorkspaces": "ওয়ার্কস্পেস",
+  "dashboardTerminal": "টার্মিনাল"
 }
