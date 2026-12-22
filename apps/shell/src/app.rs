@@ -6733,6 +6733,17 @@ impl App {
                     }
                     self.mark_all_dirty();
                 }
+                crate::notifications::NotificationEvent::Permission(access) => {
+                    self.state.notifications.access = access;
+                    self.state.notifications.refreshing =
+                        access == crate::notifications::NotificationAccess::Allowed;
+                    self.state.notifications.error = None;
+                    if access != crate::notifications::NotificationAccess::Allowed {
+                        self.state.notifications.items.clear();
+                        self.state.notifications.scroll = 0;
+                    }
+                    self.mark_all_dirty();
+                }
                 crate::notifications::NotificationEvent::Items(items) => {
                     self.state.notifications.items = items;
                     self.state.notifications.refreshing = false;

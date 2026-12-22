@@ -16,7 +16,7 @@ use windows::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Input::KeyboardAndMouse::{
-                GetCursorPos, ReleaseCapture, SetCapture, SetCursor, TME_LEAVE,
+                GetCursorPos, ReleaseCapture, SetCapture, SetCursor, SetFocus, TME_LEAVE,
                 TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN,
             },
             WindowsAndMessaging::{
@@ -293,6 +293,7 @@ impl PickerState {
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, self as *mut Self as isize);
             ShowWindow(self.hwnd, SW_SHOW);
             let _ = SetForegroundWindow(self.hwnd);
+            let _ = SetFocus(self.hwnd);
             SetCapture(self.hwnd);
         }
 

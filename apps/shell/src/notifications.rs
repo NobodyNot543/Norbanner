@@ -58,7 +58,10 @@ pub struct NotificationState {
 
 #[derive(Clone, Debug)]
 pub enum NotificationEvent {
+    /// Passive status changes from the background listener poll.
     Access(NotificationAccess),
+    /// The explicit RequestAccessAsync result, including a user-cancelled dialog.
+    Permission(NotificationAccess),
     Items(Vec<NotificationItem>),
     Error(String),
 }
@@ -252,13 +255,13 @@ impl NotificationService {
                 match result {
                     Ok(status) => {
                         let access = access_from_status(status);
-                        let _ = events.send(NotificationEvent::Access(access));
+                        let _ = events.send(NotificationEvent::Permission(access));
                         if access == NotificationAccess::Allowed {
                             let _ = jobs.send(Job::Enable);
                         }
                     }
                     Err(error) => {
-                        let _ = events.send(NotificationEvent::Access(NotificationAccess::Unavailable));
+                        let _ = events.send(NotificationEvent::Permission(NotificationAccess::Unavailable));
                         let _ = events.send(NotificationEvent::Error(format!(
                             "notification permission request failed: {error}"
                         )));
@@ -324,10 +327,16 @@ fn read_snapshot(listener: &UserNotificationListener) -> Result<Vec<Notification
 
     let mut items = Vec::new();
     for index in 0..notifications.Size()? {
-        let notification = notifications.GetAt(index)?;
-        let id = notification.Id()?;
-        let created = notification.CreationTime()?;
-        let created_unix_seconds = created.UniversalTime / 10_000_000 - 11_644_473_600;
+        let Ok(notification) = notifications.GetAt(index) else {
+            continue;
+        };
+        let Ok(id) = notification.Id() else {
+            continue;
+        };
+        let created_unix_seconds = notification
+            .CreationTime()
+            .map(|created| created.UniversalTime / 10_000_000 - 11_644_473_600)
+            .unwrap_or_default();
 
         let application = notification
             .AppInfo()
