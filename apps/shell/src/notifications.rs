@@ -500,7 +500,10 @@ fn notification_text(
             }
         }
         if let Some(title) = parts.first().cloned() {
-            return Ok((title, parts.into_iter().skip(1).collect::<Vec<_>>().join("\n")));
+            return Ok((
+                title,
+                parts.into_iter().skip(1).collect::<Vec<_>>().join("\n"),
+            ));
         }
     }
 
