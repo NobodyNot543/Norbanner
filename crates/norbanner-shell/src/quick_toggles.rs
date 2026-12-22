@@ -1,30 +1,16 @@
-//! Quick toggles for the Quick Actions panel: Wi-Fi, Bluetooth, microphone,
-//! Windows Settings, Focus / Do Not Disturb and one extra shortcut.
+//! Quick Actions for Wi-Fi, Bluetooth, the default microphone and Windows
+//! Settings. Focus is deliberately a Settings shortcut: Windows does not
+//! expose a stable public desktop API that reports and changes the complete
+//! Focus Assist / Do Not Disturb state without changing unrelated toast policy.
 //!
-//! Nothing here fakes a state. Every binary toggle reads Windows' state, and
-//! after a change is requested it re-reads that state and only reports
-//! success when the system confirmed it. Where Windows has no safe public
-//! control for an unpackaged process (Do Not Disturb on Windows 11), the
-//! toggle is a shortcut to Windows' own settings page, not a fake switch.
+//! Hardware-backed toggles only report a new state after Windows confirms it.
 
 use windows::Win32::{
-    Foundation::{LPARAM, WPARAM},
     Media::Audio::{
         Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole,
     },
-    System::{
-        Com::{CLSCTX_ALL, CoCreateInstance},
-        Registry::{
-            HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_SET_VALUE,
-            REG_DWORD, REG_OPTION_NON_VOLATILE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey,
-            RegCreateKeyExW, RegGetValueW, RegSetValueExW,
-        },
-    },
-    UI::WindowsAndMessaging::{
-        HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
-    },
+    System::Com::{CLSCTX_ALL, CoCreateInstance},
 };
-use windows::core::{HSTRING, PCWSTR, w};
 
 
 /// Identifies one quick toggle.
@@ -35,17 +21,15 @@ pub enum ToggleKind {
     Microphone,
     WindowsSettings,
     Focus,
-    Extra,
 }
 
 impl ToggleKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::Wifi,
         Self::Bluetooth,
         Self::Microphone,
         Self::WindowsSettings,
         Self::Focus,
-        Self::Extra,
     ];
 
     #[must_use]
@@ -56,7 +40,6 @@ impl ToggleKind {
             Self::Microphone => 2,
             Self::WindowsSettings => 3,
             Self::Focus => 4,
-            Self::Extra => 5,
         }
     }
 }
@@ -110,12 +93,12 @@ impl ToggleView {
     }
 }
 
-/// Pure state holder for the six toggles. Refreshes never overwrite a toggle
-/// while an operation is still in flight on it, and failures keep the last
-/// confirmed state rather than inventing one.
+/// Pure state holder for the five controls. Refreshes never overwrite a
+/// control while an operation is in flight, and failures keep the last
+/// confirmed value rather than inventing one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QuickToggleStates {
-    views: [ToggleView; 6],
+    views: [ToggleView; 5],
 }
 
 impl QuickToggleStates {
@@ -214,134 +197,24 @@ pub fn set_bluetooth(on: bool) -> Result<ToggleValue, String> {
     crate::bluetooth::set_radio_checked(on).map(|on| ToggleValue::State { on })
 }
 
-/// Reads the Windows build number (e.g. 19045, 22631), or `None`.
+/// Focus Assist / Do Not Disturb is a settings shortcut rather than a fake
+/// switch backed by the unrelated toast-enabled registry value.
 #[must_use]
-pub fn windows_build() -> Option<u32> {
-    let mut buffer = [0u16; 32];
-    let mut size = (buffer.len() * 2) as u32;
-    // SAFETY: Valid local buffer and size for the duration of the call.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
-            w!("CurrentBuildNumber"),
-            RRF_RT_REG_SZ,
-            None,
-            Some(buffer.as_mut_ptr().cast()),
-            Some(&mut size),
-        )
-    };
-    if !status.is_ok() || size < 2 {
-        return None;
-    }
-    let units = (size as usize / 2).saturating_sub(1).min(buffer.len());
-    String::from_utf16_lossy(&buffer[..units])
-        .trim()
-        .parse::<u32>()
-        .ok()
-}
-
-const TOASTS_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\PushNotifications");
-const TOASTS_VALUE: PCWSTR = w!("ToastEnabled");
-
-/// Whether Focus Assist / Do Not Disturb can be toggled directly here.
-/// On Windows 11 Focus is managed by Focus sessions and the notification
-/// centre, where `ToastEnabled` is only one input: toggling that value alone
-/// would misreport the real Focus state, so Windows 11 uses a Settings
-/// shortcut instead.
-#[must_use]
-pub fn focus_direct_supported(build: Option<u32>) -> bool {
-    matches!(build, Some(b) if b < 22_000 && b >= 10_000)
-}
-
-fn toast_enabled() -> Option<u32> {
-    let mut value = 1u32;
-    let mut size = size_of::<u32>() as u32;
-    // SAFETY: Valid local DWORD output buffer.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            TOASTS_KEY,
-            TOASTS_VALUE,
-            RRF_RT_REG_DWORD,
-            None,
-            Some((&raw mut value).cast()),
-            Some(&mut size),
-        )
-    };
-    // A missing value means toasts are enabled by default.
-    (status.is_ok() || size == size_of::<u32>() as u32).then_some(value)
-}
-
-pub fn focus_value(build: Option<u32>) -> ToggleValue {
-    if !focus_direct_supported(build) {
-        return ToggleValue::SettingsShortcut;
-    }
-    ToggleValue::State {
-        on: toast_enabled().unwrap_or(1) == 0,
-    }
-}
-
-pub fn set_focus(on: bool, build: Option<u32>) -> Result<ToggleValue, String> {
-    if !focus_direct_supported(build) {
-        return Err("direct Focus toggle is not supported on this Windows build".into());
-    }
-    let enabled: u32 = u32::from(!on);
-    let bytes = enabled.to_le_bytes();
-    // SAFETY: Key handle is closed on every path.
-    let status = unsafe {
-        let mut key: HKEY = HKEY::default();
-        RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            TOASTS_KEY,
-            None,
-            None,
-            REG_OPTION_NON_VOLATILE,
-            KEY_SET_VALUE,
-            None,
-            &mut key,
-            None,
-        )
-        .ok()
-        .map_err(|e| e.to_string())?;
-        let result = RegSetValueExW(key, TOASTS_VALUE, None, REG_DWORD, Some(&bytes));
-        let _ = RegCloseKey(key);
-        result
-    };
-    status.ok().map_err(|e| e.to_string())?;
-    // Ask Explorer / the shell components to pick up the toast setting.
-    let area = HSTRING::from("TraySettings");
-    // SAFETY: Read-only notification to top-level windows; bounded timeout.
-    unsafe {
-        let _ = SendMessageTimeoutW(
-            HWND_BROADCAST,
-            WM_SETTINGCHANGE,
-            WPARAM(0),
-            LPARAM(area.as_ptr() as isize),
-            SMTO_ABORTIFHUNG,
-            200,
-            None,
-        );
-    }
-    let after = focus_value(build);
-    if after == (ToggleValue::State { on }) {
-        Ok(after)
-    } else {
-        Err("Focus setting did not take effect".into())
-    }
+pub fn focus_value() -> ToggleValue {
+    ToggleValue::SettingsShortcut
 }
 
 /// Reads every hardware-backed toggle once. Call on a worker thread (radio
 /// access and Core Audio may block briefly).
 #[must_use]
-pub fn read_states(build: Option<u32>) -> [(ToggleKind, ToggleValue); 5] {
+pub fn read_states() -> [(ToggleKind, ToggleValue); 5] {
     [
         (ToggleKind::Wifi, wifi_value()),
         (ToggleKind::Bluetooth, bluetooth_value()),
         (ToggleKind::Microphone, microphone_on().map_or(ToggleValue::Unavailable, |on| {
             ToggleValue::State { on }
         })),
-        (ToggleKind::Focus, focus_value(build)),
+        (ToggleKind::Focus, focus_value()),
         (
             ToggleKind::WindowsSettings,
             ToggleValue::SettingsShortcut,
@@ -357,7 +230,7 @@ mod tests {
     fn toggle_indices_are_unique_and_complete() {
         let mut indices: Vec<usize> = ToggleKind::ALL.iter().map(|k| k.index()).collect();
         indices.sort_unstable();
-        assert_eq!(indices, vec![0, 1, 2, 3, 4, 5]);
+        assert_eq!(indices, vec![0, 1, 2, 3, 4]);
     }
 
     #[test]
@@ -411,17 +284,20 @@ mod tests {
     }
 
     #[test]
-    fn focus_direct_toggle_is_only_for_windows_10_builds() {
-        assert!(focus_direct_supported(Some(19_045)));
-        assert!(!focus_direct_supported(Some(22_621)));
-        assert!(!focus_direct_supported(Some(10_000 - 1)));
-        assert!(!focus_direct_supported(None));
+    fn focus_is_a_settings_shortcut_on_every_supported_windows_build() {
+        assert_eq!(focus_value(), ToggleValue::SettingsShortcut);
     }
 
     #[test]
-    fn settings_shortcut_value_mapping() {
-        assert_eq!(focus_value(Some(22_000)), ToggleValue::SettingsShortcut);
-        assert_eq!(focus_value(None), ToggleValue::SettingsShortcut);
+    fn settings_shortcuts_are_not_fake_binary_switches() {
+        assert_eq!(focus_value(), ToggleValue::SettingsShortcut);
+        let view = ToggleView {
+            value: focus_value(),
+            busy: false,
+            failed: false,
+        };
+        assert!(!view.active());
+        assert_eq!(view.switch_checked(), None);
     }
 
 }

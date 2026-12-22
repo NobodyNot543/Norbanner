@@ -1595,10 +1595,8 @@ impl App {
                 let com_initialized = unsafe {
                     CoInitializeEx(None, COINIT_MULTITHREADED).is_ok()
                 };
-                let build = norbanner_shell::quick_toggles::windows_build();
-
                 let refresh = || {
-                    let values = norbanner_shell::quick_toggles::read_states(build)
+                    let values = norbanner_shell::quick_toggles::read_states()
                         .into_iter()
                         .collect();
                     let _ = quick_work_tx.send(Work::QuickToggles(values));
@@ -1615,8 +1613,7 @@ impl App {
                                 ToggleKind::Wifi => norbanner_shell::quick_toggles::set_wifi(on),
                                 ToggleKind::Bluetooth => norbanner_shell::quick_toggles::set_bluetooth(on),
                                 ToggleKind::Microphone => norbanner_shell::quick_toggles::set_microphone_on(on),
-                                ToggleKind::Focus => norbanner_shell::quick_toggles::set_focus(on, build),
-                                ToggleKind::WindowsSettings | ToggleKind::Extra => {
+                                ToggleKind::WindowsSettings | ToggleKind::Focus => {
                                     Err("this action does not support a binary state change".to_string())
                                 }
                             };
@@ -3748,6 +3745,20 @@ impl App {
         (!self.screens.is_empty()).then_some(0)
     }
 
+    fn notification_max_scroll(&self) -> usize {
+        let screen = self
+            .pointer_screen()
+            .and_then(|index| self.screens.get(index))
+            .filter(|screen| screen.notifications.wanted)
+            .or_else(|| self.screens.iter().find(|screen| screen.notifications.wanted));
+        let visible = screen.map_or(1, |screen| {
+            let (_, (_, panel), _) =
+                crate::modules::floating_panels::regions(screen.placements.size);
+            crate::modules::floating_panels::notification_visible_rows(panel.h)
+        });
+        self.state.notifications.items.len().saturating_sub(visible)
+    }
+
     fn screen_index(&self, hwnd: isize) -> Option<usize> {
         self.screens.iter().position(|s| s.id() == hwnd)
     }
@@ -4755,7 +4766,7 @@ impl App {
                 self.notification_service.clear();
             }
             Action::NotificationScroll(delta) => {
-                let max_scroll = self.state.notifications.items.len().saturating_sub(1);
+                let max_scroll = self.notification_max_scroll();
                 let next = (self.state.notifications.scroll as i64 + i64::from(delta))
                     .clamp(0, max_scroll as i64);
                 self.state.notifications.scroll = next as usize;
@@ -6751,7 +6762,7 @@ impl App {
                     self.state.notifications.items = items;
                     self.state.notifications.refreshing = false;
                     self.state.notifications.error = None;
-                    let max_scroll = self.state.notifications.items.len().saturating_sub(1);
+                    let max_scroll = self.notification_max_scroll();
                     self.state.notifications.scroll = self.state.notifications.scroll.min(max_scroll);
                     self.mark_all_dirty();
                 }

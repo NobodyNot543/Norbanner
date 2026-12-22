@@ -15,43 +15,86 @@ use crate::{
 
 /// Trigger and panel bounds in logical monitor coordinates.
 pub fn regions(size: (f32, f32)) -> ((Rect, Rect), (Rect, Rect), (Rect, Rect)) {
-    let (w, h) = size;
-    let margin = 18.0;
-    let trigger_w = 42.0;
-    let trigger_h = 34.0;
-    let panel_w = (w - margin * 2.0).min(320.0).max(120.0);
-    let available = (h - margin * 2.0 - trigger_h - 32.0).max(180.0);
-    let quick_h = 330.0_f32.min(available * 0.48);
-    let notice_h = 300.0_f32.min(available * 0.48);
+    let (w, h) = (size.0.max(1.0), size.1.max(1.0));
+    let margin = 18.0_f32.min((w * 0.05).max(1.0)).min((h * 0.05).max(1.0));
+    let content_w = (w - margin * 2.0).max(1.0);
+    let trigger_w = 42.0_f32.min(content_w);
+    let trigger_h = 34.0_f32.min((h - margin * 2.0).max(1.0));
+    let trigger_x = (w - margin - trigger_w).max(0.0);
+    let trigger_y = (h - margin - trigger_h).max(0.0);
+    let quick_trigger = Rect::new(trigger_x, trigger_y, trigger_w, trigger_h);
+    let notice_trigger = Rect::new(trigger_x, margin, trigger_w, trigger_h);
+    let recorder_trigger = Rect::new(margin, trigger_y, trigger_w, trigger_h);
+
+    // Reserve an explicit gap between the top Notification Center and the
+    // bottom Quick Actions trigger. The trigger must remain visible while its
+    // panel is open, and the two panels must never collide on short displays.
+    let panel_top = notice_trigger.bottom() + 8.0;
+    let panel_bottom = (quick_trigger.y - 8.0).max(panel_top);
+    let stack_height = (panel_bottom - panel_top).max(0.0);
+    let stack_gap = 8.0_f32.min(stack_height);
+    let stacked_panel_height = ((stack_height - stack_gap) * 0.5).max(1.0);
+    let quick_h = 330.0_f32.min(stacked_panel_height);
+    let notice_h = 300.0_f32.min(stacked_panel_height);
+
+    // Keep the left recorder separate from the right-aligned panels even on
+    // narrow/portrait monitors; do not create overlapping hit regions.
+    let horizontal_gap = 12.0_f32.min(content_w * 0.1);
+    let recorder_w = 300.0_f32.min(((content_w - horizontal_gap) * 0.5).max(1.0));
+    let panel_w = 320.0_f32.min((content_w - recorder_w - horizontal_gap).max(1.0));
+    let panel_x = (w - margin - panel_w).max(0.0);
+    let recorder_bottom = (recorder_trigger.y - 8.0).max(margin);
+    let recorder_h = 190.0_f32.min((recorder_bottom - margin).max(1.0));
 
     let quick_panel = Rect::new(
-        (w - panel_w - margin).max(margin),
-        (h - quick_h - margin).max(margin),
+        panel_x,
+        (panel_bottom - quick_h).max(panel_top),
         panel_w,
         quick_h,
     );
-    let notice_panel = Rect::new(
-        (w - panel_w - margin).max(margin),
-        margin + trigger_h + 8.0,
-        panel_w,
-        notice_h,
-    );
-    let recorder_w = (w - margin * 2.0).min(300.0).max(120.0);
-    let recorder_h = 190.0_f32.min((h - margin * 2.0 - trigger_h - 8.0).max(120.0));
+    let notice_panel = Rect::new(panel_x, panel_top, panel_w, notice_h);
     let recorder_panel = Rect::new(
         margin,
-        (h - margin - trigger_h - 8.0 - recorder_h).max(margin),
+        (recorder_bottom - recorder_h).max(0.0),
         recorder_w,
         recorder_h,
     );
-    let quick_trigger = Rect::new(w - trigger_w - margin, h - trigger_h - margin, trigger_w, trigger_h);
-    let notice_trigger = Rect::new(w - trigger_w - margin, margin, trigger_w, trigger_h);
-    let recorder_trigger = Rect::new(margin, h - trigger_h - margin, trigger_w, trigger_h);
     (
         (quick_trigger, quick_panel),
         (notice_trigger, notice_panel),
         (recorder_trigger, recorder_panel),
     )
+}
+
+/// Number of notification rows fully available in a panel of this height.
+#[must_use]
+pub fn notification_visible_rows(panel_height: f32) -> usize {
+    let content_height = (panel_height - 43.0 - 19.0 - 8.0).max(16.0);
+    (((content_height + 6.0) / 68.0).floor() as usize).max(1)
+}
+
+/// Clips a floating panel during its reveal/hide animation and clips hit
+/// regions too, so invisible controls cannot receive clicks.
+fn draw_clipped_panel(
+    ui: &mut Ui<'_, '_>,
+    clip: Rect,
+    draw: impl FnOnce(&mut Ui<'_, '_>),
+) {
+    if clip.w < 1.0 || clip.h < 1.0 {
+        return;
+    }
+    ui.p.clip(clip);
+    let first_hit = ui.hits.len();
+    draw(ui);
+    for hit in &mut ui.hits[first_hit..] {
+        let rect = hit.rect;
+        let left = rect.x.max(clip.x);
+        let top = rect.y.max(clip.y);
+        let right = rect.right().min(clip.right());
+        let bottom = rect.bottom().min(clip.bottom());
+        hit.rect = Rect::new(left, top, (right - left).max(0.0), (bottom - top).max(0.0));
+    }
+    ui.p.unclip();
 }
 
 fn draw_tile(
@@ -289,7 +332,7 @@ fn draw_notifications_panel(
                 ui.scroll(content, Action::NotificationScroll(1));
                 let row_h = 62.0;
                 let row_gap = 6.0;
-                let visible = (((content.h + row_gap) / (row_h + row_gap)).floor() as usize).max(1);
+                let visible = notification_visible_rows(rect.h);
                 let start = state.scroll.min(state.items.len().saturating_sub(visible));
                 for (row, item) in state.items.iter().skip(start).take(visible).enumerate() {
                     let y = content.y + row as f32 * (row_h + row_gap);
@@ -429,6 +472,7 @@ pub fn draw(
     recorder_progress: f32,
     size: (f32, f32),
     state: &SystemState,
+    clips: (Rect, Rect, Rect),
 ) {
     let ((quick_trigger, quick_panel), (notice_trigger, notice_panel), (recorder_trigger, recorder_panel)) = regions(size);
     let pal = *ui.pal;
@@ -443,16 +487,27 @@ pub fn draw(
         }
         let (x, y) = rect.center();
         ui.p.icon(glyph, x, y, t.icon.medium, 1.0, pal.on_surface);
-        let label_x = if label_left { rect.x - 66.0 } else { rect.x + rect.w + 6.0 };
+        let preferred_x = if label_left { rect.x - 66.0 } else { rect.x + rect.w + 6.0 };
+        let label_x = preferred_x.clamp(0.0, (size.0 - 60.0).max(0.0));
         ui.p.text(label, Rect::new(label_x, rect.y + 8.0, 60.0, 18.0), subtitle, pal.on_surface_variant);
     };
     trigger(ui, quick_trigger, '⚙', "Quick", true);
     trigger(ui, notice_trigger, '◉', "Alerts", true);
     trigger(ui, recorder_trigger, '●', "Record", false);
 
-    if quick_progress > 0.001 { draw_quick_panel(ui, quick_panel, quick_progress, state); }
-    if notice_progress > 0.001 { draw_notifications_panel(ui, notice_panel, notice_progress, &state.notifications); }
-    if recorder_progress > 0.001 { draw_recorder_panel(ui, recorder_panel, recorder_progress, &state.recorder); }
+    if quick_progress > 0.001 {
+        draw_clipped_panel(ui, clips.0, |ui| draw_quick_panel(ui, quick_panel, quick_progress, state));
+    }
+    if notice_progress > 0.001 {
+        draw_clipped_panel(ui, clips.1, |ui| {
+            draw_notifications_panel(ui, notice_panel, notice_progress, &state.notifications)
+        });
+    }
+    if recorder_progress > 0.001 {
+        draw_clipped_panel(ui, clips.2, |ui| {
+            draw_recorder_panel(ui, recorder_panel, recorder_progress, &state.recorder)
+        });
+    }
 }
 
 #[cfg(test)]
@@ -460,23 +515,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn floating_panels_remain_inside_a_regular_monitor() {
-        let ((quick_trigger, quick), (notice_trigger, notices), (record_trigger, recorder)) = regions((1920.0, 1080.0));
-        for rect in [quick_trigger, quick, notice_trigger, notices, record_trigger, recorder] {
-            assert!(rect.x >= 0.0 && rect.y >= 0.0);
-            assert!(rect.right() <= 1920.0 && rect.bottom() <= 1080.0);
+    fn all_floating_regions_fit_the_monitor_and_triggers_stay_exposed() {
+        for size in [(1920.0, 1080.0), (1280.0, 540.0), (360.0, 240.0)] {
+            let ((quick_trigger, quick), (notice_trigger, notices), (record_trigger, recorder)) =
+                regions(size);
+            for rect in [quick_trigger, quick, notice_trigger, notices, record_trigger, recorder] {
+                assert!(rect.x >= 0.0 && rect.y >= 0.0, "out of bounds: {rect:?} on {size:?}");
+                assert!(rect.right() <= size.0 + 0.01 && rect.bottom() <= size.1 + 0.01,
+                    "out of bounds: {rect:?} on {size:?}");
+            }
+            assert!(quick.bottom() <= quick_trigger.y, "Quick Actions covers its trigger");
+            assert!(notices.y >= notice_trigger.bottom(), "Notification Center covers its trigger");
+            assert!(recorder.bottom() <= record_trigger.y, "Recorder covers its trigger");
+            assert!(notices.bottom() <= quick.y, "top and bottom panels overlap");
+            assert!(recorder.right() + 8.0 <= quick.x, "left and right panels overlap");
         }
     }
 
     #[test]
-    fn panels_do_not_overlap_on_short_monitors() {
-        let ((_, quick), (_, notices), (_, recorder)) = regions((1280.0, 540.0));
-        assert!(notices.bottom() <= quick.y);
-        assert!(recorder.right() < quick.x);
-        assert!(recorder.bottom() < recorder_trigger_top(540.0));
-    }
-
-    fn recorder_trigger_top(height: f32) -> f32 {
-        height - 18.0 - 34.0
+    fn notification_visible_rows_never_returns_zero() {
+        assert_eq!(notification_visible_rows(0.0), 1);
+        assert!(notification_visible_rows(300.0) >= 2);
     }
 }

@@ -1633,6 +1633,11 @@ impl Screen {
                 recorder_progress,
                 placements.size,
                 state,
+                (
+                    placements.quick_actions.clip,
+                    placements.notifications.clip,
+                    placements.recorder.clip,
+                ),
             );
             if let Some(overlay) = state.overlay {
                 let (w, h) = placements.size;
