@@ -110,7 +110,7 @@ fn draw_toggle(
     kind: ToggleKind,
     glyph: char,
     label: &str,
-    _state: &SystemState,
+    state: &SystemState,
 ) {
     let view = state.quick_toggles.view(kind);
     let (status, active, enabled) = if view.busy {
@@ -509,11 +509,13 @@ mod tests {
                 assert!(rect.right() <= size.0 + 0.01 && rect.bottom() <= size.1 + 0.01,
                     "out of bounds: {rect:?} on {size:?}");
             }
-            assert!(notices.y >= notice_trigger.bottom(), "Notification Center covers its trigger");
-            assert!(recorder.y >= record_trigger.bottom(), "Recorder covers its trigger");
-            assert!(quick.bottom() <= quick_trigger.y, "Quick Actions covers its trigger");
-            assert!(notices.bottom() <= record_trigger.y, "Notification Center overlaps recorder trigger");
-            assert!(recorder.bottom() <= quick.y, "Recorder must sit above Quick Actions");
+            assert!((notice_trigger.x - (size.0 - 4.0)).abs() < 0.01, "notification trigger must be a narrow edge zone");
+            assert!((record_trigger.x - (size.0 - 4.0)).abs() < 0.01, "recorder trigger must be a narrow edge zone");
+            assert!((quick_trigger.x - (size.0 - 4.0)).abs() < 0.01, "quick trigger must be a narrow edge zone");
+            assert!(notice_trigger.w <= 4.0 && record_trigger.w <= 4.0 && quick_trigger.w <= 4.0,
+                "edge zones must remain unobtrusive");
+            assert!(notices.bottom() < recorder.y && recorder.bottom() < quick.y,
+                "panels must be stacked Notification, Recorder, Quick Actions");
             assert!((quick.x - recorder.x).abs() < 0.01 && (recorder.x - notices.x).abs() < 0.01,
                 "all panels must share one right-aligned column");
         }
