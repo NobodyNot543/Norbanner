@@ -208,6 +208,7 @@ fn draw_action_button(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_quick_toggle(
     ui: &mut Ui<'_, '_>,
     palette: &Palette,
@@ -254,6 +255,7 @@ fn draw_quick_toggle(
         palette.on_surface_variant,
     );
 }
+
 fn draw_corner_surface(
     ui: &mut Ui<'_, '_>,
     rect: Rect,
