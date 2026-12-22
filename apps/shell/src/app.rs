@@ -7463,10 +7463,26 @@ impl App {
             // The generous hide delay prevents flicker while moving into controls.
             let open_delay = Duration::from_millis(260);
             let hide_delay = Duration::from_millis(700);
+            // A transient Volume OSD takes precedence over a corner panel
+            // when their visible bounds intersect. Without this guard the OSD
+            // can be hidden behind a panel attached to the same frame edge.
+            let osd_occludes_quick = screen.osd.wanted
+                && p.osd_open.x < quick_panel.right()
+                && p.osd_open.right() > quick_panel.x
+                && p.osd_open.y < quick_panel.bottom()
+                && p.osd_open.bottom() > quick_panel.y;
+            let osd_occludes_notifications = screen.osd.wanted
+                && p.osd_open.x < notice_panel.right()
+                && p.osd_open.right() > notice_panel.x
+                && p.osd_open.y < notice_panel.bottom()
+                && p.osd_open.bottom() > notice_panel.y;
+
             // Never open a drawer while the user is dragging a scrollbar,
             // selecting text, or holding a control on the desktop.
-            if !mouse_button_held() {
-                let point = pointer.unwrap_or((-1.0, -1.0));
+            let point = pointer.unwrap_or((-1.0, -1.0));
+            if osd_occludes_quick {
+                screen.quick_activation.close();
+            } else if !mouse_button_held() {
                 if config.control_center.enabled {
                     screen.quick_activation.update(
                         point,
@@ -7479,6 +7495,10 @@ impl App {
                 } else {
                     screen.quick_activation.close();
                 }
+            }
+            if osd_occludes_notifications {
+                screen.notification_activation.close();
+            } else if !mouse_button_held() {
                 screen.notification_activation.update(
                     point,
                     notice_trigger,
