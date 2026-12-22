@@ -34,7 +34,7 @@ pub fn regions(
     let left = corner.ends_with("Left");
     let top = corner.starts_with("top");
     let panel_w = 420.0_f32.min(inner.w.max(1.0));
-    let panel_h = 430.0_f32.min(inner.h.max(1.0));
+    let panel_h = 390.0_f32.min(inner.h.max(1.0));
     let offset_x = config.offset_x.max(0.0);
     let offset_y = config.offset_y.max(0.0);
     let x = if left {
@@ -135,14 +135,14 @@ fn draw_tile(
 ) {
     let pal = *palette;
     let t = *ui.t;
-    let radius = 12.0;
+    let radius = 10.0;
     let background = if active {
         pal.primary.with_alpha(0.14)
     } else {
-        pal.surface_container
+        ui.layer
     };
     ui.p.rect(rect, radius, background);
-    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.42));
+    ui.p.outline(rect, radius, 1.0, pal.outline_variant.fade(0.30));
     if enabled {
         let _ = ui.button(rect, radius, pal.primary, action);
     }
@@ -429,8 +429,8 @@ fn draw_control_center(
                 button_w,
                 34.0,
             );
-            ui.p.rect(button, 11.0, pal.surface_container);
-            ui.p.outline(button, 11.0, 1.0, pal.outline_variant.fade(0.42));
+            ui.p.rect(button, 9.0, ui.layer);
+            ui.p.outline(button, 9.0, 1.0, pal.outline_variant.fade(0.30));
             let _ = ui.button(
                 button,
                 11.0,
@@ -466,8 +466,8 @@ fn draw_control_center(
                 button_w,
                 34.0,
             );
-            ui.p.rect(button, 11.0, pal.surface_container);
-            ui.p.outline(button, 11.0, 1.0, pal.outline_variant.fade(0.42));
+            ui.p.rect(button, 9.0, ui.layer);
+            ui.p.outline(button, 9.0, 1.0, pal.outline_variant.fade(0.30));
             let _ = ui.button(
                 button,
                 11.0,
@@ -552,25 +552,25 @@ fn draw_control_center(
         } else {
             pal.surface_container
         };
-        ui.p.rect(rect, 15.0, fill);
+        ui.p.rect(rect, 13.0, fill);
         ui.p.outline(
             rect,
-            15.0,
+            13.0,
             1.0,
             if active {
-                pal.primary.with_alpha(0.52)
+                pal.primary.with_alpha(0.48)
             } else {
-                pal.outline_variant.fade(0.38)
+                pal.outline_variant.fade(0.28)
             },
         );
         if !view.busy && !matches!(view.value, ToggleValue::Unavailable) {
-            let _ = ui.button(rect, 15.0, pal.primary, Action::QuickToggle(kind));
+            let _ = ui.button(rect, 13.0, pal.primary, Action::QuickToggle(kind));
         }
         ui.p.icon(
             glyph,
             rect.x + rect.w * 0.5,
             rect.y + 19.0,
-            19.0,
+            18.0,
             0.0,
             if active {
                 pal.primary
@@ -580,8 +580,8 @@ fn draw_control_center(
         );
         ui.p.text(
             label,
-            Rect::new(rect.x + 2.0, rect.y + 32.0, rect.w - 4.0, 12.0),
-            TextStyle::new(t.font.small * 0.62).weight(600.0),
+            Rect::new(rect.x + 3.0, rect.y + 31.0, rect.w - 6.0, 14.0),
+            TextStyle::new(t.font.small * 0.70).weight(600.0),
             pal.on_surface_variant,
         );
     }
@@ -609,11 +609,11 @@ fn draw_notification_item(
 ) {
     let pal = *ui.pal;
     let t = *ui.t;
-    ui.p.rect(rect, 8.0, pal.surface_container);
-    ui.p.outline(rect, 8.0, 1.0, pal.outline_variant.fade(0.42));
+    ui.p.rect(rect, 8.0, ui.layer);
+    ui.p.outline(rect, 8.0, 1.0, pal.outline_variant.fade(0.30));
 
     let pad = 8.0;
-    let app_width = (rect.w - 48.0).max(1.0);
+    let app_width = (rect.w - 66.0).max(1.0);
     ui.p.text(
         &item.application,
         Rect::new(rect.x + pad, rect.y + 5.0, app_width, 13.0),
@@ -622,9 +622,9 @@ fn draw_notification_item(
     );
     ui.p.text(
         &notification_age(item.created_unix_seconds),
-        Rect::new(rect.right() - 42.0, rect.y + 5.0, 34.0, 13.0),
+        Rect::new(rect.right() - 56.0, rect.y + 5.0, 48.0, 13.0),
         TextStyle::new(t.font.small * 0.72),
-        pal.outline,
+        pal.on_surface_variant,
     );
     ui.p.text(
         &item.title,
@@ -955,8 +955,10 @@ mod tests {
     fn control_center_supports_each_corner() {
         let size = (1600.0, 900.0);
         for corner in ["topLeft", "topRight", "bottomLeft", "bottomRight"] {
-            let mut config = norbanner_config::ControlCenter::default();
-            config.corner = corner.into();
+            let config = norbanner_config::ControlCenter {
+                corner: corner.into(),
+                ..norbanner_config::ControlCenter::default()
+            };
             let ((_, panel), _, _) = regions(
                 size,
                 Rect::new(8.0, 8.0, (size.0 - 16.0).max(0.0), (size.1 - 16.0).max(0.0)),
