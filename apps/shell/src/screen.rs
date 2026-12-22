@@ -1281,7 +1281,6 @@ impl Screen {
             self.placements.folder,
             self.placements.quick_actions,
             self.placements.notifications,
-            self.placements.recorder,
         ]
         .iter()
         .filter_map(|p| p.blob)
@@ -1458,7 +1457,6 @@ impl Screen {
             .or_else(|| self.desk_ghost.clone());
         let quick_progress = self.quick_actions.progress(now);
         let notifications_progress = self.notifications.progress(now);
-        let recorder_progress = self.recorder.progress(now);
         let only = in_parts.then_some(parts.as_slice());
         gpu.frame(&mut self.surface, &blob_scene, 96.0 * s, only, |p| {
             p.glass = glass;
