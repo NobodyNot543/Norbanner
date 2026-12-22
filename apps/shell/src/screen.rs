@@ -720,14 +720,10 @@ impl Screen {
 
     /// Whether the pointer at logical `(x, y)` belongs to the shell.
     pub fn owns(&self, x: f32, y: f32) -> bool {
-        // The intro or the Game Over covers the whole screen.
-        let ((quick_trigger, _), (notice_trigger, _)) =
-            crate::modules::floating_panels::regions(self.placements.size);
-        self.covered
-            || self.scene.contains(x, y)
-            || quick_trigger.contains((x, y))
-            || notice_trigger.contains((x, y))
-            || self.hits.iter().any(|h| h.rect.contains(x, y))
+        // The intro or the Game Over covers the whole screen. Floating
+        // panel triggers are observed by the existing raw-pointer watcher:
+        // they deliberately remain click-through and never take focus.
+        self.covered || self.scene.contains(x, y) || self.hits.iter().any(|h| h.rect.contains(x, y))
     }
 
     /// Lets the mouse through everywhere except where the shell is.
