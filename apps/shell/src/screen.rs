@@ -1253,12 +1253,7 @@ impl Screen {
                 self.notifications.progress(now),
                 floating_radius,
             ),
-            recorder: floating_placement_from_corner(
-                quick_panel,
-                self.quick_actions.progress(now),
-                floating_radius,
-                &config.control_center.corner,
-            ),
+            recorder: Placement::default(),
             dashboard_open: match Edge::from(config.dashboard.side) {
                 Edge::Top => Rect::new(center_x - dw / 2.0, inner.y, dw, dh),
                 Edge::Bottom => Rect::new(center_x - dw / 2.0, inner.bottom() - dh, dw, dh),
