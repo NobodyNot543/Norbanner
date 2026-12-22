@@ -6,6 +6,68 @@ copies the section of the version being published into the GitHub release.
 Cada versión lista sus cambios en inglés y en español. El flujo de publicación
 copia la sección de la versión que se publica a la release de GitHub.
 
+## [0.2.22]
+
+### English
+
+- **Widgets placed freely**: turn on *Let widgets overlap* in the desktop's right-click menu and widgets stay where you drop them, touching or on top of each other, instead of moving to the nearest free place. Right-click a widget that overlaps another for *Bring to front* or *Send to back*. A tilted widget keeps its tilt when you move it. Off by default, so nothing changes until you turn it on.
+- **Animated GIF logo in the bar**: an animated GIF logo now moves in the bar too, not only in the Settings preview. It pauses when the bar is hidden or an app is full screen, and a GIF that is too big or too long stays still as before.
+- **Claude Code plan quota in the Claude widget**: the Claude Code widget can also show the use of the 5-hour and weekly windows of your plan, one row per window with a progress bar, the percentage and the time left until it resets. Claude Code feeds it through `norbanner --claude-status` set as its status line; without that data the widget looks as before.
+- **Claude Code plan quota in the bar**: a new optional bar item, named Claude Code in Settings, shows the Claude Code icon with the window and its percentage (for example `7d 27%`), with a thin progress line. It hides when there is no recent quota data.
+
+### Español
+
+- **Widgets donde quieras**: activa *Permitir superponer widgets* en el menú del clic derecho del escritorio y los widgets se quedan donde los sueltas, juntos o uno encima de otro, en vez de irse al hueco libre más cercano. Con clic derecho en un widget que se monta sobre otro tienes *Traer al frente* y *Enviar atrás*. Un widget inclinado conserva su inclinación al moverlo. Viene apagado, así que nada cambia hasta que lo actives.
+- **Logo en GIF animado en la barra**: un logo en GIF animado ahora se mueve también en la barra, no solo en la vista previa de Ajustes. Se pausa cuando la barra está oculta o hay una app a pantalla completa, y un GIF demasiado grande o demasiado largo sigue quieto, como antes.
+- **La cuota del plan de Claude Code en el widget de Claude**: el widget de Claude Code también puede mostrar el uso de las ventanas de 5 horas y semanal de tu plan, una fila por ventana con su barra de progreso, el porcentaje y el tiempo que falta para que se reinicie. Claude Code se lo da mediante `norbanner --claude-status` puesto como su línea de estado; sin esos datos el widget se ve como antes.
+- **La cuota del plan de Claude Code en la barra**: un nuevo elemento opcional de la barra, llamado Claude Code en Ajustes, muestra el icono de Claude Code con la ventana y su porcentaje (por ejemplo `7d 27%`), con una línea fina de progreso. Se oculta cuando no hay datos recientes de la cuota.
+
+## [0.2.21]
+
+### English
+
+- **The dashboard always shows everything**: the Dashboard sections switches are gone. The top panel has a single page that already holds the profile, date, calendar, performance, weather and media, so all of it shows again, also for anyone who had turned a section off.
+
+### Español
+
+- **El panel siempre muestra todo**: se quitan los interruptores de Secciones del panel. El panel de arriba tiene una sola página que ya contiene el perfil, la fecha, el calendario, el rendimiento, el tiempo y la multimedia, así que todo vuelve a verse, también para quien había apagado alguna sección.
+
+## [0.2.20]
+
+### English
+
+- **Closing a background app no longer loses your work**: if the app is asking whether to save, or still shows a window, Norbanner leaves it open instead of ending it after three seconds. The End task warning now says that all of the app's windows close.
+- **Drag to the Recycle Bin**: icons dropped on the Recycle Bin of Norbanner's desktop go to it. Windows asks first only about what does not fit and would be deleted for good.
+- **Rename from the desktop**: Rename in an icon's menu now lets you type the new name, instead of opening Properties. The file keeps its type and its place.
+- **No more hidden Store apps in the bar**: apps from the Microsoft Store that Windows keeps suspended, with no window to show, no longer appear as open.
+
+### Español
+
+- **Cerrar una app en segundo plano ya no pierde tu trabajo**: si la app está preguntando si guardas, o aún muestra una ventana, Norbanner la deja abierta en vez de cerrarla a la fuerza a los tres segundos. El aviso de Finalizar tarea dice ahora que se cierran todas las ventanas de la app.
+- **Arrastra a la Papelera**: los iconos que sueltas en la Papelera del escritorio de Norbanner van a ella. Windows solo pregunta antes por lo que no cabe y se borraría para siempre.
+- **Cambia nombres desde el escritorio**: Renombrar, en el menú de un icono, ahora te deja escribir el nombre nuevo en vez de abrir Propiedades. El archivo conserva su tipo y su sitio.
+- **Sin apps ocultas de la Tienda en la barra**: las apps de Microsoft Store que Windows mantiene suspendidas, sin ventana que mostrar, ya no aparecen como abiertas.
+
+## [0.2.19]
+
+### English
+
+- **A bar on the top or bottom no longer crowds**: the clock and the keyboard-layout text now get the space they need, so the seconds no longer touch the volume icon and the layout text is no longer squeezed between the microphone and Wi-Fi.
+- **A bar size of its own**: the Bar size setting lets you set the bar from 70 to 150 %, like the dashboard's Size. It changes only the bar, applies live and moves the reserved screen space with it; the rest keeps the global scale.
+- **Dashboard sections that really hide**: the switches in Dashboard sections now show and hide the Dashboard, Media, Performance and Weather cards, and the dashboard resizes to fit; at least one always stays. The Workspaces and Terminal switches are gone, since those parts no longer exist.
+- **Windows and player together in a playing app's card**: hovering a bar app with several windows while it plays or has paused audio or video now shows the window pictures as usual, with the player below them. Each window row has its own close button. With the player, the card lists up to 5 windows instead of 6.
+- **Rounding reaches more corners**: Scale → Rounding now also rounds the desktop edit panel, the control centre, the right-click menu, the category fences and the widget selection glow. At 100 % nothing changes, and the frame's corners keep their own Corner rounding setting under Frame.
+- **Card opacity works with a wallpaper**: with transparency on, the Card opacity setting under Transparency now applies to the cards, low values included. With transparency off and liquid glass, nothing changes.
+
+### Español
+
+- **La barra arriba o abajo ya no se amontona**: el reloj y el idioma del teclado tienen ahora el espacio que necesitan, así que los segundos ya no tocan el icono del volumen y el texto del teclado no queda apretado entre el micrófono y el Wi-Fi.
+- **Un tamaño propio para la barra**: el ajuste «Tamaño de la barra» permite elegirlo del 70 al 150 %, igual que «Tamaño» del panel. Solo cambia la barra, se aplica al instante y mueve con ella el espacio reservado en la pantalla; lo demás sigue con la escala general.
+- **Las secciones del panel se ocultan de verdad**: los interruptores de «Secciones del panel» muestran y ocultan las tarjetas de Panel, Multimedia, Rendimiento y Tiempo, y el panel se ajusta al tamaño; siempre queda al menos una. Se han quitado los interruptores de «Espacios» y «Terminal», porque esas partes ya no existen.
+- **Ventanas y reproductor juntos en la tarjeta de una app que suena**: al pasar el ratón por una app de la barra con varias ventanas mientras reproduce o tiene en pausa audio o vídeo, la tarjeta muestra las imágenes de las ventanas como siempre, con el reproductor debajo. Cada fila de ventana tiene su propio botón de cerrar. Con el reproductor, la tarjeta lista hasta 5 ventanas en lugar de 6.
+- **El redondeo llega a más esquinas**: Escala → Redondeo ahora también redondea el panel de edición del escritorio, el centro de control, el menú del clic derecho, las vallas de categorías y el brillo al seleccionar un widget. Al 100 % no cambia nada, y las esquinas del marco mantienen su propio ajuste, «Redondeo de esquinas», en «Marco».
+- **La opacidad de las tarjetas funciona con un fondo de pantalla**: con la transparencia activada, la opción «Opacidad de las tarjetas» en «Transparencia» ya se aplica a las tarjetas, también con valores bajos. Con la transparencia desactivada y con el cristal líquido no cambia nada.
+
 ## [0.2.18]
 
 ### English

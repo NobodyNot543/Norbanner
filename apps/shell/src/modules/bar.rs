@@ -9,8 +9,9 @@
 
 use std::time::Instant;
 
+use norbanner_config::Config;
 use norbanner_core::{
-    anim::{Anim, Curve},
+    anim::{Anim, Curve, logo_key},
     geom::Rect,
 };
 use norbanner_shell::status::Network;
@@ -46,6 +47,8 @@ pub struct BarState {
     /// The power button (the user's picture) last frame, for the session
     /// bubble.
     pub power: Option<Rect>,
+    /// The logo last frame, which an animated GIF redraws as it moves.
+    pub logo: Option<Rect>,
     /// The app folders' tiles last frame (with each folder's place), and
     /// the + that makes one.
     pub folder_tiles: Vec<(Rect, usize)>,
@@ -76,6 +79,7 @@ impl Default for BarState {
             keyboard: None,
             battery: None,
             power: None,
+            logo: None,
             folder_tiles: Vec::new(),
             add_folder: None,
             folder_open: None,
@@ -95,6 +99,13 @@ pub fn width(ui_inner: f32, border: f32, padding_small: f32) -> f32 {
     ui_inner + padding_small.max(border) * 2.0
 }
 
+/// The bar's full width on a screen Windows scales by `screen_scale`, at
+/// the user's size for it.
+pub fn width_for(config: &Config, screen_scale: f32) -> f32 {
+    let t = crate::tokens::Tokens::for_bar(config, screen_scale);
+    width(t.bar_inner, config.border.thickness, t.padding.small)
+}
+
 enum Entry {
     Logo,
     Workspaces,
@@ -102,6 +113,7 @@ enum Entry {
     ActiveWindow,
     Tray,
     Weather,
+    ClaudeQuota,
     Clock,
     StatusIcons,
     Power,
@@ -116,6 +128,7 @@ fn entry(id: &str) -> Option<Entry> {
         "activeWindow" => Entry::ActiveWindow,
         "tray" => Entry::Tray,
         "weather" => Entry::Weather,
+        "claudeQuota" => Entry::ClaudeQuota,
         "clock" => Entry::Clock,
         "statusIcons" => Entry::StatusIcons,
         "power" => Entry::Power,
@@ -216,6 +229,31 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     } else {
         0.0
     };
+    let quota = match &ui.state.claude_quota {
+        Some(quota) if entries.iter().any(|e| matches!(e, Entry::ClaudeQuota)) => quota.bar_rows(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs() as i64),
+        ),
+        _ => Vec::new(),
+    };
+    let quota_widths: Vec<f32> = quota
+        .iter()
+        .map(|(name, percent, _)| {
+            if vertical {
+                0.0
+            } else {
+                ui.p.measure(&quota_label(name, percent), quota_style(&t)).0
+            }
+        })
+        .collect();
+    let quota_len = quota_length(&t, vertical, &quota_widths);
+    let clock_len = if !vertical && entries.iter().any(|e| matches!(e, Entry::Clock)) {
+        clock_length(ui)
+    } else {
+        0.0
+    };
+    let keyboard_w = if vertical { 0.0 } else { keyboard_width(ui) };
     let spacing = t.spacing.medium;
     let centered = ui.config.bar.centered;
     let v_padding = t.padding.large;
@@ -237,8 +275,13 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
                 Entry::Workspaces => Some(workspaces_height(ui, &apps, fit)),
                 Entry::Tray => Some(if fit.no_tray { 0.0 } else { inner * 0.6 }),
                 Entry::Weather => Some(weather_len),
-                Entry::Clock => Some(clock_height(ui, fit)),
-                Entry::StatusIcons => Some(status_height(ui, along)),
+                Entry::ClaudeQuota => Some(quota_len),
+                Entry::Clock => Some(if vertical {
+                    clock_height(ui, fit)
+                } else {
+                    clock_len
+                }),
+                Entry::StatusIcons => Some(status_height(ui, along, keyboard_w)),
                 Entry::Power => Some(inner),
             })
             .collect()
@@ -341,13 +384,17 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
     state.keyboard = None;
     state.battery = None;
     state.power = None;
+    state.logo = None;
     // The items sit in the frame itself, whole or gathered in the middle:
     // the bar is one with it, with no pane, edge or island of its own.
     for (entry, slot) in entries.iter().zip(&slots) {
         let Some(slot) = *slot else { continue };
         let rect = along.rect(slot, (cross, inner));
         match entry {
-            Entry::Logo => logo(ui, rect),
+            Entry::Logo => {
+                state.logo = Some(rect);
+                logo(ui, rect);
+            }
             Entry::Workspaces => {
                 workspaces(ui, rect, state, &apps, fit, along, monitor);
             }
@@ -358,8 +405,9 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
                 tray(ui, rect);
             }
             Entry::Weather => super::weather::chip(ui, rect, vertical),
+            Entry::ClaudeQuota => claude_quota(ui, rect, &quota, &quota_widths, along),
             Entry::Clock => clock(ui, rect, fit, along),
-            Entry::StatusIcons => status_icons(ui, rect, state, along),
+            Entry::StatusIcons => status_icons(ui, rect, state, along, keyboard_w),
             Entry::Power => {
                 state.power = Some(rect);
                 power_button(ui, rect);
@@ -583,6 +631,102 @@ fn music(ui: &mut Ui, rect: Rect, along: Along) {
 
 static EQ_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
+const QUOTA_LINE: f32 = 3.0;
+const QUOTA_SLACK: f32 = 8.0;
+
+fn quota_style(t: &crate::tokens::Tokens) -> TextStyle {
+    TextStyle::new(t.font.small * 0.85).weight(700.0).center()
+}
+
+fn quota_text_line(t: &crate::tokens::Tokens) -> f32 {
+    t.font.small * 1.3
+}
+
+fn quota_label(name: &str, percent: &str) -> String {
+    format!("{name} {percent}")
+}
+
+fn quota_items(t: &crate::tokens::Tokens, vertical: bool, widths: &[f32]) -> Vec<Item> {
+    let stacked = quota_text_line(t) * 2.0 + QUOTA_LINE;
+    std::iter::once(t.icon.small)
+        .chain(
+            widths
+                .iter()
+                .map(|&w| if vertical { stacked } else { w + QUOTA_SLACK }),
+        )
+        .map(Item::fixed)
+        .collect()
+}
+
+fn quota_length(t: &crate::tokens::Tokens, vertical: bool, widths: &[f32]) -> f32 {
+    if widths.is_empty() {
+        return 0.0;
+    }
+    layout::needed(&quota_items(t, vertical, widths), t.spacing.small) + t.padding.small * 2.0
+}
+
+/// Claude Code's plan quota: its icon, then each window's name and percent
+/// (`7d 27%` along a top or bottom bar, stacked on a side bar) over a thin
+/// line filled as far as the window is used.
+fn claude_quota(
+    ui: &mut Ui,
+    rect: Rect,
+    quota: &[(&str, String, f32)],
+    widths: &[f32],
+    along: Along,
+) {
+    let t = *ui.t;
+    let pal = *ui.pal;
+    let (a, _) = accents(ui);
+    let vertical = along == Along::Vertical;
+    let style = quota_style(&t);
+    let line = quota_text_line(&t);
+    let (start, length) = along.span(rect);
+    let slots = layout::flex(
+        &quota_items(&t, vertical, widths),
+        start + t.padding.small,
+        length - t.padding.small * 2.0,
+        t.spacing.small,
+        Justify::Start,
+    );
+    let mut cells = slots
+        .into_iter()
+        .flatten()
+        .map(|slot| along.rect(slot, along.cross(rect)));
+    if let Some(icon) = cells.next() {
+        let (cx, cy) = icon.center();
+        ui.p.icon(icons::TERMINAL, cx, cy, t.icon.small, 1.0, a);
+    }
+    for (cell, (name, percent, used)) in cells.zip(quota) {
+        let words = if vertical {
+            vec![
+                (name.to_string(), pal.on_surface_variant),
+                (percent.clone(), pal.on_surface),
+            ]
+        } else {
+            vec![(quota_label(name, percent), pal.on_surface)]
+        };
+        let below = line * words.len() as f32;
+        let top = cell.center().1 - (below + QUOTA_LINE) / 2.0;
+        for (n, (text, colour)) in words.iter().enumerate() {
+            let at = Rect::new(cell.x, top + line * n as f32, cell.w, line);
+            ui.p.text(text, at, style, *colour);
+        }
+        let w = if vertical {
+            cell.w * 0.6
+        } else {
+            cell.w - QUOTA_SLACK
+        };
+        let track = Rect::new(cell.center().0 - w / 2.0, top + below, w, QUOTA_LINE);
+        ui.p.rect(track, QUOTA_LINE / 2.0, pal.on_surface.with_alpha(0.12));
+        ui.p.rect(
+            Rect::new(track.x, track.y, w * used, QUOTA_LINE),
+            QUOTA_LINE / 2.0,
+            pal.primary,
+        );
+    }
+}
+
 /// The logo, on its own (no background): the image set in `bar.logo`, or
 /// Norbanner's. It grows a little under the pointer. Click: the launcher.
 fn logo(ui: &mut Ui, rect: Rect) {
@@ -590,8 +734,11 @@ fn logo(ui: &mut Ui, rect: Rect) {
     ui.click(rect, Action::ToggleLauncher);
     let side = rect.w.min(rect.h) * if hovered { 0.92 } else { 0.82 };
     let image = rect.centered(side, side);
-    if let Some(logo) = ui.state.logo.clone() {
-        ui.p.image_fit(image_key(&format!("logo:{}", logo.width)), &logo, image);
+    if let Some((n, logo)) = ui.state.logo.clone() {
+        let (i, _) = logo.frame(ui.now);
+        if let Some(frame) = logo.frames.get(i) {
+            ui.p.image_fit(image_key(&logo_key(n, i)), frame, image);
+        }
     } else {
         let (cx, cy) = rect.center();
         let colour = ui.pal.primary;
@@ -1127,16 +1274,96 @@ fn clock_height(ui: &Ui, fit: Fit) -> f32 {
 /// The weight of the bar clock's digits, hours and minutes alike.
 const CLOCK_WEIGHT: f32 = 650.0;
 
+enum ClockPiece {
+    Text {
+        text: String,
+        style: TextStyle,
+        line: f32,
+        colour: Color,
+    },
+    Dots,
+}
+
+fn clock_pieces(ui: &Ui, weekday: bool, along: Along) -> Vec<ClockPiece> {
+    let t = ui.t;
+    let pal = ui.pal;
+    let (hour_colour, _) = accents(ui);
+    let c = &ui.config.bar.clock;
+    let clock = ui.state.clock;
+    let mut pieces = Vec::new();
+    if weekday && c.show_icon && matches!(along, Along::Vertical) {
+        let day = crate::state::format_date(clock.year, clock.month, clock.day, "ddd")
+            .trim_end_matches('.')
+            .to_uppercase();
+        pieces.push(ClockPiece::Text {
+            text: day.chars().take(3).collect(),
+            style: TextStyle::new(t.font.small * 0.85).weight(700.0).center(),
+            line: t.font.small * 1.25,
+            colour: hour_colour,
+        });
+    }
+    if c.show_date {
+        pieces.push(ClockPiece::Text {
+            text: clock.day.to_string(),
+            style: TextStyle::new(t.font.normal).weight(500.0).center(),
+            line: t.font.normal * 1.4,
+            colour: pal.on_surface_variant,
+        });
+    }
+    let twelve = ui.config.services.use_twelve_hour_clock;
+    let size = t.font.large * 1.0;
+    pieces.push(ClockPiece::Text {
+        text: clock.hour_text(twelve),
+        style: TextStyle::new(size).weight(CLOCK_WEIGHT).center(),
+        line: digit_line(t),
+        colour: hour_colour,
+    });
+    pieces.push(ClockPiece::Dots);
+    pieces.push(ClockPiece::Text {
+        text: format!("{:02}", clock.minute),
+        style: TextStyle::new(size).weight(CLOCK_WEIGHT).center(),
+        line: digit_line(t),
+        colour: pal.on_surface,
+    });
+    if c.show_seconds {
+        pieces.push(ClockPiece::Text {
+            text: format!("{:02}", clock.second),
+            style: TextStyle::new(t.font.normal).center(),
+            line: t.font.normal * 1.2,
+            colour: pal.on_surface_variant,
+        });
+    }
+    pieces
+}
+
+fn clock_piece_length(ui: &mut Ui, piece: &ClockPiece, along: Along) -> f32 {
+    let (text, style, line) = match piece {
+        ClockPiece::Text {
+            text, style, line, ..
+        } => (text, *style, *line),
+        ClockPiece::Dots => return ui.t.spacing.extra_small,
+    };
+    let (tw, _) = ui.p.measure(text, style);
+    match along {
+        Along::Vertical => line,
+        Along::Horizontal => tw.max(line) + 8.0,
+    }
+}
+
+fn clock_length(ui: &mut Ui) -> f32 {
+    let pieces = clock_pieces(ui, false, Along::Horizontal);
+    let len: f32 = pieces
+        .iter()
+        .map(|piece| clock_piece_length(ui, piece, Along::Horizontal))
+        .sum();
+    ui.t.padding.small * 2.0 + len
+}
+
 fn clock(ui: &mut Ui, rect: Rect, fit: Fit, along: Along) {
     let t = *ui.t;
     let pal = *ui.pal;
-    // Two plain colours that both read on the bar: the hours in the main
-    // colour, the minutes in the text's. A gradient between two accents
-    // faded the hours into the bar when one of them was dark.
     let (hour_colour, _) = accents(ui);
     let minute_colour = pal.on_surface;
-    let c = ui.config.bar.clock.clone();
-    let clock = ui.state.clock;
     ui.button(
         rect,
         t.rounding.large,
@@ -1153,90 +1380,30 @@ fn clock(ui: &mut Ui, rect: Rect, fit: Fit, along: Along) {
         *pos += len;
         r
     };
-    // A text piece's length along the bar: its line on a side bar, its
-    // measured width (with slack, or the text is ellipsised) on a top or
-    // bottom one.
-    let fit_len = |measured: f32, line: f32| match along {
-        Along::Vertical => line,
-        Along::Horizontal => measured.max(line) + 8.0,
-    };
-    // Weekday, date and seconds only on a side bar: a horizontal one shows
-    // the compact hour and minute.
-    let stacked = matches!(along, Along::Vertical);
-    if stacked && c.show_icon && !fit.no_weekday {
-        let h = t.font.small * 1.25;
-        let day = crate::state::format_date(clock.year, clock.month, clock.day, "ddd")
-            .trim_end_matches('.')
-            .to_uppercase();
-        let short: String = day.chars().take(3).collect();
-        let style = TextStyle::new(t.font.small * 0.85).weight(700.0).center();
-        let (tw, _) = ui.p.measure(&short, style);
-        ui.p.text(
-            &short,
-            segment(&mut pos, fit_len(tw, h)),
-            style,
-            hour_colour,
-        );
-    }
-    if c.show_date {
-        let h = t.font.normal * 1.4;
-        let date = clock.day.to_string();
-        let style = TextStyle::new(t.font.normal).weight(500.0).center();
-        let (tw, _) = ui.p.measure(&date, style);
-        ui.p.text(
-            &date,
-            segment(&mut pos, fit_len(tw, h)),
-            style,
-            pal.on_surface_variant,
-        );
-    }
-    // Hours and minutes in one weight, each in its own colour, with two
-    // dots between: a heavy hour beside a thin minute looked like two clocks.
-    let line = digit_line(&t);
-    let twelve = ui.config.services.use_twelve_hour_clock;
-    let size = t.font.large * 1.0;
-    let hours = clock.hour_text(twelve);
-    let style = TextStyle::new(size).weight(CLOCK_WEIGHT).center();
-    let (tw, _) = ui.p.measure(&hours, style);
-    ui.p.text(
-        &hours,
-        segment(&mut pos, fit_len(tw, line)),
-        style,
-        hour_colour,
-    );
-    let dots = segment(&mut pos, t.spacing.extra_small);
     let (cx, cy) = rect.center();
-    match along {
-        Along::Vertical => {
-            let dot_y = dots.y + dots.h / 2.0;
-            ui.p.circle(cx - 4.0, dot_y, 1.8, hour_colour);
-            ui.p.circle(cx + 4.0, dot_y, 1.8, minute_colour);
+    for piece in clock_pieces(ui, !fit.no_weekday, along) {
+        let len = clock_piece_length(ui, &piece, along);
+        let slot = segment(&mut pos, len);
+        match piece {
+            ClockPiece::Text {
+                text,
+                style,
+                colour,
+                ..
+            } => ui.p.text(&text, slot, style, colour),
+            ClockPiece::Dots => match along {
+                Along::Vertical => {
+                    let dot_y = slot.y + slot.h / 2.0;
+                    ui.p.circle(cx - 4.0, dot_y, 1.8, hour_colour);
+                    ui.p.circle(cx + 4.0, dot_y, 1.8, minute_colour);
+                }
+                Along::Horizontal => {
+                    let dot_x = slot.x + slot.w / 2.0;
+                    ui.p.circle(dot_x, cy - 4.0, 1.8, hour_colour);
+                    ui.p.circle(dot_x, cy + 4.0, 1.8, minute_colour);
+                }
+            },
         }
-        Along::Horizontal => {
-            let dot_x = dots.x + dots.w / 2.0;
-            ui.p.circle(dot_x, cy - 4.0, 1.8, hour_colour);
-            ui.p.circle(dot_x, cy + 4.0, 1.8, minute_colour);
-        }
-    }
-    let minutes = format!("{:02}", clock.minute);
-    let style = TextStyle::new(size).weight(CLOCK_WEIGHT).center();
-    let (tw, _) = ui.p.measure(&minutes, style);
-    ui.p.text(
-        &minutes,
-        segment(&mut pos, fit_len(tw, line)),
-        style,
-        minute_colour,
-    );
-    if c.show_seconds {
-        let seconds = format!("{:02}", clock.second);
-        let style = TextStyle::new(t.font.normal).center();
-        let (tw, _) = ui.p.measure(&seconds, style);
-        ui.p.text(
-            &seconds,
-            segment(&mut pos, fit_len(tw, t.font.normal * 1.2)),
-            style,
-            pal.on_surface_variant,
-        );
     }
 }
 
@@ -1273,7 +1440,7 @@ fn statuses(ui: &Ui) -> Vec<Status> {
 }
 
 /// Height of one status row; the battery capsule is taller.
-fn status_row(t: &crate::tokens::Tokens, status: Status, along: Along) -> f32 {
+fn status_row(t: &crate::tokens::Tokens, status: Status, along: Along, keyboard_w: f32) -> f32 {
     match (status, along) {
         // Standing: the capsule with the percentage under it.
         (Status::Battery, Along::Vertical) => {
@@ -1283,18 +1450,39 @@ fn status_row(t: &crate::tokens::Tokens, status: Status, along: Along) -> f32 {
         (Status::Battery, Along::Horizontal) => {
             t.icon.small * 1.1 + 3.0 + t.spacing.extra_small * 2.0 + t.font.small * 1.7
         }
+        (Status::KbLayout, Along::Horizontal) => {
+            t.icon.small.max(keyboard_w + t.padding.small) + t.spacing.small
+        }
         _ => t.icon.small + t.spacing.small,
     }
 }
 
-fn status_height(ui: &Ui, along: Along) -> f32 {
+fn keyboard_style(t: &crate::tokens::Tokens, code: &str) -> TextStyle {
+    let size = if code.len() > 2 {
+        t.font.small * 0.95
+    } else {
+        t.font.smaller
+    };
+    TextStyle::new(size).weight(700.0).center()
+}
+
+fn keyboard_width(ui: &mut Ui) -> f32 {
+    let code = ui.state.keyboard.code().unwrap_or_default();
+    let (w, _) = ui.p.measure(code, keyboard_style(ui.t, code));
+    w
+}
+
+fn status_height(ui: &Ui, along: Along, keyboard_w: f32) -> f32 {
     let t = ui.t;
     let shown = statuses(ui);
     // With nothing to show, the group takes no place.
     if shown.is_empty() {
         return 0.0;
     }
-    let rows: f32 = shown.iter().map(|&s| status_row(t, s, along)).sum();
+    let rows: f32 = shown
+        .iter()
+        .map(|&s| status_row(t, s, along, keyboard_w))
+        .sum();
     rows.max(t.icon.small) + t.padding.medium * 2.0
 }
 
@@ -1456,14 +1644,14 @@ fn battery_capsule(ui: &mut Ui, area: Rect, percent: u8, charging: bool, along: 
     );
 }
 
-fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
+fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along, keyboard_w: f32) {
     let t = *ui.t;
     let pal = *ui.pal;
     let (a, _) = accents(ui);
     ui.p.rect(rect, t.full, ui.layer);
     let mut pos = along.span(rect).0 + t.padding.medium;
     for status in statuses(ui) {
-        let len = status_row(&t, status, along);
+        let len = status_row(&t, status, along, keyboard_w);
         let (cell, cx, cy) = match along {
             Along::Vertical => (
                 Rect::new(rect.x, pos, rect.w, len),
@@ -1494,14 +1682,13 @@ fn status_icons(ui: &mut Ui, rect: Rect, state: &mut BarState, along: Along) {
             }
             Status::KbLayout => {
                 let code = ui.state.keyboard.code().unwrap_or_default();
-                // Three letters fit the same place as two.
-                let size = if code.len() > 2 {
-                    t.font.small * 0.95
-                } else {
-                    t.font.smaller
+                let slot = match along {
+                    Along::Vertical => cell,
+                    Along::Horizontal => {
+                        Rect::new(cell.x, cell.y, cell.w - t.spacing.small, cell.h)
+                    }
                 };
-                let style = TextStyle::new(size).weight(700.0).center();
-                ui.p.text(code, cell, style, a);
+                ui.p.text(code, slot, keyboard_style(&t, code), a);
                 // The languages come out beside it.
                 state.keyboard = Some(cell);
                 ui.click(cell, Action::ToggleKeyboard);
@@ -1652,6 +1839,91 @@ mod tests {
                 .map(|fit| fit.max_tiles)
                 .collect::<Vec<_>>(),
             vec![2, 1, 0]
+        );
+    }
+
+    fn tokens() -> crate::tokens::Tokens {
+        crate::tokens::Tokens::new(&norbanner_config::Config::default())
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-3
+    }
+
+    #[test]
+    fn the_claude_quota_label_is_the_window_then_its_percent() {
+        assert_eq!(quota_label("7d", "27%"), "7d 27%");
+        assert_eq!(quota_label("5h", "100%"), "5h 100%");
+    }
+
+    #[test]
+    fn the_claude_quota_takes_no_room_without_a_window() {
+        let t = tokens();
+        assert_eq!(quota_length(&t, false, &[]), 0.0);
+        assert_eq!(quota_length(&t, true, &[]), 0.0);
+    }
+
+    #[test]
+    fn the_claude_quota_has_its_icon_then_each_window_along_a_top_bar() {
+        let t = tokens();
+        let (pad, gap) = (t.padding.small, t.spacing.small);
+        let one = quota_length(&t, false, &[40.0]);
+        assert!(close(
+            one,
+            pad * 2.0 + t.icon.small + gap + 40.0 + QUOTA_SLACK
+        ));
+        let two = quota_length(&t, false, &[40.0, 30.0]);
+        assert!(close(two, one + gap + 30.0 + QUOTA_SLACK));
+    }
+
+    #[test]
+    fn the_claude_quota_stacks_each_window_on_a_side_bar() {
+        let t = tokens();
+        let (pad, gap) = (t.padding.small, t.spacing.small);
+        let stacked = quota_text_line(&t) * 2.0 + QUOTA_LINE;
+        let one = quota_length(&t, true, &[40.0]);
+        assert!(close(one, pad * 2.0 + t.icon.small + gap + stacked));
+        assert_eq!(quota_length(&t, true, &[90.0]), one);
+        let two = quota_length(&t, true, &[40.0, 90.0]);
+        assert!(close(two, one + gap + stacked));
+    }
+
+    #[test]
+    fn the_claude_quota_pieces_end_where_its_length_does() {
+        let t = tokens();
+        let pad = t.padding.small;
+        for vertical in [false, true] {
+            let widths = [42.0, 51.5];
+            let length = quota_length(&t, vertical, &widths);
+            let slots = layout::flex(
+                &quota_items(&t, vertical, &widths),
+                10.0 + pad,
+                length - pad * 2.0,
+                t.spacing.small,
+                Justify::Start,
+            );
+            let ends: Vec<f32> = slots.iter().flatten().map(|(at, len)| at + len).collect();
+            assert_eq!(ends.len(), 3);
+            assert!(close(ends[2] + pad, 10.0 + length));
+        }
+    }
+
+    #[test]
+    fn a_wide_keyboard_code_widens_its_cell_only_on_a_horizontal_bar() {
+        let t = crate::tokens::Tokens::new(&norbanner_config::Config::default());
+        let icon_cell = t.icon.small + t.spacing.small;
+        let wide = t.icon.small * 2.0;
+        assert_eq!(
+            status_row(&t, Status::KbLayout, Along::Horizontal, 0.0),
+            icon_cell
+        );
+        assert_eq!(
+            status_row(&t, Status::KbLayout, Along::Horizontal, wide),
+            wide + t.padding.small + t.spacing.small
+        );
+        assert_eq!(
+            status_row(&t, Status::KbLayout, Along::Vertical, wide),
+            icon_cell
         );
     }
 }

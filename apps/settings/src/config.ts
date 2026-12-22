@@ -81,6 +81,7 @@ export interface Config {
     /** 20-100, used when `iconSize` is `custom`; 50 is medium. */
     customIconSize?: number;
     persistent: boolean;
+    scale?: number;
     /** Image file for the logo; empty uses Norbanner's. */
     logo: string;
     showOnHover: boolean;
@@ -93,7 +94,7 @@ export interface Config {
     popouts: { activeWindow: boolean; tray: boolean; statusIcons: boolean };
   };
   dashboard: {
-    enabled: boolean; sections?: string[]; showOnHover: boolean; dragThreshold: number; resourceUpdateInterval: number;
+    enabled: boolean; showOnHover: boolean; dragThreshold: number; resourceUpdateInterval: number;
     /** The screen edge the dashboard opens from. */
     side: "left" | "right" | "top" | "bottom";
     /** The lyrics island, how its lyrics move, and the dashboard's size (1 = normal). */
@@ -243,6 +244,7 @@ export const openReleaseNotes = (url: string) => invoke<void>("open_release_note
 export const openRepository = () => invoke<void>("open_repository");
 /** Puts the desktop in edit mode (the shell must be running). */
 export const editDesktop = () => invoke<void>("edit_desktop");
+export const claudeStatusCommand = () => invoke<string>("claude_status_command");
 
 let wallpaperRequest: Promise<string | null> | undefined;
 /** One bounded native read per Settings process, including React StrictMode. */
