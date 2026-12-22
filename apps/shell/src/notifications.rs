@@ -461,23 +461,50 @@ fn notification_text(
     notification: &windows::UI::Notifications::UserNotification,
 ) -> Result<(String, String)> {
     let visual = notification.Notification()?.Visual()?;
-    let template = KnownNotificationBindings::ToastGeneric()?;
-    let binding = visual.GetBinding(&template)?;
-    let elements = binding.GetTextElements()?;
+    let bindings = visual.Bindings()?;
+    let mut candidates = Vec::new();
 
-    let mut parts = Vec::new();
-    for index in 0..elements.Size()?.min(8) {
-        let text = elements.GetAt(index)?.Text()?.to_string();
-        let text = text.trim();
-        if !text.is_empty() {
-            parts.push(text.to_string());
+    // ToastGeneric is the common shape, but browser and legacy desktop toasts
+    // can expose another binding template. Try the preferred binding first,
+    // then inspect the remaining visual bindings rather than dropping content.
+    if let Ok(template) = KnownNotificationBindings::ToastGeneric()
+        && let Ok(binding) = visual.GetBinding(&template)
+    {
+        candidates.push(binding);
+    }
+    for index in 0..bindings.Size()? {
+        if let Ok(binding) = bindings.GetAt(index) {
+            candidates.push(binding);
         }
     }
 
-    let mut parts = parts.into_iter();
-    let title = parts.next().unwrap_or_else(|| "Notification".to_string());
-    let body = parts.collect::<Vec<_>>().join("\n");
-    Ok((title, body))
+    for binding in candidates {
+        let Ok(elements) = binding.GetTextElements() else {
+            continue;
+        };
+        let Ok(size) = elements.Size() else {
+            continue;
+        };
+        let mut parts = Vec::new();
+        for index in 0..size.min(8) {
+            let Ok(element) = elements.GetAt(index) else {
+                continue;
+            };
+            let Ok(text) = element.Text() else {
+                continue;
+            };
+            let text = text.to_string();
+            let text = text.trim();
+            if !text.is_empty() {
+                parts.push(text.to_string());
+            }
+        }
+        if let Some(title) = parts.first().cloned() {
+            return Ok((title, parts.into_iter().skip(1).collect::<Vec<_>>().join("\n")));
+        }
+    }
+
+    Ok(("Notification".to_string(), String::new()))
 }
 
 fn bounded(text: String, max_chars: usize) -> String {
