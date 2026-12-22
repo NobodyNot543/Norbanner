@@ -392,7 +392,7 @@ fn subscribe_notification_changes(
             },
         );
     listener
-        .NotificationChanged(handler)
+        .NotificationChanged(&handler)
         .context("could not subscribe to Windows notification changes")
 }
 
