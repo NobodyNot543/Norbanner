@@ -7145,6 +7145,20 @@ impl App {
             if screen.is_fullscreen {
                 continue;
             }
+            let ((quick_trigger, quick_panel), (notice_trigger, notice_panel)) =
+                crate::modules::floating_panels::regions(p.size);
+            let hide_delay = Duration::from_millis(420);
+            let point = pointer.unwrap_or((-1.0, -1.0));
+            let quick_visible = screen.quick_activation.update(point, quick_trigger, quick_panel, now, hide_delay);
+            let notice_visible = screen.notification_activation.update(point, notice_trigger, notice_panel, now, hide_delay);
+            if quick_visible != screen.quick_actions.wanted {
+                screen.quick_actions.set(quick_visible, scale, now);
+                screen.dirty = true;
+            }
+            if notice_visible != screen.notifications.wanted {
+                screen.notifications.set(notice_visible, scale, now);
+                screen.dirty = true;
+            }
             // Dashboard: the edge it opens from, and the drawer itself.
             if config.dashboard.enabled && config.dashboard.show_on_hover {
                 let edge = Edge::from(config.dashboard.side);

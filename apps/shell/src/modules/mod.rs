@@ -10,6 +10,7 @@ pub mod clocks;
 pub mod dashboard;
 pub mod drip;
 pub mod folder;
+pub mod floating_panels;
 pub mod gallery;
 pub mod inspector;
 pub mod keyboard;

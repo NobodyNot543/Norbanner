@@ -332,6 +332,11 @@ pub struct Screen {
     pub window_app: Option<(Rect, crate::state::DesktopApp)>,
     /// The bubble of an app folder, beside its tile.
     pub folder: Drawer,
+    /// Independent floating panels activated by their own hover regions.
+    pub quick_actions: Drawer,
+    pub notifications: Drawer,
+    pub quick_activation: crate::modules::panel_activation::PanelActivation,
+    pub notification_activation: crate::modules::panel_activation::PanelActivation,
     /// The dashboard was opened by a shortcut or click, not hover: it stays
     /// until the pointer has been over it and left.
     pub dashboard_pinned: bool,
@@ -533,6 +538,10 @@ impl Screen {
             update: Drawer::default(),
             windows: Drawer::default(),
             folder: Drawer::default(),
+            quick_actions: Drawer::default(),
+            notifications: Drawer::default(),
+            quick_activation: crate::modules::panel_activation::PanelActivation::default(),
+            notification_activation: crate::modules::panel_activation::PanelActivation::default(),
             window_app: None,
             dashboard_pinned: false,
             session_pinned: false,
@@ -636,6 +645,10 @@ impl Screen {
             self.keyboard_until = None;
             self.windows.set(false, anim_scale, now);
             self.folder.set(false, anim_scale, now);
+            self.quick_actions.set(false, anim_scale, now);
+            self.notifications.set(false, anim_scale, now);
+            self.quick_activation.close();
+            self.notification_activation.close();
         } else if self.hidden {
             // SAFETY: Shows our own window again without focusing it.
             unsafe {
@@ -662,6 +675,8 @@ impl Screen {
             &self.keyboard,
             &self.windows,
             &self.folder,
+            &self.quick_actions,
+            &self.notifications,
         ]
         .iter()
         .any(|drawer| drawer.wanted)
@@ -682,6 +697,8 @@ impl Screen {
             || self.keyboard.animating(now)
             || self.windows.animating(now)
             || self.folder.animating(now)
+            || self.quick_actions.animating(now)
+            || self.notifications.animating(now)
             || self.dash_state.animating(now)
             || self.bar_width.animating(now)
             || self.fullscreen.animating(now)
@@ -1544,6 +1561,7 @@ impl Screen {
                 });
             }
             // The intro or the Game Over, over everything.
+            crate::modules::floating_panels::draw(&mut ui, self.quick_actions.wanted, self.notifications.wanted, placements.size);
             if let Some(overlay) = state.overlay {
                 let (w, h) = placements.size;
                 crate::modules::overlay::draw(&mut ui, Rect::new(0.0, 0.0, w, h), overlay, now);
