@@ -21,6 +21,7 @@ pub mod neon;
 pub mod notice;
 pub mod osd;
 pub mod overlay;
+pub mod panel_activation;
 pub mod session;
 pub mod shelf;
 pub mod tray;
