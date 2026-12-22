@@ -408,5 +408,11 @@
   "bongoPosition": "Posição do gato bongo",
   "bongoFooter": "Rodapé",
   "bongoInMedia": "Cartão de mídia",
-  "bongoAnimation": "Animação do gato bongo"
+  "bongoAnimation": "Animação do gato bongo",
+  "dashboardSections": "Seções",
+  "dashboardMedia": "Música",
+  "dashboardPerformance": "Desempenho",
+  "dashboardWeather": "Clima",
+  "dashboardWorkspaces": "Áreas de trabalho",
+  "dashboardTerminal": "Terminal"
 }
