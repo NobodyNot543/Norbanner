@@ -983,12 +983,16 @@ export function App() {
       </Card>
     </>,
     panels: <>
-      <Card id="control-center" title="Control Center" hint="One unified surface for Keep Awake, Screen Recorder and Quick Toggles.">
+      <Card id="control-center" title="Control Center" hint="Keep Awake, Screen Recorder and Quick Toggles in one corner; notifications in the corner above or below it.">
         <Row label="Enabled">
           <Toggle label="Control Center" checked={config.controlCenter?.enabled ?? true}
             onChange={(enabled) => change({ controlCenter: { enabled } })} />
         </Row>
-        <SubRow open={config.controlCenter?.enabled ?? true} label="Screen corner" stacked>
+        <Row label="Notification Center">
+          <Toggle label="Notification Center" checked={config.quickActions?.notificationsEnabled ?? true}
+            onChange={(notificationsEnabled) => change({ quickActions: { notificationsEnabled } })} />
+        </Row>
+        <SubRow open label="Screen corner" stacked>
           <Segmented<"topLeft" | "topRight" | "bottomLeft" | "bottomRight"> label="Screen corner"
             value={config.controlCenter?.corner ?? "bottomRight"}
             options={[
@@ -999,8 +1003,8 @@ export function App() {
             ]}
             onChange={(corner) => change({ controlCenter: { corner } })} />
         </SubRow>
-        <SubRow open={config.controlCenter?.enabled ?? true} label="Glass style" stacked>
-          <VisualChoices label="Glass style" hideLabel columns={3}
+        <SubRow open label="Appearance" stacked>
+          <VisualChoices label="Appearance" hideLabel columns={3}
             value={config.controlCenter?.style ?? "liquidDark"}
             options={[
               { value: "liquidDark", label: "Liquid Dark", preview: <Glyph name="moon" size={20} /> },
@@ -1008,6 +1012,7 @@ export function App() {
               { value: "glassDark", label: "Glass Dark", preview: <Glyph name="eye" size={20} /> },
               { value: "white", label: "White", preview: <Glyph name="sparkles" size={20} /> },
               { value: "neon", label: "Neon", preview: <Glyph name="bolt" size={20} /> },
+              { value: "theme", label: "Norbanner theme", preview: <Glyph name="sparkles" size={20} /> },
             ]}
             onChange={(style) => change({ controlCenter: { style } })} />
         </SubRow>
@@ -1019,11 +1024,11 @@ export function App() {
           <Slider label="Vertical offset" unit=" px" min={0} max={400} value={config.controlCenter?.offsetY ?? 0}
             onChange={(offsetY) => change({ controlCenter: { offsetY } })} />
         </SubRow>
-        <SubRow open={config.controlCenter?.enabled ?? true} label="Open delay">
+        <SubRow open label="Open delay">
           <Stepper label="Open delay" min={180} max={1200} step={50} value={config.controlCenter?.openDelay ?? 280}
             format={(v) => `${v} ms`} onChange={(openDelay) => change({ controlCenter: { openDelay } })} />
         </SubRow>
-        <SubRow open={config.controlCenter?.enabled ?? true} label="Hide delay">
+        <SubRow open label="Hide delay">
           <Stepper label="Hide delay" min={400} max={2500} step={100} value={config.controlCenter?.hideDelay ?? 850}
             format={(v) => `${v} ms`} onChange={(hideDelay) => change({ controlCenter: { hideDelay } })} />
         </SubRow>

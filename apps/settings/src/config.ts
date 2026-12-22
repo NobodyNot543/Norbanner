@@ -154,11 +154,15 @@ export interface Config {
   controlCenter: {
     enabled: boolean;
     corner: "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
-    style: "glassDark" | "glassLight" | "white" | "neon" | "liquidDark";
+    style: "glassDark" | "glassLight" | "white" | "neon" | "liquidDark" | "theme";
     offsetX: number;
     offsetY: number;
     openDelay: number;
     hideDelay: number;
+  };
+  quickActions?: {
+    /** The Notification Center in the corner opposite the Control Center. */
+    notificationsEnabled?: boolean;
   };
   services: {
     useTwelveHourClock: boolean; maxVolume: number; audioIncrement: number;

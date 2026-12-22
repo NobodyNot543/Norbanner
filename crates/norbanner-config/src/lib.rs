@@ -549,7 +549,9 @@ section!(
         enabled: bool = true,
         /// Screen corner: topLeft, topRight, bottomLeft or bottomRight.
         corner: String = "bottomRight".into(),
-        /// Visual treatment: glassDark, glassLight, white, neon or liquidDark.
+        /// Visual treatment of this and the Notification Center: glassDark,
+        /// glassLight, white, neon, liquidDark, or `theme` to follow
+        /// Norbanner's own.
         style: String = "liquidDark".into(),
         /// Distance from the selected horizontal and vertical edges.
         offset_x: f32 = 0.0,
@@ -1111,8 +1113,15 @@ impl Config {
         {
             self.control_center.corner = "bottomRight".into();
         }
-        if !["glassDark", "glassLight", "white", "neon", "liquidDark"]
-            .contains(&self.control_center.style.as_str())
+        if ![
+            "glassDark",
+            "glassLight",
+            "white",
+            "neon",
+            "liquidDark",
+            "theme",
+        ]
+        .contains(&self.control_center.style.as_str())
         {
             self.control_center.style = "liquidDark".into();
         }
@@ -1496,6 +1505,38 @@ pub fn parse_hex(text: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_file_without_a_control_center_gets_its_defaults() -> serde_json::Result<()> {
+        let config: Config = serde_json::from_str("{}")?;
+        assert!(config.control_center.enabled && config.quick_actions.notifications_enabled);
+        let c = config.control_center;
+        assert_eq!(
+            (c.corner.as_str(), c.style.as_str()),
+            ("bottomRight", "liquidDark")
+        );
+        assert_eq!((c.open_delay, c.hide_delay), (280, 850));
+        Ok(())
+    }
+
+    #[test]
+    fn control_center_values_out_of_range_are_brought_back() -> serde_json::Result<()> {
+        let config: Config = serde_json::from_str(
+            r#"{"controlCenter":{"corner":"middle","style":"tartan","offsetX":-5,
+                "offsetY":9000,"openDelay":0,"hideDelay":99999}}"#,
+        )?;
+        let c = config.sanitized().control_center;
+        assert_eq!(
+            (c.corner.as_str(), c.style.as_str()),
+            ("bottomRight", "liquidDark")
+        );
+        assert_eq!((c.offset_x, c.offset_y), (0.0, 600.0));
+        assert_eq!((c.open_delay, c.hide_delay), (180, 2500));
+        let mut theme = Config::default();
+        theme.control_center.style = "theme".into();
+        assert_eq!(theme.sanitized().control_center.style, "theme");
+        Ok(())
+    }
+
     #[test]
     fn shortcuts_are_tidied_and_empty_ones_dropped() {
         let mut config = Config::default();
