@@ -983,6 +983,51 @@ export function App() {
       </Card>
     </>,
     panels: <>
+      <Card id="control-center" title="Control Center" hint="One unified surface for Keep Awake, Screen Recorder and Quick Toggles.">
+        <Row label="Enabled">
+          <Toggle label="Control Center" checked={config.controlCenter?.enabled ?? true}
+            onChange={(enabled) => change({ controlCenter: { enabled } })} />
+        </Row>
+        <SubRow open={config.controlCenter?.enabled ?? true} label="Screen corner" stacked>
+          <Segmented<"topLeft" | "topRight" | "bottomLeft" | "bottomRight"> label="Screen corner"
+            value={config.controlCenter?.corner ?? "bottomRight"}
+            options={[
+              { value: "topLeft", label: "Top left" },
+              { value: "topRight", label: "Top right" },
+              { value: "bottomLeft", label: "Bottom left" },
+              { value: "bottomRight", label: "Bottom right" },
+            ]}
+            onChange={(corner) => change({ controlCenter: { corner } })} />
+        </SubRow>
+        <SubRow open={config.controlCenter?.enabled ?? true} label="Glass style" stacked>
+          <VisualChoices label="Glass style" hideLabel columns={3}
+            value={config.controlCenter?.style ?? "liquidDark"}
+            options={[
+              { value: "liquidDark", label: "Liquid Dark", preview: <Glyph name="moon" size={20} /> },
+              { value: "glassLight", label: "Glass Light", preview: <Glyph name="sun" size={20} /> },
+              { value: "glassDark", label: "Glass Dark", preview: <Glyph name="eye" size={20} /> },
+              { value: "white", label: "White", preview: <Glyph name="sparkles" size={20} /> },
+              { value: "neon", label: "Neon", preview: <Glyph name="bolt" size={20} /> },
+            ]}
+            onChange={(style) => change({ controlCenter: { style } })} />
+        </SubRow>
+        <SubRow open={config.controlCenter?.enabled ?? true} label="Horizontal offset">
+          <Slider label="Horizontal offset" unit=" px" min={0} max={400} value={config.controlCenter?.offsetX ?? 0}
+            onChange={(offsetX) => change({ controlCenter: { offsetX } })} />
+        </SubRow>
+        <SubRow open={config.controlCenter?.enabled ?? true} label="Vertical offset">
+          <Slider label="Vertical offset" unit=" px" min={0} max={400} value={config.controlCenter?.offsetY ?? 0}
+            onChange={(offsetY) => change({ controlCenter: { offsetY } })} />
+        </SubRow>
+        <SubRow open={config.controlCenter?.enabled ?? true} label="Open delay">
+          <Stepper label="Open delay" min={180} max={1200} step={50} value={config.controlCenter?.openDelay ?? 280}
+            format={(v) => `${v} ms`} onChange={(openDelay) => change({ controlCenter: { openDelay } })} />
+        </SubRow>
+        <SubRow open={config.controlCenter?.enabled ?? true} label="Hide delay">
+          <Stepper label="Hide delay" min={400} max={2500} step={100} value={config.controlCenter?.hideDelay ?? 850}
+            format={(v) => `${v} ms`} onChange={(hideDelay) => change({ controlCenter: { hideDelay } })} />
+        </SubRow>
+      </Card>
       <Card id="session" title={t.session}>
         <Row label={t.enabled} hint={t.sessionHint}>
           <Toggle label={t.session} checked={config.session.enabled}
