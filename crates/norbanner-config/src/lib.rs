@@ -543,6 +543,23 @@ section!(
     }
 );
 
+section!(
+    /// The combined Keep Awake, Screen Recorder and Quick Toggles surface.
+    ControlCenter {
+        enabled: bool = true,
+        /// Screen corner: topLeft, topRight, bottomLeft or bottomRight.
+        corner: String = "bottomRight".into(),
+        /// Visual treatment: glassDark, glassLight, white, neon or liquidDark.
+        style: String = "liquidDark".into(),
+        /// Distance from the selected horizontal and vertical edges.
+        offset_x: f32 = 0.0,
+        offset_y: f32 = 0.0,
+        /// Hover intent and dismissal delays in milliseconds.
+        open_delay: u32 = 280,
+        hide_delay: u32 = 850,
+    }
+);
+
 section!(Services {
     use_twelve_hour_clock: bool = false,
     /// Maximum volume the sliders reach, 1 = 100 %.
@@ -1042,6 +1059,7 @@ section!(
         launcher: Launcher = Launcher::default(),
         osd: Osd = Osd::default(),
         session: Session = Session::default(),
+        control_center: ControlCenter = ControlCenter::default(),
         services: Services = Services::default(),
         paths: Paths = Paths::default(),
         desktop: Desktop = Desktop::default(),
@@ -1084,6 +1102,16 @@ impl Config {
         }
         a.transparency.base = a.transparency.base.clamp(0.0, 1.0);
         a.transparency.layers = a.transparency.layers.clamp(0.0, 1.0);
+        self.control_center.offset_x = self.control_center.offset_x.clamp(0.0, 600.0);
+        self.control_center.offset_y = self.control_center.offset_y.clamp(0.0, 600.0);
+        self.control_center.open_delay = self.control_center.open_delay.clamp(180, 1200);
+        self.control_center.hide_delay = self.control_center.hide_delay.clamp(400, 2500);
+        if !["topLeft", "topRight", "bottomLeft", "bottomRight"].contains(&self.control_center.corner.as_str()) {
+            self.control_center.corner = "bottomRight".into();
+        }
+        if !["glassDark", "glassLight", "white", "neon", "liquidDark"].contains(&self.control_center.style.as_str()) {
+            self.control_center.style = "liquidDark".into();
+        }
         self.bar.workspaces.shown = self.bar.workspaces.shown.clamp(1, 20);
         self.bar.custom_icon_size = self.bar.custom_icon_size.clamp(20, 100);
         self.bar.logo_rounding = self.bar.logo_rounding.min(100);
