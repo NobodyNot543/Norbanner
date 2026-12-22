@@ -1052,7 +1052,7 @@ impl Screen {
                 (out, None)
             }
         };
-        let ((_, quick_panel), (_, notification_panel), (_, recorder_panel)) =
+        let ((_, quick_panel), (_, notification_panel), _) =
             crate::modules::floating_panels::regions((w, h), &config.control_center);
         let floating_radius = ctx.t.rounding.large_increased;
         self.placements = Placements {
