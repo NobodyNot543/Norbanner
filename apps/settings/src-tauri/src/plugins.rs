@@ -1,8 +1,9 @@
 //! The Plugins page: programs from GitHub or the computer that the launcher
 //! opens too (see `norbanner_shell::plugins`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use norbanner_config::{Paths, external};
 use norbanner_shell::{
     launcher,
     plugins::{self, Plugin},
@@ -86,6 +87,42 @@ pub async fn open_plugin_page(repository: String) -> Result<(), String> {
     work(move || {
         let repository = plugins::parse_repository(&repository).ok_or("bad_repository")?;
         launcher::open(&format!("https://github.com/{repository}")).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// The external widgets' folder and what it has.
+#[derive(serde::Serialize)]
+pub struct Widgets {
+    folder: PathBuf,
+    widgets: Vec<ExternalWidget>,
+}
+
+#[derive(serde::Serialize)]
+struct ExternalWidget {
+    /// Its folder's name.
+    id: String,
+    name: String,
+    description: String,
+}
+
+/// The external widgets of `folder`, or of the usual one when it is empty.
+#[tauri::command]
+pub async fn external_widgets(folder: String) -> Result<Widgets, String> {
+    work(move || {
+        let folder = external::folder(&Paths {
+            widgets_dir: folder,
+            ..Paths::default()
+        });
+        let widgets = external::installed(&folder)
+            .into_iter()
+            .map(|(id, own)| ExternalWidget {
+                id,
+                name: own.name,
+                description: own.description,
+            })
+            .collect();
+        Ok(Widgets { folder, widgets })
     })
     .await
 }

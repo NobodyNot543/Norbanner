@@ -23,6 +23,9 @@ Copy-Item -Recurse widgets\example "$(New-Item -ItemType Directory -Force "$env:
 Then right-click the desktop → **Add widget** → **Water glasses**. *More
 widgets…*, in that same menu, opens the folder.
 
+Settings → **Plugins** → **External widgets** lists the ones there are, and can
+use another folder.
+
 ## What the folder holds
 
 ```
@@ -38,6 +41,7 @@ widgets…*, in that same menu, opens the folder.
 |---|---|
 | `program` | **Required.** A file in the folder (`clock.exe`) or a program Windows finds by its name (`powershell.exe`, `python.exe`). |
 | `name` | The name in the menu. The folder's, if missing. |
+| `description` | What it does, in a few words. Settings shows it. |
 | `args` | A list of arguments for the program. |
 | `size` | Its size when added: `[width, height]`. It can be changed later. |
 | `styles` | Ways to look: `[{"id": "quote", "name": "Quote", "size": [400, 200]}]`. The first is the initial one; `size` is optional. They show in the **Style** menu when there is more than one. |

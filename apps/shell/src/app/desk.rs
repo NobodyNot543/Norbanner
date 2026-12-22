@@ -86,9 +86,9 @@ const TILTS: [(f32, &str); 5] = [
 ];
 
 /// The size a widget's style is designed at.
-fn designed_size(widget: &Widget) -> (f32, f32) {
+fn designed_size(widget: &Widget, paths: &norbanner_config::Paths) -> (f32, f32) {
     if widget.kind == external::KIND
-        && let Ok(own) = external::manifest(&external::folder(), &widget.program)
+        && let Ok(own) = external::manifest(&external::folder(paths), &widget.program)
     {
         return own.size(&widget.style);
     }
@@ -753,7 +753,7 @@ impl App {
         let in_sight = self.desks.iter().any(|d| !d.covered || d.raised());
         let (tx, control) = (self.work_tx.clone(), self.control.0 as isize);
         let changed = self.state.external.keep(
-            &external::folder(),
+            &external::folder(&self.config.paths),
             &self.config.desktop.widgets,
             in_sight,
             || tell_external(tx.clone(), control),
@@ -1662,7 +1662,8 @@ impl App {
         let is_external = widget.kind == external::KIND;
         type Named = Vec<(String, String)>;
         let (styles, parts): (Named, Named) = if is_external {
-            let own = external::manifest(&external::folder(), &widget.program).unwrap_or_default();
+            let own = external::manifest(&external::folder(&self.config.paths), &widget.program)
+                .unwrap_or_default();
             // Up to where the next kind of entry starts.
             let named = |all: Vec<external::Choice>| {
                 all.into_iter().take(99).map(|c| (c.id, c.name)).collect()
@@ -1943,7 +1944,7 @@ impl App {
                         if let Some((style, _)) = styles.get(k) {
                             w.style.clone_from(style);
                             // Each style has its own designed size.
-                            let (width, height) = designed_size(w);
+                            let (width, height) = designed_size(w, &self.config.paths);
                             w.width = width;
                             w.height = height;
                         }
@@ -2015,7 +2016,7 @@ impl App {
             word("visualizer"),
             word("w_date"),
         ];
-        let others = external::installed(&external::folder());
+        let others = external::installed(&external::folder(&self.config.paths));
         let mut kinds: Vec<Entry> = names
             .iter()
             .zip(WIDGET_GLYPHS)
@@ -2434,7 +2435,8 @@ impl App {
                 });
             }
             Desk::AddExternal(program, screen) => {
-                if let Ok(own) = external::manifest(&external::folder(), &program) {
+                if let Ok(own) = external::manifest(&external::folder(&self.config.paths), &program)
+                {
                     let widget = own.widget(&program);
                     self.add_widget(Widget { screen, ..widget });
                 }
@@ -2442,9 +2444,12 @@ impl App {
             Desk::External(index, action) => {
                 if let Some(widget) = self.config.desktop.widgets.get(index) {
                     let tell = self.tell_external();
-                    self.state
-                        .external
-                        .act(&external::folder(), widget, &action, tell);
+                    self.state.external.act(
+                        &external::folder(&self.config.paths),
+                        widget,
+                        &action,
+                        tell,
+                    );
                     self.mark_desks_dirty();
                 }
             }
@@ -2455,7 +2460,7 @@ impl App {
                 }
             }
             Desk::ExternalFolder(program) => {
-                let folder = external::folder();
+                let folder = external::folder(&self.config.paths);
                 let _ = std::fs::create_dir_all(&folder);
                 let own = external::home(&folder, &program).unwrap_or(folder);
                 open_item(own.to_string_lossy().to_string());
@@ -2478,7 +2483,7 @@ impl App {
             Desk::SetStyle(index, style) => {
                 if let Some(w) = self.config.desktop.widgets.get_mut(index) {
                     w.style = style;
-                    let (width, height) = designed_size(w);
+                    let (width, height) = designed_size(w, &self.config.paths);
                     w.width = width;
                     w.height = height;
                     self.settle_on_screen(index);
@@ -2532,7 +2537,7 @@ impl App {
             }
             Desk::ResetSize(index) => {
                 if let Some(w) = self.config.desktop.widgets.get_mut(index) {
-                    let (width, height) = designed_size(w);
+                    let (width, height) = designed_size(w, &self.config.paths);
                     w.width = width;
                     w.height = height;
                     self.settle_on_screen(index);

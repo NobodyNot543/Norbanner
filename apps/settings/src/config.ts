@@ -142,7 +142,7 @@ export interface Config {
     useTwelveHourClock: boolean; maxVolume: number; audioIncrement: number;
     brightnessIncrement: number; weatherLocation: string; useFahrenheit: boolean;
   };
-  paths: { wallpaperDir: string };
+  paths: { wallpaperDir: string; widgetsDir: string };
   /** Norbanner's own desktop; its widgets are arranged on the desktop itself. */
   desktop: {
     enabled: boolean;

@@ -1,7 +1,6 @@
 //! External widgets: programs of the user's that say what a widget shows.
-//! Each is a folder of `widgets`, beside `shell.json`, with a `widget.json`
-//! and its program. The program prints cards, one line of JSON each, and the
-//! shell draws them (see `docs/WIDGETS.es.md`).
+//! Each is a folder with a `widget.json` and its program. The program prints cards, one line of JSON each, and the
+//! shell draws them (see `docs/WIDGETS.md`).
 //!
 //! A program runs in its own process, only while the desktop is in sight, and
 //! ends with the shell. Between runs an external widget costs nothing: there
@@ -9,7 +8,6 @@
 
 use std::{
     collections::HashMap,
-    fs,
     io::{self, BufRead, BufReader, Read},
     os::windows::{
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -25,6 +23,7 @@ use std::{
 };
 
 use norbanner_config::Widget;
+pub use norbanner_config::external::{Choice, KIND, folder, home, installed, manifest};
 use serde::Deserialize;
 use windows::{
     Win32::{
@@ -41,9 +40,6 @@ use windows::{
     core::PCWSTR,
 };
 
-/// The kind of these widgets in `shell.json`.
-pub const KIND: &str = "external";
-
 /// The longest card, in bytes, and the most rows of it.
 const LONGEST: usize = 64 * 1024;
 const MOST_ROWS: usize = 32;
@@ -57,70 +53,6 @@ const PATIENCE: Duration = Duration::from_mins(1);
 const LINGER: Duration = Duration::from_secs(30);
 /// When to try again one that failed.
 const RETRY: Duration = Duration::from_mins(10);
-
-/// `widget.json`.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct Manifest {
-    pub name: String,
-    /// A program of the widget's folder, or one Windows finds by its name.
-    pub program: String,
-    pub args: Vec<String>,
-    /// It stays open and prints a card each time something changes.
-    pub stay: bool,
-    /// Its size when added, in logical pixels.
-    pub size: Option<(f32, f32)>,
-    /// Ways it can look, the first being its default.
-    pub styles: Vec<Choice>,
-    /// What the user can turn on and off.
-    pub options: Vec<Choice>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct Choice {
-    pub id: String,
-    pub name: String,
-    /// An option that is on when the widget is added.
-    pub on: bool,
-    /// A style's own size.
-    pub size: Option<(f32, f32)>,
-}
-
-impl Manifest {
-    /// The size `style` is designed at.
-    pub fn size(&self, style: &str) -> (f32, f32) {
-        let own = self.styles.iter().find(|s| s.id == style);
-        own.and_then(|s| s.size)
-            .or(self.size)
-            .unwrap_or_else(|| norbanner_config::widget_size(KIND, style))
-    }
-
-    /// A new widget of this program, with its defaults.
-    pub fn widget(&self, program: &str) -> Widget {
-        let style = self.styles.first().map_or("", |s| s.id.as_str());
-        let (width, height) = self.size(style);
-        let mut parts: Vec<String> = self
-            .options
-            .iter()
-            .filter(|o| o.on)
-            .map(|o| o.id.clone())
-            .collect();
-        // As `Widget::set_part` leaves it: "all off", not "the defaults".
-        if parts.is_empty() {
-            parts.push("none".into());
-        }
-        Widget {
-            kind: KIND.into(),
-            program: program.into(),
-            style: style.into(),
-            parts,
-            width,
-            height,
-            ..Widget::default()
-        }
-    }
-}
 
 /// What a widget shows: rows from top to bottom.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -199,53 +131,6 @@ impl Card {
         card.rows.truncate(MOST_ROWS);
         Ok(card)
     }
-}
-
-/// The folder the widgets' folders are in.
-pub fn folder() -> PathBuf {
-    let mut folder = norbanner_config::default_path();
-    folder.pop();
-    folder.join("widgets")
-}
-
-/// A widget's folder; none when `program` is not a plain name, which would
-/// lead out of [`folder`].
-pub fn home(folder: &Path, program: &str) -> Option<PathBuf> {
-    let plain =
-        !program.is_empty() && !program.starts_with('.') && !program.contains(['/', '\\', ':']);
-    plain.then(|| folder.join(program))
-}
-
-/// Reads a widget's `widget.json`.
-pub fn manifest(folder: &Path, program: &str) -> Result<Manifest, String> {
-    let wrong = |why: &dyn std::fmt::Display| format!("{program}\\widget.json: {why}");
-    let home = home(folder, program).ok_or_else(|| wrong(&"?"))?;
-    let text = fs::read_to_string(home.join("widget.json")).map_err(|e| wrong(&e))?;
-    let mut manifest: Manifest =
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| wrong(&e))?;
-    if manifest.program.is_empty() {
-        return Err(wrong(&"program?"));
-    }
-    if manifest.name.is_empty() {
-        manifest.name = program.into();
-    }
-    Ok(manifest)
-}
-
-/// The widgets there are to add: each folder's name and its `widget.json`.
-pub fn installed(folder: &Path) -> Vec<(String, Manifest)> {
-    let mut found: Vec<_> = fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter_map(|name| {
-            let manifest = manifest(folder, &name).ok()?;
-            Some((name, manifest))
-        })
-        .collect();
-    found.sort_by_key(|(_, manifest)| manifest.name.to_lowercase());
-    found
 }
 
 /// What tells apart what programs were asked: two widgets alike share one.
@@ -435,6 +320,8 @@ pub struct Slot {
 #[derive(Default)]
 pub struct External {
     slots: HashMap<String, Slot>,
+    /// Where their programs are.
+    folder: PathBuf,
     /// Since when the desktop is out of sight.
     hidden: Option<Instant>,
 }
@@ -453,6 +340,11 @@ impl External {
         in_sight: bool,
         tell: impl Fn() -> Tell,
     ) -> bool {
+        // Another folder was chosen: none of what runs is from there.
+        if self.folder != folder {
+            self.slots.clear();
+            self.folder = folder.into();
+        }
         let shown: Vec<(String, &Widget)> = widgets
             .iter()
             .filter(|w| w.kind == KIND)
@@ -596,7 +488,7 @@ impl External {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc;
+    use std::{fs, sync::mpsc};
 
     /// A `widgets` folder with one widget, `test`, whose program is these
     /// lines of a batch file.
@@ -683,6 +575,9 @@ mod tests {
         external.act(&folder, &widget, "+pressed", tell());
         assert!(until(&mut external, &rx, |s| s.acting.is_none()));
         assert_eq!(text(&external).as_deref(), Some("x+pressed"));
+        // With another folder chosen, nothing of this one stays.
+        external.keep(&folder.join("other"), &all, false, &tell);
+        assert_eq!(external.slot(&widget).map(|s| s.card.rows.len()), Some(0));
         clean(&folder)?;
         Ok(())
     }

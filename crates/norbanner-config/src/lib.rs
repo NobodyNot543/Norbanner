@@ -22,6 +22,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod external;
 pub mod quota;
 
 pub const CURRENT_VERSION: u32 = 4;
@@ -492,6 +493,8 @@ section!(Services {
 section!(Paths {
     /// Folder the wallpaper switcher lists; empty means Pictures\Wallpapers.
     wallpaper_dir: String = String::new(),
+    /// Folder of the external widgets; empty means `widgets`, beside this file.
+    widgets_dir: String = String::new(),
 });
 
 section!(
@@ -501,7 +504,7 @@ section!(
         /// `claude` (Claude Code's tokens), `visualizer` or `external` (a
         /// program of the user's).
         kind: String = "clock".into(),
-        /// The folder of an `external` widget, in `widgets`.
+        /// The folder of an `external` widget, in `Paths::widgets_dir`.
         program: String = String::new(),
         /// How it looks; each kind has its own (see `WIDGET_STYLES`).
         style: String = String::new(),

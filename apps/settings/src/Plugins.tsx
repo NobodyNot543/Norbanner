@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { pickFolder, type Config, type Patch } from "./config";
 import { Card } from "./controls";
 import type { Texts } from "./i18n";
 
@@ -9,11 +10,16 @@ export interface Plugin {
   version: string; latest: string; path: string;
 }
 
+/** Mirrors `Widgets` of `plugins.rs`. */
+interface Widgets { folder: string; widgets: { id: string; name: string; description: string }[] }
+
+interface Props { t: Texts; config: Config; change: (patch: Patch<Config>) => void }
+
 /** Repositories offered until they are added. */
 const SUGGESTED = [{ id: "NobodyNot543/WinRaptor", name: "WinRaptor" }];
 
 /** Programs from GitHub or the computer, opened from here or the launcher. */
-export function Plugins({ t }: { t: Texts }) {
+export function Plugins({ t, config, change }: Props) {
   const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [repository, setRepository] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -115,6 +121,45 @@ export function Plugins({ t }: { t: Texts }) {
         })}
       </div>
     </Card>
+    <ExternalWidgets t={t} config={config} change={change} />
     <p className="card-note">{t.pluginsSafety}</p>
   </>;
+}
+
+/** The folder of the desktop's external widgets, and the ones in it. */
+function ExternalWidgets({ t, config, change }: Props) {
+  const configured = config.paths.widgetsDir;
+  const [found, setFound] = useState<Widgets | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const look = () => {
+      invoke<Widgets | null>("external_widgets", { folder: configured })
+        .then((all) => { if (alive) setFound(all); }).catch(() => {});
+    };
+    look();
+    // Back from copying one into the folder.
+    window.addEventListener("focus", look);
+    return () => { alive = false; window.removeEventListener("focus", look); };
+  }, [configured]);
+  const set = (widgetsDir: string) => change({ paths: { widgetsDir } });
+  return <Card id="external-widgets" title={t.externalWidgets} hint={t.externalWidgetsHint}>
+    <div className="folder-status" title={found?.folder}>{found?.folder ?? "…"}</div>
+    <div className="folder-actions">
+      {configured ? <button type="button" className="text-link" onClick={() => set("")}>{t.externalWidgetsDefault}</button> : null}
+      <button type="button" className="tonal-button"
+        onClick={() => { pickFolder().then((path) => { if (path) set(path); }).catch(() => {}); }}>
+        {t.folderChoose}
+      </button>
+    </div>
+    <div className="plugins-list">
+      {found?.widgets.length === 0 ? <p className="google-fonts-hint">{t.externalWidgetsEmpty}</p> : null}
+      {found?.widgets.map((w) => <div key={w.id} className="plugin">
+        <span className="plugin-mark" aria-hidden="true">{w.name.slice(0, 1).toUpperCase()}</span>
+        <span className="plugin-text">
+          <strong>{w.name}</strong>
+          <small title={w.description || w.id}>{w.description || w.id}</small>
+        </span>
+      </div>)}
+    </div>
+  </Card>;
 }

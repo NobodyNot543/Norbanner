@@ -1,5 +1,6 @@
 {
   "name": "Water glasses",
+  "description": "Counts the glasses of water of the day.",
   "program": "powershell.exe",
   "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "water.ps1"],
   "size": [220, 180],

@@ -23,6 +23,9 @@ Copy-Item -Recurse widgets\example "$(New-Item -ItemType Directory -Force "$env:
 Luego, clic derecho en el escritorio → **Añadir widget** → **Water glasses**.
 «Más widgets…», en ese mismo menú, abre la carpeta.
 
+Configuración → **Plugins** → **Widgets externos** enseña los que hay y permite
+usar otra carpeta.
+
 ## Qué hay en la carpeta
 
 ```
@@ -38,6 +41,7 @@ Luego, clic derecho en el escritorio → **Añadir widget** → **Water glasses*
 |---|---|
 | `program` | **Obligatorio.** Un archivo de la carpeta (`reloj.exe`) o un programa que Windows encuentre por su nombre (`powershell.exe`, `python.exe`). |
 | `name` | El nombre en el menú. Si falta, el de la carpeta. |
+| `description` | Qué hace, en pocas palabras. La enseña Configuración. |
 | `args` | Lista de argumentos para el programa. |
 | `size` | Tamaño al añadirlo: `[ancho, alto]`. Después se puede cambiar. |
 | `styles` | Formas de verse: `[{"id": "quote", "name": "Frase", "size": [400, 200]}]`. La primera es la inicial; `size` es opcional. Salen en el menú **Estilo** si hay más de una. |

@@ -10,11 +10,11 @@ copia la sección de la versión que se publica a la release de GitHub.
 
 ### English
 
-- **External widgets**: a folder with a program of yours, in `%APPDATA%\Norbanner\widgets`, is a widget. The program prints a card (text, lists, buttons) and Norbanner draws it in your theme, with its own options in the widget's menu. It runs only while the desktop is in sight, and nothing stays open between cards. A small example comes in the repository's `widgets` folder; the guide is `docs/WIDGETS.md`.
+- **External widgets**: a folder with a program of yours, in `%APPDATA%\Norbanner\widgets`, is a widget. The program prints a card (text, lists, buttons) and Norbanner draws it in your theme, with its own options in the widget's menu. Settings → *Plugins* lists them and chooses their folder. It runs only while the desktop is in sight, and nothing stays open between cards. A small example comes in the repository's `widgets` folder; the guide is `docs/WIDGETS.md`.
 
 ### Español
 
-- **Widgets externos**: una carpeta con un programa tuyo, en `%APPDATA%\Norbanner\widgets`, es un widget. El programa escribe una tarjeta (textos, listas, botones) y Norbanner la dibuja con tu tema, con sus propias opciones en el menú del widget. Solo se ejecuta con el escritorio a la vista y entre tarjetas no queda nada abierto. Un ejemplo pequeño viene en la carpeta `widgets` del repositorio; la guía es `docs/WIDGETS.es.md`.
+- **Widgets externos**: una carpeta con un programa tuyo, en `%APPDATA%\Norbanner\widgets`, es un widget. El programa escribe una tarjeta (textos, listas, botones) y Norbanner la dibuja con tu tema, con sus propias opciones en el menú del widget. Configuración → *Plugins* los enseña y elige su carpeta. Solo se ejecuta con el escritorio a la vista y entre tarjetas no queda nada abierto. Un ejemplo pequeño viene en la carpeta `widgets` del repositorio; la guía es `docs/WIDGETS.es.md`.
 
 ## [0.2.36]
 
