@@ -7,12 +7,11 @@
 use norbanner_core::geom::Rect;
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, FrameRect,
-            GetMonitorInfoW, GetSystemMetrics, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-            HMONITOR, MonitorFromPoint, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-            SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+            GetMonitorInfoW, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, HMONITOR,
+            MonitorFromPoint,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -21,11 +20,11 @@ use windows::{
                 TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetSystemMetrics,
                 GetMessageW, GetWindowLongPtrW, GWLP_USERDATA, IDC_CROSS, InvalidateRect,
                 LWA_ALPHA, LoadCursorW, RegisterClassW, SetForegroundWindow,
                 SetLayeredWindowAttributes,
-                SetWindowLongPtrW, ShowWindow, SW_SHOW, WM_DESTROY, WM_KEYDOWN,
+                SetWindowLongPtrW, ShowWindow, SW_SHOW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_DESTROY, WM_KEYDOWN,
                 WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
                 WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
                 WS_POPUP,
@@ -245,7 +244,7 @@ impl PickerState {
         };
         unsafe {
             let background = CreateSolidBrush(
-                windows::Win32::Graphics::Gdi::COLORREF(0x00202024),
+                COLORREF(0x00202024),
             );
             let _ = FillRect(dc, &bounds, background);
             let _ = DeleteObject(background.into());
@@ -258,7 +257,7 @@ impl PickerState {
                     bottom: (self.selection.bottom() - self.virtual_screen.top as f32) as i32,
                 };
                 let outline = CreateSolidBrush(
-                    windows::Win32::Graphics::Gdi::COLORREF(0x00E7C56A),
+                    COLORREF(0x00E7C56A),
                 );
                 let _ = FrameRect(dc, &selected, outline);
                 let _ = DeleteObject(outline.into());

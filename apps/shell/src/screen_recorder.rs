@@ -29,9 +29,9 @@ use windows::{
         },
         System::{
             Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
-            Threading::{GetCurrentThreadId, PostThreadMessageW},
+            Threading::GetCurrentThreadId,
         },
-        UI::WindowsAndMessaging::{PeekMessageW, PM_NOREMOVE, WM_QUIT},
+        UI::WindowsAndMessaging::{PeekMessageW, PM_NOREMOVE, PostThreadMessageW, WM_QUIT},
     },
     core::PCWSTR,
 };
@@ -325,11 +325,9 @@ fn run_recording(
                 .build()?
         }
         RecorderSource::Window => {
-            if target == 0 {
-                bail!("there is no active window to record");
-            }
-            let window = HWND(target as *mut std::ffi::c_void);
-            Wgc::new_from_hwnd(window)?
+            // Windows' own picker lets the user choose a specific window. A
+            // native picker also handles protected/system windows correctly.
+            Wgc::new_from_picker(None)?
                 .pixel_format(PixelFormat::BGRA8)
                 .frame_queue_length(2)
                 .capture_cursor(true)
