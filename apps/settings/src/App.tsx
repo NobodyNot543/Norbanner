@@ -513,15 +513,11 @@ export function App() {
     .sort((a, b) => matchScore(b) - matchScore(a))
     .slice(0, 14);
 
-<<<<<<< HEAD
   const dashWidgets = config.dashboard.widgets ?? {
     weather: true, profile: true, clock: true, calendar: true,
     resources: true, media: true, shelf: true, bongo: true,
   };
-=======
   const claudeStatusLine = claudeCommand && `"statusLine": ${JSON.stringify({ type: "command", command: claudeCommand, padding: 0 })}`;
-
->>>>>>> upstream/main
   const pages: Record<Section, ReactNode> = {
     wallpaper: <>
       <div className="hero">
@@ -970,7 +966,6 @@ export function App() {
           <Toggle label={t.dashboard} checked={config.dashboard.enabled}
             onChange={(enabled) => change({ dashboard: { enabled } })} />
         </Row>
-<<<<<<< HEAD
         <SubRow open={config.dashboard.enabled} label={t.dashboardSections} stacked>
           <div className="dashboard-sections">
             {([
@@ -989,8 +984,6 @@ export function App() {
             })}
           </div>
         </SubRow>
-=======
->>>>>>> upstream/main
         <SubRow open={config.dashboard.enabled} label={t.showOnHover}>
           <Toggle label={t.showOnHover} checked={config.dashboard.showOnHover}
             onChange={(showOnHover) => change({ dashboard: { showOnHover } })} />
