@@ -44,6 +44,7 @@ pub struct PanelActivation {
     visible: bool,
     hide_at: Option<Instant>,
     hover_since: Option<Instant>,
+    hover_point: Option<(f32, f32)>,
 }
 
 impl PanelActivation {
@@ -67,6 +68,7 @@ impl PanelActivation {
 
         if self.visible && panel.contains(pointer) {
             self.hover_since = None;
+            self.hover_point = None;
             self.hide_at = None;
             return false;
         }
@@ -77,15 +79,26 @@ impl PanelActivation {
                 self.hover_since = None;
                 return false;
             }
+            let moved = self.hover_point.is_some_and(|previous| {
+                let dx = pointer.0 - previous.0;
+                let dy = pointer.1 - previous.1;
+                dx * dx + dy * dy > 4.0
+            });
+            if moved {
+                self.hover_since = Some(now);
+            }
+            self.hover_point = Some(pointer);
             let since = *self.hover_since.get_or_insert(now);
             if now.duration_since(since) >= open_delay {
                 self.hover_since = None;
+                self.hover_point = None;
                 return self.set_visible(true);
             }
             return false;
         }
 
         self.hover_since = None;
+        self.hover_point = None;
         if !self.visible {
             self.hide_at = None;
             return false;
@@ -102,6 +115,7 @@ impl PanelActivation {
     pub fn close(&mut self) -> bool {
         self.hide_at = None;
         self.hover_since = None;
+        self.hover_point = None;
         self.set_visible(false)
     }
 
@@ -144,6 +158,20 @@ mod tests {
         assert!(!state.update((998.0, 470.0), trigger, panel, now + Duration::from_millis(180), open, hide));
         assert!(state.update((998.0, 470.0), trigger, panel, now + open, open, hide));
         assert!(state.visible());
+    }
+
+    #[test]
+    fn moving_inside_edge_zone_restarts_the_dwell_timer() {
+        let now = Instant::now();
+        let (trigger, panel) = regions();
+        let mut state = PanelActivation::default();
+        let open = Duration::from_millis(240);
+        let hide = Duration::from_millis(680);
+
+        assert!(!state.update((998.0, 470.0), trigger, panel, now, open, hide));
+        assert!(!state.update((998.0, 475.0), trigger, panel, now + Duration::from_millis(180), open, hide));
+        assert!(!state.update((998.0, 475.0), trigger, panel, now + Duration::from_millis(300), open, hide));
+        assert!(state.update((998.0, 475.0), trigger, panel, now + Duration::from_millis(421), open, hide));
     }
 
     #[test]
