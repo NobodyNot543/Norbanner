@@ -56,8 +56,6 @@ pub struct NotificationState {
     pub scroll: usize,
 }
 
-}
-
 #[derive(Clone, Debug)]
 pub enum NotificationEvent {
     Access(NotificationAccess),
@@ -96,6 +94,16 @@ impl NotificationService {
                 let com_initialized = unsafe {
                     CoInitializeEx(None, COINIT_MULTITHREADED).is_ok()
                 };
+                if !com_initialized {
+                    let _ = worker_event_tx.send(NotificationEvent::Access(
+                        NotificationAccess::Unavailable,
+                    ));
+                    let _ = worker_event_tx.send(NotificationEvent::Error(
+                        "Windows COM could not be initialized for notification access".into(),
+                    ));
+                    notify(control_hwnd);
+                    return;
+                }
                 let mut listener: Option<UserNotificationListener> = None;
                 let mut visible = false;
                 let mut last_access = NotificationAccess::Unspecified;

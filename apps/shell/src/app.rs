@@ -6721,9 +6721,13 @@ impl App {
         for event in self.notification_service.drain_events() {
             match event {
                 crate::notifications::NotificationEvent::Access(access) => {
-                    self.state.notifications.access = access;
+                    let keep_requesting = access == crate::notifications::NotificationAccess::Unspecified
+                        && self.state.notifications.access == crate::notifications::NotificationAccess::Requesting;
+                    if !keep_requesting {
+                        self.state.notifications.access = access;
+                    }
                     self.state.notifications.refreshing = access == crate::notifications::NotificationAccess::Allowed;
-                    if access != crate::notifications::NotificationAccess::Allowed {
+                    if access != crate::notifications::NotificationAccess::Allowed && !keep_requesting {
                         self.state.notifications.items.clear();
                         self.state.notifications.scroll = 0;
                     }

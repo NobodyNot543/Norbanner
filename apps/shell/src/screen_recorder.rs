@@ -28,7 +28,7 @@ use windows::{
             IMFSinkWriter,
         },
         System::{
-            Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
+            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
             Threading::GetCurrentThreadId,
         },
         UI::WindowsAndMessaging::{PeekMessageW, PM_NOREMOVE, PostThreadMessageW, WM_QUIT},
@@ -151,7 +151,7 @@ impl RecorderController {
             .name("norbanner-screen-recorder".into())
             .spawn(move || {
                 let com_initialized = unsafe {
-                    CoInitializeEx(None, COINIT_MULTITHREADED).is_ok()
+                    CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok()
                 };
                 let id = unsafe { GetCurrentThreadId() };
                 thread_id.store(id, Ordering::Release);
@@ -344,6 +344,9 @@ fn run_recording(
             let builder = match Wgc::new_from_picker(None) {
                 Ok(builder) => builder,
                 Err(wgc::WgcError::NoItemSelected) => return Ok((Duration::ZERO, 0)),
+                Err(_) if stop.load(Ordering::Acquire) => {
+                    return Ok((Duration::ZERO, 0));
+                }
                 Err(error) => return Err(error.into()),
             };
             builder

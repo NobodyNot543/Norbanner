@@ -36,7 +36,7 @@ use windows::{
 
 const MIN_SELECTION: f32 = 8.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RegionSelection {
     /// Raw HMONITOR handle, valid for the current Windows session.
     pub monitor: isize,
