@@ -12,7 +12,8 @@ Windows toast notification.
 - **No change events without package identity.** For an unpackaged process,
   subscribing to `NotificationChanged` fails with `0x80070490`, so the shell
   polls: every 2 seconds while the panel is open and every 8 while it is not.
-  Signed releases register an identity package, where events are used.
+  The release build has an identity package;
+  whether events then arrive has not been tested.
 - **Only what is kept.** A notification Windows never stores in Action Center
   (a silent pop-up, an app's own window, a site that was not allowed to
   notify, anything suppressed before it is stored) cannot be read.
