@@ -151,12 +151,20 @@ impl PickerState {
             self.capture_monitor = Some((monitor, info.rcMonitor));
         }
 
-        self.grab = if self.selection.w < MIN_SELECTION || self.selection.h < MIN_SELECTION {
+        let too_small =
+            self.selection.w < MIN_SELECTION || self.selection.h < MIN_SELECTION;
+        let near_edge = (x - self.selection.x).abs() <= 14.0
+            || (x - self.selection.right()).abs() <= 14.0
+            || (y - self.selection.y).abs() <= 14.0
+            || (y - self.selection.bottom()).abs() <= 14.0;
+        self.grab = if too_small {
             Grab::Create
+        } else if near_edge {
+            Grab::Resize
         } else if self.selection.contains(x, y) {
             Grab::Move(x - self.selection.x, y - self.selection.y)
         } else {
-            Grab::Resize
+            Grab::Create
         };
         self.drag_start = Some((x, y));
     }

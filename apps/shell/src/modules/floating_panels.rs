@@ -272,6 +272,14 @@ fn draw_notifications_panel(
                 TextStyle::new(t.font.small).wrap(),
                 pal.error,
             );
+            let button = Rect::new(content.x + 2.0, content.y + 82.0, content.w - 4.0, 32.0);
+            let _ = ui.button(button, 8.0, pal.primary, Action::RequestNotificationAccess);
+            ui.p.text(
+                "Retry access",
+                Rect::new(button.x + 6.0, button.y + 8.0, button.w - 12.0, 16.0),
+                TextStyle::new(t.font.small * 0.9).weight(650.0),
+                pal.on_surface,
+            );
         }
         NotificationAccess::Allowed => {
             if state.items.is_empty() {
@@ -331,6 +339,7 @@ fn draw_recorder_panel(
         RecorderStatus::Paused => (format!("PAUSED  {time}"), pal.primary),
         RecorderStatus::Finalizing => ("FINALIZING MP4…".to_string(), pal.primary),
         RecorderStatus::Completed => (format!("SAVED  {time}"), pal.primary),
+        RecorderStatus::Cancelled => ("CANCELLED".to_string(), pal.on_surface_variant),
         RecorderStatus::Failed => ("RECORDING FAILED".to_string(), pal.error),
     };
     ui.p.text(&status_text, Rect::new(rect.x + pad, status_y, inner_w, 18.0), TextStyle::new(t.font.small).weight(700.0), status_color);
@@ -339,7 +348,13 @@ fn draw_recorder_panel(
     let button_w = ((inner_w - gap * 2.0) / 3.0).max(1.0);
     let button_h = 34.0;
 
-    if matches!(state.status, RecorderStatus::Idle | RecorderStatus::Completed | RecorderStatus::Failed) {
+    if matches!(
+        state.status,
+        RecorderStatus::Idle
+            | RecorderStatus::Completed
+            | RecorderStatus::Cancelled
+            | RecorderStatus::Failed
+    ) {
         for (index, (label, source)) in [
             ("Screen", RecorderSource::Display),
             ("Window", RecorderSource::Window),

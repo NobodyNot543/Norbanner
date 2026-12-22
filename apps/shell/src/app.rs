@@ -8103,6 +8103,7 @@ fn is_windows_arrow(vk: u16, win: bool) -> bool {
 
 impl Drop for App {
     fn drop(&mut self) {
+        self.recorder.stop();
         for hook in self.win_hooks.drain(..) {
             // SAFETY: Removes hooks installed in `install_win_events`.
             unsafe {

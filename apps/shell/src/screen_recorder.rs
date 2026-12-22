@@ -60,6 +60,7 @@ pub enum RecorderStatus {
     Paused,
     Finalizing,
     Completed,
+    Cancelled,
     Failed,
 }
 
@@ -196,6 +197,19 @@ impl RecorderController {
                 );
 
                 match result {
+                    Ok((elapsed, 0)) => {
+                        // Cancelled before the first frame: do not leave an
+                        // empty or misleading MP4 in the user's Videos folder.
+                        let _ = std::fs::remove_file(&output_for_thread);
+                        publish(RecorderSnapshot {
+                            status: RecorderStatus::Cancelled,
+                            source,
+                            elapsed,
+                            frames_written: 0,
+                            output: None,
+                            error: None,
+                        });
+                    }
                     Ok((elapsed, frames)) => publish(RecorderSnapshot {
                         status: RecorderStatus::Completed,
                         source,
@@ -325,9 +339,14 @@ fn run_recording(
                 .build()?
         }
         RecorderSource::Window => {
-            // Windows' own picker lets the user choose a specific window. A
-            // native picker also handles protected/system windows correctly.
-            Wgc::new_from_picker(None)?
+            // Windows' picker lets the user choose a specific window. Closing
+            // the picker is cancellation, not a recorder error.
+            let builder = match Wgc::new_from_picker(None) {
+                Ok(builder) => builder,
+                Err(wgc::WgcError::NoItemSelected) => return Ok((Duration::ZERO, 0)),
+                Err(error) => return Err(error.into()),
+            };
+            builder
                 .pixel_format(PixelFormat::BGRA8)
                 .frame_queue_length(2)
                 .capture_cursor(true)
@@ -336,10 +355,7 @@ fn run_recording(
         }
         RecorderSource::Region => {
             let Some(selected) = area_picker::select_region()? else {
-                if stop.load(Ordering::Acquire) {
-                    return Ok((Duration::ZERO, 0));
-                }
-                bail!("region selection was cancelled");
+                return Ok((Duration::ZERO, 0));
             };
             let monitor = HMONITOR(selected.monitor as *mut std::ffi::c_void);
             let left = (selected.rect.x - selected.monitor_rect.left as f32).round().max(0.0) as u32;
@@ -362,7 +378,12 @@ fn run_recording(
     if stop.load(Ordering::Acquire) {
         return Ok((Duration::ZERO, 0));
     }
-    let first = capture.next().context("capture session ended before its first frame")??;
+    let first = match capture.next() {
+        Some(Ok(frame)) => frame,
+        Some(Err(error)) => return Err(error.into()),
+        None if stop.load(Ordering::Acquire) => return Ok((Duration::ZERO, 0)),
+        None => bail!("capture session ended before its first frame"),
+    };
     let source_size = first.size()?;
     let (output_width, output_height) = crop.map_or(
         (source_size.width & !1, source_size.height & !1),
