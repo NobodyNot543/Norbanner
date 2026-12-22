@@ -150,13 +150,15 @@ impl RecorderController {
         let spawned = thread::Builder::new()
             .name("norbanner-screen-recorder".into())
             .spawn(move || {
-                if let Err(error) =
-                    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
-                {
+                let com_status =
+                    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                if com_status.is_err() {
                     let _ = updates.send(RecorderSnapshot {
                         status: RecorderStatus::Failed,
                         source,
-                        error: Some(format!("could not initialize recorder COM apartment: {error}")),
+                        error: Some(format!(
+                            "could not initialize recorder COM apartment: {com_status:?}"
+                        )),
                         ..RecorderSnapshot::default()
                     });
                     busy.store(false, Ordering::Release);

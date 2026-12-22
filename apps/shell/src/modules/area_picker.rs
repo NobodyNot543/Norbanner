@@ -344,7 +344,7 @@ impl PickerState {
                 if state.drag_start.is_some() {
                     let (x, y) = state.pointer();
                     state.drag_to(x, y);
-                    unsafe { let _ = InvalidateRect(hwnd, None, false); }
+                    unsafe { let _ = InvalidateRect(Some(hwnd), None, false); }
                 }
                 LRESULT(0)
             }
@@ -353,7 +353,7 @@ impl PickerState {
                 state.start_drag(x, y);
                 unsafe {
                     SetCapture(hwnd);
-                    let _ = InvalidateRect(hwnd, None, false);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
                 LRESULT(0)
             }
@@ -364,7 +364,7 @@ impl PickerState {
                     state.finish_drag();
                     unsafe {
                         let _ = ReleaseCapture();
-                        let _ = InvalidateRect(hwnd, None, false);
+                        let _ = InvalidateRect(Some(hwnd), None, false);
                     }
                 }
                 LRESULT(0)
