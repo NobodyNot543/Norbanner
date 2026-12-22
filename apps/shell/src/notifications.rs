@@ -24,7 +24,6 @@ use windows::{
         UI::WindowsAndMessaging::PostMessageW,
     },
 };
-use windows_future::IAsyncOperation;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum NotificationAccess {
@@ -137,7 +136,7 @@ impl NotificationService {
                             }
                             match read_snapshot(listener) {
                                 Ok(items) => publish(NotificationEvent::Items(items)),
-                                Err(error) => publish(NotificationEvent::Error(error)),
+                                Err(error) => publish(NotificationEvent::Error(error.to_string())),
                             }
                         }
                         Ok(status) => {

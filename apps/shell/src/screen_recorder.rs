@@ -572,7 +572,7 @@ impl SinkWriter {
             output_type.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
             output_type.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)?;
             output_type.SetUINT32(&MF_MT_AVG_BITRATE, VIDEO_BITRATE)?;
-            output_type.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0)?;
+            output_type.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
             output_type.SetUINT64(&MF_MT_FRAME_SIZE, pack_ratio(width, height))?;
             output_type.SetUINT64(&MF_MT_FRAME_RATE, pack_ratio(FPS, 1))?;
             output_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack_ratio(1, 1))?;
@@ -583,7 +583,7 @@ impl SinkWriter {
         unsafe {
             input_type.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
             input_type.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
-            input_type.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0)?;
+            input_type.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
             input_type.SetUINT64(&MF_MT_FRAME_SIZE, pack_ratio(width, height))?;
             input_type.SetUINT64(&MF_MT_FRAME_RATE, pack_ratio(FPS, 1))?;
             input_type.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack_ratio(1, 1))?;

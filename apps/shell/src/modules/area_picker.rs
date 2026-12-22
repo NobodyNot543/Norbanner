@@ -10,21 +10,22 @@ use windows::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, FrameRect,
-            GetMonitorInfoW, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, HMONITOR,
-            MonitorFromPoint,
+            GetMonitorInfoW, HDC, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+            HMONITOR, MonitorFromPoint, PAINTSTRUCT,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Input::KeyboardAndMouse::{
-                GetCursorPos, ReleaseCapture, SetCapture, SetCursor, SetFocus, TME_LEAVE,
-                TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN,
+                ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT,
+                TrackMouseEvent, VK_ESCAPE, VK_RETURN,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetSystemMetrics,
-                GetMessageW, GetWindowLongPtrW, GWLP_USERDATA, IDC_CROSS, InvalidateRect,
-                LWA_ALPHA, LoadCursorW, RegisterClassW, SetForegroundWindow,
-                SetLayeredWindowAttributes,
-                SetWindowLongPtrW, ShowWindow, SW_SHOW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_DESTROY, WM_KEYDOWN,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
+                GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GWLP_USERDATA, IDC_CROSS,
+                LWA_ALPHA, LoadCursorW, RegisterClassW, SetCursor, SetForegroundWindow,
+                SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, SW_SHOW,
+                SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+                WM_DESTROY, WM_KEYDOWN,
                 WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
                 WM_SETCURSOR, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
                 WS_POPUP,
@@ -123,7 +124,7 @@ impl PickerState {
 
     fn pointer(&self) -> (f32, f32) {
         let mut point = POINT::default();
-        if unsafe { GetCursorPos(&mut point) }.as_bool() {
+        if unsafe { GetCursorPos(&mut point) }.is_ok() {
             (point.x as f32, point.y as f32)
         } else {
             (-1.0, -1.0)
@@ -293,7 +294,7 @@ impl PickerState {
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, self as *mut Self as isize);
             ShowWindow(self.hwnd, SW_SHOW);
             let _ = SetForegroundWindow(self.hwnd);
-            let _ = SetFocus(self.hwnd);
+            let _ = SetFocus(Some(self.hwnd));
             SetCapture(self.hwnd);
         }
 
@@ -385,7 +386,7 @@ impl PickerState {
             }
             WM_SETCURSOR => {
                 if let Ok(cursor) = unsafe { LoadCursorW(None, IDC_CROSS) } {
-                    unsafe { SetCursor(cursor); }
+                    unsafe { SetCursor(Some(cursor)); }
                 }
                 LRESULT(1)
             }
