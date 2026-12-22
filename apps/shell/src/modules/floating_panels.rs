@@ -481,16 +481,34 @@ pub fn draw(
 ) {
     let ((_, quick_panel), (_, notice_panel), (_, recorder_panel)) = regions(size);
     if quick_progress > 0.001 {
-        draw_clipped_panel(ui, clips.0, |ui| draw_quick_panel(ui, quick_panel, quick_progress, state));
+        let shifted = Rect::new(
+            quick_panel.x + quick_panel.w * (1.0 - quick_progress.clamp(0.0, 1.0)),
+            quick_panel.y,
+            quick_panel.w,
+            quick_panel.h,
+        );
+        draw_clipped_panel(ui, clips.0, |ui| draw_quick_panel(ui, shifted, quick_progress, state));
     }
     if notice_progress > 0.001 {
+        let shifted = Rect::new(
+            notice_panel.x + notice_panel.w * (1.0 - notice_progress.clamp(0.0, 1.0)),
+            notice_panel.y,
+            notice_panel.w,
+            notice_panel.h,
+        );
         draw_clipped_panel(ui, clips.1, |ui| {
-            draw_notifications_panel(ui, notice_panel, notice_progress, &state.notifications)
+            draw_notifications_panel(ui, shifted, notice_progress, &state.notifications)
         });
     }
     if recorder_progress > 0.001 {
+        let shifted = Rect::new(
+            recorder_panel.x + recorder_panel.w * (1.0 - recorder_progress.clamp(0.0, 1.0)),
+            recorder_panel.y,
+            recorder_panel.w,
+            recorder_panel.h,
+        );
         draw_clipped_panel(ui, clips.2, |ui| {
-            draw_recorder_panel(ui, recorder_panel, recorder_progress, &state.recorder)
+            draw_recorder_panel(ui, shifted, recorder_progress, &state.recorder)
         });
     }
 }
