@@ -9,6 +9,10 @@ use crate::media::Control;
 pub enum Action {
     ToggleLauncher,
     ToggleSession,
+    /// Prevents Windows from entering system sleep until disabled.
+    KeepAwakeSleep(bool),
+    /// Prevents the display from sleeping while Keep Awake is active.
+    KeepAwakeDisplay(bool),
     ToggleDashboard,
     /// Switches the dashboard category.
     DashboardPage(crate::modules::dashboard::Page),

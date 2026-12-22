@@ -1162,6 +1162,9 @@ pub struct App {
     state: SystemState,
     launcher: LauncherState,
     session: SessionState,
+    /// Keeps the shell's main thread awake while the user requests it.
+    /// The service restores normal execution state when App is dropped.
+    keep_awake: norbanner_shell::keep_awake::KeepAwake,
     audio: Option<AudioWatch>,
     _network: Option<NetworkWatch>,
     bluetooth: Option<bluetooth::Monitor>,
@@ -1393,6 +1396,7 @@ impl App {
             },
             launcher: LauncherState::default(),
             session: SessionState::default(),
+            keep_awake: norbanner_shell::keep_awake::KeepAwake::new(),
             audio: AudioWatch::new(control.0 as isize, WM_AUDIO),
             _network: NetworkWatch::new(control.0 as isize, WM_NETWORK),
             bluetooth: bluetooth::Monitor::new(control.0 as isize, WM_BLUETOOTH).ok(),
@@ -4566,6 +4570,18 @@ impl App {
         match action {
             Action::ToggleLauncher => self.toggle_launcher(),
             Action::ToggleSession => self.toggle_session(),
+            Action::KeepAwakeSleep(on) => {
+                if let Err(error) = self.keep_awake.set_prevent_sleep(on) {
+                    norbanner_shell::log::line(&format!("could not update Keep Awake: {error}"));
+                }
+                self.mark_all_dirty();
+            }
+            Action::KeepAwakeDisplay(on) => {
+                if let Err(error) = self.keep_awake.set_keep_display_on(on) {
+                    norbanner_shell::log::line(&format!("could not update Keep Awake display state: {error}"));
+                }
+                self.mark_all_dirty();
+            }
             Action::ToggleDashboard => self.toggle_dashboard(),
             Action::DashboardPage(page) => {
                 let Some(i) = self.pointer_screen() else {
