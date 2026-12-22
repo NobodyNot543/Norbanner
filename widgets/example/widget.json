@@ -1,0 +1,9 @@
+{
+  "name": "Water glasses",
+  "program": "powershell.exe",
+  "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "water.ps1"],
+  "size": [220, 180],
+  "options": [
+    { "id": "goal", "name": "Show the goal", "on": true }
+  ]
+}
