@@ -721,7 +721,13 @@ impl Screen {
     /// Whether the pointer at logical `(x, y)` belongs to the shell.
     pub fn owns(&self, x: f32, y: f32) -> bool {
         // The intro or the Game Over covers the whole screen.
-        self.covered || self.scene.contains(x, y) || self.hits.iter().any(|h| h.rect.contains(x, y))
+        let ((quick_trigger, _), (notice_trigger, _)) =
+            crate::modules::floating_panels::regions(self.placements.size);
+        self.covered
+            || self.scene.contains(x, y)
+            || quick_trigger.contains((x, y))
+            || notice_trigger.contains((x, y))
+            || self.hits.iter().any(|h| h.rect.contains(x, y))
     }
 
     /// Lets the mouse through everywhere except where the shell is.
@@ -1399,8 +1405,8 @@ impl Screen {
             .filter(|d| d.moving)
             .map(|d| (d.app_id.clone(), d.at))
             .or_else(|| self.desk_ghost.clone());
-        let quick_open = self.quick_actions.wanted;
-        let notifications_open = self.notifications.wanted;
+        let quick_progress = self.quick_actions.progress(now);
+        let notifications_progress = self.notifications.progress(now);
         let only = in_parts.then_some(parts.as_slice());
         gpu.frame(&mut self.surface, &blob_scene, 96.0 * s, only, |p| {
             p.glass = glass;
@@ -1563,7 +1569,7 @@ impl Screen {
                 });
             }
             // The intro or the Game Over, over everything.
-            crate::modules::floating_panels::draw(&mut ui, quick_open, notifications_open, placements.size);
+            crate::modules::floating_panels::draw(&mut ui, quick_progress, notifications_progress, placements.size);
             if let Some(overlay) = state.overlay {
                 let (w, h) = placements.size;
                 crate::modules::overlay::draw(&mut ui, Rect::new(0.0, 0.0, w, h), overlay, now);
