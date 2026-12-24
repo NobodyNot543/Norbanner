@@ -234,6 +234,9 @@ fn settle(
     if !is_here(folder) {
         folder.clone_from(&current.paths.wallpaper_dir);
     }
+    // Programs run from this one: a file never chooses it.
+    let widgets = &current.paths.widgets_dir;
+    config.paths.widgets_dir.clone_from(widgets);
     let mut left_out = 0;
     let lists = config
         .bar
@@ -893,6 +896,7 @@ mod tests {
         let mut config = Config::default();
         config.general.auto_update = true;
         config.paths.wallpaper_dir = "\\\\elsewhere\\share".into();
+        config.paths.widgets_dir = here.clone();
         config.desktop.themes = vec![named("work")];
         config.bar.pins = Some(vec!["here".into(), "gone".into()]);
         config.bar.folders = vec![BarFolder {
@@ -912,6 +916,7 @@ mod tests {
         assert_eq!(settle(&mut config, &current, &notes, &app), 2);
         assert!(!config.general.auto_update);
         assert_eq!(config.paths.wallpaper_dir, "D:\\Mine");
+        assert_eq!(config.paths.widgets_dir, "");
         assert_eq!(config.bar.pins, Some(vec!["here".into()]));
         assert_eq!(config.bar.folders[0].apps, ["here"]);
         let names: Vec<_> = config.desktop.themes.iter().map(|t| &t.name).collect();
