@@ -2004,6 +2004,8 @@ impl App {
     /// The desktop's own menu: widgets, icons, the wallpaper and settings
     /// first, then Windows' (New, Paste, Display settings, Personalize…).
     fn desktop_menu(&mut self, i: usize, at: (i32, i32)) {
+        // Away from every other id of this menu: "Organize" has 700 and on.
+        const EXTERNAL: u32 = 1000;
         let s = strings::text();
         let names: [&str; widgets::KINDS.len()] = [
             s.w_clock,
@@ -2026,7 +2028,7 @@ impl App {
         kinds.push(Entry::Separator);
         kinds.extend(others.iter().take(99).enumerate().map(|(n, (_, own))| {
             Entry::Icon(
-                700 + n as u32,
+                EXTERNAL + n as u32,
                 own.name.clone(),
                 crate::icons::DEPLOYED_CODE,
             )
@@ -2127,8 +2129,8 @@ impl App {
         }
         match chosen {
             699 => self.perform(Action::Desk(Desk::ExternalFolder(String::new()))),
-            n if (700..799).contains(&n) => {
-                if let Some((program, _)) = others.get((n - 700) as usize) {
+            n if (EXTERNAL..EXTERNAL + 99).contains(&n) => {
+                if let Some((program, _)) = others.get((n - EXTERNAL) as usize) {
                     let screen = self.desk_number(i);
                     self.perform(Action::Desk(Desk::AddExternal(program.clone(), screen)));
                 }
