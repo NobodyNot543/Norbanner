@@ -22,6 +22,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub mod external;
 pub mod quota;
 
 pub const CURRENT_VERSION: u32 = 4;
@@ -492,14 +493,19 @@ section!(Services {
 section!(Paths {
     /// Folder the wallpaper switcher lists; empty means Pictures\Wallpapers.
     wallpaper_dir: String = String::new(),
+    /// Folder of the external widgets; empty means `widgets`, beside this file.
+    widgets_dir: String = String::new(),
 });
 
 section!(
     /// One widget on the desktop.
     Widget {
-        /// `clock`, `music`, `lyrics`, `calendar`, `notes`, `system` or
-        /// `claude` (Claude Code's tokens).
+        /// `clock`, `music`, `lyrics`, `calendar`, `notes`, `system`,
+        /// `claude` (Claude Code's tokens), `visualizer` or `external` (a
+        /// program of the user's).
         kind: String = "clock".into(),
+        /// The folder of an `external` widget, in `Paths::widgets_dir`.
+        program: String = String::new(),
         /// How it looks; each kind has its own (see `WIDGET_STYLES`).
         style: String = String::new(),
         /// Theme colour it is drawn in: `primary`, `secondary` or `tertiary`.
@@ -1343,7 +1349,8 @@ impl Config {
                 .iter()
                 .find(|(kind, _)| *kind == w.kind)
                 .map_or(&[][..], |(_, styles)| *styles);
-            if !styles.contains(&w.style.as_str()) {
+            // An external widget's are its own.
+            if w.kind != "external" && !styles.contains(&w.style.as_str()) {
                 w.style = styles.first().copied().unwrap_or_default().into();
             }
             if !matches!(w.color.as_str(), "primary" | "secondary" | "tertiary")

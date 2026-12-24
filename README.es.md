@@ -103,6 +103,9 @@ la GPU justo delante del fondo de pantalla. Actívalo en Configuración →
   Music: cada palabra se llena de luz al cantarla, las líneas de alrededor se
   desenfocan y tres puntos respiran en las pausas. También en la isla, y seis
   estilos más (karaoke, pop, onda, neón, máquina de escribir, líneas).
+- **Widgets externos.** Un programa tuyo, en cualquier lenguaje, puede ser un
+  widget: escribe una tarjeta y Norbanner la dibuja con tu tema.
+  [Guía y ejemplo](docs/WIDGETS.es.md).
 - **Un editor.** Pulsa *Editar escritorio* y cada widget tiene un inspector:
   estilo, color (los del tema o los tuyos), fondo (vidrio, vidrio líquido,
   sólido o ninguno), inclinación 3D en vivo, fuente (elegida entre todas las

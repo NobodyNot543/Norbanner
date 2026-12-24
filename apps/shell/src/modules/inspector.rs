@@ -206,7 +206,7 @@ fn thumb(ui: &mut Ui, window: Rect, scroll: f32, hidden: f32) {
 
 fn title(ui: &mut Ui, panel: Rect, widget: &Widget) {
     let p = *ui.pal;
-    let (name, glyph) = kind_title(&widget.kind);
+    let (name, glyph) = kind_title(widget);
     let y = panel.y + PAD;
     ui.p.icon(glyph, panel.x + PAD + 10.0, y + 14.0, 20.0, 1.0, p.primary);
     ui.p.text(
@@ -227,9 +227,10 @@ fn title(ui: &mut Ui, panel: Rect, widget: &Widget) {
 }
 
 /// The kind's name and icon.
-fn kind_title(kind: &str) -> (String, char) {
+fn kind_title(widget: &Widget) -> (String, char) {
     let s = text();
-    match kind {
+    match widget.kind.as_str() {
+        crate::external::KIND => (widget.program.clone(), icons::DEPLOYED_CODE),
         "clock" => (s.w_clock.into(), icons::SCHEDULE),
         "music" => (s.w_music.into(), icons::MUSIC_NOTE),
         "lyrics" => (word("lyrics").into(), icons::CHAT),
@@ -239,7 +240,7 @@ fn kind_title(kind: &str) -> (String, char) {
         "claude" => ("Claude".into(), icons::TERMINAL),
         "visualizer" => (word("visualizer").into(), icons::GRAPHIC_EQ),
         "date" => (word("w_date").into(), icons::APPS),
-        _ => (kind.into(), icons::APPS),
+        kind => (kind.into(), icons::APPS),
     }
 }
 

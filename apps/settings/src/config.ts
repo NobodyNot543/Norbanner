@@ -24,7 +24,7 @@ export type DesktopIconSize = typeof DESKTOP_ICON_SIZES[number];
 export const BAR_ICON_STEPS = { small: 35, medium: 50, large: 75 } as const;
 /** A widget on the desktop, as `shell.json` keeps it. */
 export interface DeskWidget {
-  kind: string; style: string; color: string; background: string; screen: number;
+  kind: string; program?: string; style: string; color: string; background: string; screen: number;
   x: number; y: number; width: number; height: number;
   text: string; parts: string[]; font: string; tilt: number; tiltY?: number; depth?: boolean; dateFree?: boolean; dateX?: number; dateY?: number; dateSize?: number; drip?: string; note?: number;
   bars?: number; flow?: string; grow?: string; sense?: string; tone?: string; look?: string; blend?: string;
@@ -142,7 +142,7 @@ export interface Config {
     useTwelveHourClock: boolean; maxVolume: number; audioIncrement: number;
     brightnessIncrement: number; weatherLocation: string; useFahrenheit: boolean;
   };
-  paths: { wallpaperDir: string };
+  paths: { wallpaperDir: string; widgetsDir: string };
   /** Norbanner's own desktop; its widgets are arranged on the desktop itself. */
   desktop: {
     enabled: boolean;

@@ -358,7 +358,7 @@ fn depth_clock() -> Result<()> {
     let began = Instant::now();
     let subject = norbanner_shell::subject::Subject::of(&wall, &Default::default());
     println!("subject: {} in {:?}", subject.is_some(), began.elapsed());
-    let state = SystemState {
+    let mut state = SystemState {
         clock: Clock::now(),
         wallpaper: Some((1, Arc::new(wall))),
         subject: Some((1, subject.map(Arc::new))),
@@ -394,6 +394,13 @@ fn depth_clock() -> Result<()> {
         split: true,
         ..behind.clone()
     };
+    state.external.extras = [
+        "Water glasses",
+        "Weather",
+        "One with a very long name indeed",
+    ]
+    .map(|name| (name.to_string(), name.to_string()))
+    .into();
     let editor = widgets::DeskView {
         editing: true,
         focus: Some(0),
@@ -1405,5 +1412,124 @@ fn star_play() -> Result<()> {
             &screen.surface.pixels(&gpu)?.bgra,
         )?;
     }
+    Ok(())
+}
+
+/// Cards of external widgets, at a comfortable size and at a small one.
+/// Written as `external.bgra` (1300×900).
+#[test]
+#[ignore = "writes a picture; needs a GPU and NORBANNER_PREVIEW"]
+fn external_widgets() -> Result<()> {
+    let Ok(folder) = std::env::var("NORBANNER_PREVIEW") else {
+        return Ok(());
+    };
+    // SAFETY: COM for this test thread.
+    let _ = unsafe {
+        windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_MULTITHREADED,
+        )
+    };
+    register_class()?;
+    let gpu = Gpu::new()?;
+    let (w, h) = (1300, 900);
+    let rect = RECT {
+        left: -20_000,
+        top: 0,
+        right: -20_000 + w,
+        bottom: h,
+    };
+    let mut screen = Screen::new(&gpu, 1, rect, 1.0)?;
+    let config = norbanner_config::Config::default();
+    let palette = Theme::from_source(0x0020_80e0, true, Variant::Fidelity).palette;
+    let tokens = Tokens::for_scale(&config, 1.0);
+    let mut state = SystemState::default();
+    let cards = [
+        (
+            400.0,
+            200.0,
+            r#"{"rows":[{"text":"古池や 蛙飛びこむ 水の音","size":"big","lang":"ja"},
+            {"text":"Un viejo estanque; salta una rana: el sonido del agua.","color":"soft"},
+            {"text":"— Matsuo Bashō","size":"small","color":"accent"}]}"#,
+        ),
+        (
+            400.0,
+            200.0,
+            r#"{"rows":[{"text":"Un texto largo en letra grande, para ver que se reparte en varias líneas y encoge hasta caber en el sitio que le dejan las demás filas de la tarjeta","size":"big"},
+            {"text":"— Autoría · Fuente","size":"small","color":"accent"}]}"#,
+        ),
+        (
+            260.0,
+            280.0,
+            r#"{"rows":[{"text":"Japonés · Oración","size":"small","color":"accent","bold":true},
+            {"text":"結婚するの？","size":"huge","center":true,"lang":"ja"},
+            {"text":"けっこんするの？","size":"small","color":"accent","center":true,"bold":true},
+            {"text":"¿Te vas a casar?","size":"small","color":"soft","center":true},
+            {"buttons":[{"text":"Repasar","action":"r"},{"text":"Ya lo sé","action":"k","main":true}]}]}"#,
+        ),
+        (
+            300.0,
+            240.0,
+            r#"{"rows":[{"text":"Bluetooth","bold":true,"size":"small"},
+            {"text":"Auriculares","on":true,"detail":"85 %","action":"a"},
+            {"text":"Teclado","on":false,"detail":"Sin conexión"},
+            {"text":"Un dispositivo con un nombre muy largo","on":false,"detail":"Sin conexión"},
+            {"buttons":[{"text":"Apagar","action":"off"}]}]}"#,
+        ),
+        (
+            240.0,
+            160.0,
+            r#"{"rows":[{"text":"42 %","size":"huge","color":"accent"},{"text":"Disco C: 120 GB libres"}]}"#,
+        ),
+        (240.0, 160.0, "{}"),
+    ];
+    let mut cells = Vec::new();
+    for (i, (cw, ch, card)) in cards.into_iter().enumerate() {
+        for scale in [1.0, 0.75] {
+            let widget = norbanner_config::Widget {
+                kind: crate::external::KIND.into(),
+                program: i.to_string(),
+                ..Default::default()
+            };
+            state
+                .external
+                .show(&widget, card)
+                .map_err(anyhow::Error::msg)?;
+            cells.push((widget, cw * scale, ch * scale));
+        }
+    }
+    gpu.frame_clear(&mut screen.surface, 96.0, |p| {
+        let mut hits = Vec::new();
+        let (mut x, mut y, mut row) = (10.0, 10.0, 0.0_f32);
+        for (widget, cw, ch) in &cells {
+            if x + cw > w as f32 {
+                (x, y, row) = (10.0, y + row + 10.0, 0.0);
+            }
+            let mut ui = Ui {
+                p: &mut *p,
+                pal: &palette,
+                t: &tokens,
+                config: &config,
+                state: &state,
+                hits: &mut hits,
+                pointer: None,
+                pressed: false,
+                now: Instant::now(),
+                layer: palette.surface_container,
+            };
+            let card = Rect::new(x, y, *cw, *ch);
+            ui.p.rect(card, 24.0, palette.surface_container);
+            let inner = card.inset(tokens.padding.large);
+            crate::modules::external::draw(&mut ui, widget, 0, inner, false);
+            x += cw + 10.0;
+            row = row.max(*ch);
+        }
+    })?;
+    // The frame drawn is the other buffer now.
+    gpu.frame_parts(&mut screen.surface, 96.0, &[], |_| {})?;
+    std::fs::write(
+        PathBuf::from(folder).join("external.bgra"),
+        &screen.surface.pixels(&gpu)?.bgra,
+    )?;
     Ok(())
 }

@@ -2,7 +2,11 @@
 //! something on it changed and windows do not cover it; editing (drag,
 //! resize, restyle, add, remove) and writing notes.
 
-use std::{sync::Arc, thread, time::Instant};
+use std::{
+    sync::{Arc, mpsc::Sender},
+    thread,
+    time::Instant,
+};
 
 use norbanner_config::{Visual, WIDGET_STYLES, Widget, widget_min_size, widget_parts, widget_size};
 use norbanner_core::geom::Rect;
@@ -20,6 +24,7 @@ use super::{App, Work, wake};
 use crate::{
     actions::{Action, Desk, Pick},
     desktop::{DesktopLayer, Drag, Grab},
+    external,
     menu::Entry,
     modules::{
         music_wall::{Choose, Panel, WALL},
@@ -79,6 +84,24 @@ const TILTS: [(f32, &str); 5] = [
     (-14.0, "tilt_right"),
     (-26.0, "tilt_right_strong"),
 ];
+
+/// The size a widget's style is designed at.
+fn designed_size(widget: &Widget, paths: &norbanner_config::Paths) -> (f32, f32) {
+    if widget.kind == external::KIND
+        && let Ok(own) = external::manifest(&external::folder(paths), &widget.program)
+    {
+        return own.size(&widget.style);
+    }
+    widget_size(&widget.kind, &widget.style)
+}
+
+/// Passes what an external widget's program does to the interface.
+fn tell_external(tx: Sender<Work>, control: isize) -> external::Tell {
+    Box::new(move |run, news| {
+        let _ = tx.send(Work::External(run, news));
+        wake(control);
+    })
+}
 
 impl App {
     /// Creates, moves or removes desktop layers to match the screens (none
@@ -688,6 +711,62 @@ impl App {
         }
     }
 
+    /// Puts a new widget on its screen, where there is room.
+    fn add_widget(&mut self, mut widget: Widget) {
+        // New widgets cascade from the middle, so they never stack.
+        let screen = widget.screen;
+        let n = self
+            .config
+            .desktop
+            .widgets
+            .iter()
+            .filter(|w| w.screen == screen)
+            .count() as f32;
+        let offset = (n % 6.0) * 0.03;
+        widget.x = 0.35 + offset;
+        widget.y = 0.25 + offset;
+        // Never on top of another widget.
+        if let Some(i) = (0..self.desks.len()).find(|&i| self.desk_number(i) == screen) {
+            let (bounds, safe) = self.widget_space(&self.desks[i]);
+            let others: Vec<Rect> = self
+                .config
+                .desktop
+                .widgets
+                .iter()
+                .filter(|w| w.screen == screen)
+                .map(|w| widgets::rect_of(w, bounds, safe))
+                .collect();
+            if let Some(spot) =
+                widgets::free_spot(widgets::rect_of(&widget, bounds, safe), safe, &others)
+            {
+                widget.x = spot.x / bounds.w;
+                widget.y = spot.y / bounds.h;
+            }
+        }
+        self.config.desktop.widgets.push(widget);
+        self.save_desktop();
+    }
+
+    /// Runs the external widgets' programs that are due, while the desktop
+    /// is in sight: never during a game.
+    fn keep_external(&mut self) {
+        let in_sight = self.desks.iter().any(|d| !d.covered || d.raised());
+        let (tx, control) = (self.work_tx.clone(), self.control.0 as isize);
+        let changed = self.state.external.keep(
+            &external::folder(&self.config.paths),
+            &self.config.desktop.widgets,
+            in_sight,
+            || tell_external(tx.clone(), control),
+        );
+        if changed {
+            self.mark_desks_dirty();
+        }
+    }
+
+    fn tell_external(&self) -> external::Tell {
+        tell_external(self.work_tx.clone(), self.control.0 as isize)
+    }
+
     /// Once a second: what changes with time redraws, the load is sampled
     /// for a system widget, and layers learn whether windows cover them.
     pub(super) fn desk_second(&mut self, clock_minute_changed: bool) {
@@ -708,6 +787,7 @@ impl App {
         }
         self.sync_live();
         self.keep_subject();
+        self.keep_external();
         if self.config.desktop.icons && desktop_items::stamp() != self.desk_items_stamp {
             self.request_desk_items();
         }
@@ -1578,11 +1658,31 @@ impl App {
             return;
         };
         let s = strings::text();
-        let styles: &[&str] = WIDGET_STYLES
-            .iter()
-            .find(|(k, _)| *k == widget.kind)
-            .map_or(&[], |(_, styles)| styles);
-        let parts = widget_parts(&widget.kind, &widget.style);
+        // What it can be, each with its name; an external widget says its own.
+        let is_external = widget.kind == external::KIND;
+        type Named = Vec<(String, String)>;
+        let (styles, parts): (Named, Named) = if is_external {
+            let own = external::manifest(&external::folder(&self.config.paths), &widget.program)
+                .unwrap_or_default();
+            // Up to where the next kind of entry starts.
+            let named = |all: Vec<external::Choice>| {
+                all.into_iter().take(99).map(|c| (c.id, c.name)).collect()
+            };
+            (named(own.styles), named(own.options))
+        } else {
+            let named = |id: &str| (id.to_string(), word(id).to_string());
+            (
+                WIDGET_STYLES
+                    .iter()
+                    .filter(|(k, _)| *k == widget.kind)
+                    .flat_map(|(_, styles)| styles.iter().map(|s| named(s)))
+                    .collect(),
+                widget_parts(&widget.kind, &widget.style)
+                    .iter()
+                    .map(|(p, _)| named(p))
+                    .collect(),
+            )
+        };
         let visuals = Visual::of(&widget.kind, &widget.style);
         let mut entries = Vec::new();
         if styles.len() > 1 {
@@ -1592,8 +1692,8 @@ impl App {
                 styles
                     .iter()
                     .enumerate()
-                    .map(|(n, style)| {
-                        Entry::Check(100 + n as u32, word(style).into(), widget.style == *style)
+                    .map(|(n, (style, name))| {
+                        Entry::Check(100 + n as u32, name.clone(), widget.style == *style)
                     })
                     .collect(),
             ));
@@ -1635,8 +1735,8 @@ impl App {
                 parts
                     .iter()
                     .enumerate()
-                    .map(|(n, (part, _))| {
-                        Entry::Check(200 + n as u32, word(part).into(), widget.shows(part))
+                    .map(|(n, (part, name))| {
+                        Entry::Check(200 + n as u32, name.clone(), widget.shows(part))
                     })
                     .collect(),
             ));
@@ -1783,6 +1883,18 @@ impl App {
                 crate::icons::FOLDER,
             ));
         }
+        if is_external {
+            entries.push(Entry::Icon(
+                11,
+                word("refresh").into(),
+                crate::icons::CACHED,
+            ));
+            entries.push(Entry::Icon(
+                12,
+                word("external_folder").into(),
+                crate::icons::FOLDER,
+            ));
+        }
         entries.push(Entry::Icon(2, s.desk_remove.into(), crate::icons::CLOSE));
         let Some(chosen) = self.show_menu(i, at, &entries) else {
             return;
@@ -1815,6 +1927,8 @@ impl App {
                     self.perform(Action::Desk(Desk::SetVisual(index, visual, choice)));
                 }
             }
+            11 => self.perform(Action::Desk(Desk::RefreshExternal(index))),
+            12 => self.perform(Action::Desk(Desk::ExternalFolder(widget.program))),
             n if n >= super::LYRICS_MENU => {
                 if let Some(song) = playing {
                     self.lyrics_chosen(&song, n);
@@ -1827,10 +1941,10 @@ impl App {
                 let k = (n % 100) as usize;
                 match n / 100 {
                     1 => {
-                        if let Some(style) = styles.get(k) {
-                            w.style = (*style).to_string();
+                        if let Some((style, _)) = styles.get(k) {
+                            w.style.clone_from(style);
                             // Each style has its own designed size.
-                            let (width, height) = widget_size(&w.kind, style);
+                            let (width, height) = designed_size(w, &self.config.paths);
                             w.width = width;
                             w.height = height;
                         }
@@ -1890,6 +2004,8 @@ impl App {
     /// The desktop's own menu: widgets, icons, the wallpaper and settings
     /// first, then Windows' (New, Paste, Display settings, Personalize…).
     fn desktop_menu(&mut self, i: usize, at: (i32, i32)) {
+        // Away from every other id of this menu: "Organize" has 700 and on.
+        const EXTERNAL: u32 = 1000;
         let s = strings::text();
         let names: [&str; widgets::KINDS.len()] = [
             s.w_clock,
@@ -1902,17 +2018,28 @@ impl App {
             word("visualizer"),
             word("w_date"),
         ];
+        let others = external::installed(&external::folder(&self.config.paths));
+        let mut kinds: Vec<Entry> = names
+            .iter()
+            .zip(WIDGET_GLYPHS)
+            .enumerate()
+            .map(|(n, (name, glyph))| Entry::Icon(600 + n as u32, (*name).into(), glyph))
+            .collect();
+        kinds.push(Entry::Separator);
+        kinds.extend(others.iter().take(99).enumerate().map(|(n, (_, own))| {
+            Entry::Icon(
+                EXTERNAL + n as u32,
+                own.name.clone(),
+                crate::icons::DEPLOYED_CODE,
+            )
+        }));
+        kinds.push(Entry::Icon(
+            699,
+            word("external_widgets").into(),
+            crate::icons::FOLDER,
+        ));
         let entries = vec![
-            Entry::SubIcon(
-                word("add_widget").into(),
-                crate::icons::APPS,
-                names
-                    .iter()
-                    .zip(WIDGET_GLYPHS)
-                    .enumerate()
-                    .map(|(n, (name, glyph))| Entry::Icon(600 + n as u32, (*name).into(), glyph))
-                    .collect(),
-            ),
+            Entry::SubIcon(word("add_widget").into(), crate::icons::APPS, kinds),
             Entry::Icon(
                 1,
                 (if self.desk_editing {
@@ -2001,6 +2128,13 @@ impl App {
             return;
         }
         match chosen {
+            699 => self.perform(Action::Desk(Desk::ExternalFolder(String::new()))),
+            n if (EXTERNAL..EXTERNAL + 99).contains(&n) => {
+                if let Some((program, _)) = others.get((n - EXTERNAL) as usize) {
+                    let screen = self.desk_number(i);
+                    self.perform(Action::Desk(Desk::AddExternal(program.clone(), screen)));
+                }
+            }
             n if (600..600 + widgets::KINDS.len() as u32).contains(&n) => {
                 let kind = widgets::KINDS[(n - 600) as usize].to_string();
                 self.perform(Action::Desk(Desk::Add(kind, self.desk_number(i))));
@@ -2267,6 +2401,13 @@ impl App {
                 self.desk_editing = on;
                 self.desk_focus = None;
                 self.state.brush = None;
+                if on {
+                    self.state.external.extras =
+                        external::installed(&external::folder(&self.config.paths))
+                            .into_iter()
+                            .map(|(program, own)| (program, own.name))
+                            .collect();
+                }
                 let ids = self.desk_ids();
                 for desk in &mut self.desks {
                     desk.set_raised(on, &ids);
@@ -2293,45 +2434,45 @@ impl App {
                     .copied()
                     .unwrap_or_default();
                 let (width, height) = widget_size(&kind, style);
-                // New widgets cascade from the middle, so they never stack.
-                let n = self
-                    .config
-                    .desktop
-                    .widgets
-                    .iter()
-                    .filter(|w| w.screen == screen)
-                    .count() as f32;
-                let offset = (n % 6.0) * 0.03;
-                let mut widget = Widget {
+                self.add_widget(Widget {
                     kind,
                     style: style.to_string(),
                     screen,
-                    x: 0.35 + offset,
-                    y: 0.25 + offset,
                     width,
                     height,
                     ..Widget::default()
-                };
-                // Never on top of another widget.
-                if let Some(i) = (0..self.desks.len()).find(|&i| self.desk_number(i) == screen) {
-                    let (bounds, safe) = self.widget_space(&self.desks[i]);
-                    let others: Vec<Rect> = self
-                        .config
-                        .desktop
-                        .widgets
-                        .iter()
-                        .filter(|w| w.screen == screen)
-                        .map(|w| widgets::rect_of(w, bounds, safe))
-                        .collect();
-                    if let Some(spot) =
-                        widgets::free_spot(widgets::rect_of(&widget, bounds, safe), safe, &others)
-                    {
-                        widget.x = spot.x / bounds.w;
-                        widget.y = spot.y / bounds.h;
-                    }
+                });
+            }
+            Desk::AddExternal(program, screen) => {
+                if let Ok(own) = external::manifest(&external::folder(&self.config.paths), &program)
+                {
+                    let widget = own.widget(&program);
+                    self.add_widget(Widget { screen, ..widget });
                 }
-                self.config.desktop.widgets.push(widget);
-                self.save_desktop();
+            }
+            Desk::External(index, action) => {
+                if let Some(widget) = self.config.desktop.widgets.get(index) {
+                    let tell = self.tell_external();
+                    self.state.external.act(
+                        &external::folder(&self.config.paths),
+                        widget,
+                        &action,
+                        tell,
+                    );
+                    self.mark_desks_dirty();
+                }
+            }
+            Desk::RefreshExternal(index) => {
+                if let Some(widget) = self.config.desktop.widgets.get(index) {
+                    self.state.external.refresh(widget);
+                    self.keep_external();
+                }
+            }
+            Desk::ExternalFolder(program) => {
+                let folder = external::folder(&self.config.paths);
+                let _ = std::fs::create_dir_all(&folder);
+                let own = external::home(&folder, &program).unwrap_or(folder);
+                open_item(own.to_string_lossy().to_string());
             }
             Desk::Remove(index) => {
                 if index < self.config.desktop.widgets.len() {
@@ -2350,8 +2491,8 @@ impl App {
             }
             Desk::SetStyle(index, style) => {
                 if let Some(w) = self.config.desktop.widgets.get_mut(index) {
-                    let (width, height) = widget_size(&w.kind, &style);
                     w.style = style;
+                    let (width, height) = designed_size(w, &self.config.paths);
                     w.width = width;
                     w.height = height;
                     self.settle_on_screen(index);
@@ -2405,7 +2546,7 @@ impl App {
             }
             Desk::ResetSize(index) => {
                 if let Some(w) = self.config.desktop.widgets.get_mut(index) {
-                    let (width, height) = widget_size(&w.kind, &w.style);
+                    let (width, height) = designed_size(w, &self.config.paths);
                     w.width = width;
                     w.height = height;
                     self.settle_on_screen(index);

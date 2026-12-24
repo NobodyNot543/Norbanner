@@ -98,6 +98,9 @@ front of the wallpaper. Turn it on in Settings → *Desktop*.
   fills with light as it is sung, the lines around blur, three dots breathe
   through pauses. Also in the island and six more styles (karaoke, pop, wave,
   neon, typewriter, lines).
+- **External widgets.** A program of yours, in any language, can be a widget:
+  it prints a card and Norbanner draws it in your theme.
+  [Guide and example](docs/WIDGETS.md).
 - **An editor.** Click *Edit desktop* and each widget gets an inspector:
   style, colour (the theme's or your own), background (glass, liquid glass,
   solid or none), 3D tilt shown live, font (picked from every installed

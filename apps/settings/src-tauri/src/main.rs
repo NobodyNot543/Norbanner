@@ -827,7 +827,8 @@ fn main() {
             plugins::install_plugin,
             plugins::remove_plugin,
             plugins::open_plugin,
-            plugins::open_plugin_page
+            plugins::open_plugin_page,
+            plugins::external_widgets
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {

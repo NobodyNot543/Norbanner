@@ -209,6 +209,14 @@ pub enum Desk {
     Edit(bool),
     /// Adds a widget of this kind on this screen (0 = main).
     Add(String, u32),
+    /// Adds the external widget of this folder on this screen.
+    AddExternal(String, u32),
+    /// Something of an external widget's card was pressed: its action.
+    External(usize, String),
+    /// Runs an external widget's program again.
+    RefreshExternal(usize),
+    /// Opens the folder of this external widget, or the one of them all.
+    ExternalFolder(String),
     Remove(usize),
     /// Starts writing in this notes widget.
     WriteNote(usize),
