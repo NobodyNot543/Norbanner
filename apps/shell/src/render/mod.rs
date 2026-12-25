@@ -1,7 +1,13 @@
 //! Drawing: one Direct3D 11 device shared by every screen. Each screen's
-//! window shows a DirectComposition swap chain; a frame is the surface
+//! window shows a DirectComposition surface; a frame is the surface
 //! shader (frame + drawers as one distance field) followed by Direct2D for
 //! everything on it (text, icons, images).
+//!
+//! No swap chain: what hooks into the presents of the program in front (the
+//! graphics driver's filters, overlays) lost their transparency, and all that
+//! is behind the bar and the panels turned black while the shell had the
+//! keyboard. The frame is drawn on a texture of ours and copied to the
+//! composition surface.
 
 mod blob;
 mod fonts;
@@ -15,7 +21,7 @@ use anyhow::{Context, Result};
 use norbanner_shell::icons::IconImage;
 use windows::{
     Win32::{
-        Foundation::{HMODULE, HWND, RECT},
+        Foundation::{HMODULE, HWND, POINT, RECT},
         Graphics::{
             Direct2D::{
                 Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
@@ -26,25 +32,22 @@ use windows::{
             },
             Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
             Direct3D11::{
+                D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX,
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-                D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
-                ID3D11RenderTargetView, ID3D11ShaderResourceView, ID3D11Texture2D,
+                D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice,
+                ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView,
+                ID3D11ShaderResourceView, ID3D11Texture2D,
             },
             DirectComposition::{
-                DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget,
-                IDCompositionVisual,
+                DCompositionCreateDevice, IDCompositionDevice, IDCompositionSurface,
+                IDCompositionTarget, IDCompositionVisual,
             },
             DirectWrite::{DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory6},
             Dxgi::{
                 Common::{
-                    DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN,
-                    DXGI_SAMPLE_DESC,
+                    DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
                 },
-                CreateDXGIFactory2, DXGI_CREATE_FACTORY_FLAGS, DXGI_PRESENT,
-                DXGI_PRESENT_PARAMETERS, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
-                DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-                DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIDevice3, IDXGIFactory2,
-                IDXGISurface, IDXGISwapChain1,
+                IDXGIDevice, IDXGIDevice3, IDXGISurface,
             },
         },
     },
@@ -62,7 +65,6 @@ const KEPT_WALLPAPERS: usize = 3;
 pub struct Gpu {
     pub d3d: ID3D11Device,
     pub ctx: ID3D11DeviceContext,
-    dxgi_factory: IDXGIFactory2,
     pub d2d_factory: ID2D1Factory1,
     pub dc: ID2D1DeviceContext,
     pub dcomp: IDCompositionDevice,
@@ -76,6 +78,8 @@ pub struct Gpu {
     wallpaper: RefCell<Vec<(u32, ID3D11ShaderResourceView)>>,
     /// What the frame being drawn goes to, for lenses among Direct2D's.
     target: RefCell<Option<(ID3D11RenderTargetView, u32, u32)>>,
+    /// Goes up each time a commit was waited for (see `pace`).
+    turn: std::cell::Cell<u32>,
 }
 
 fn create_device(driver: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
@@ -137,7 +141,6 @@ impl Gpu {
         let dxgi: IDXGIDevice = d3d.cast()?;
         // SAFETY: Plain factory and device creation on this thread.
         unsafe {
-            let dxgi_factory: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
             let d2d_factory: ID2D1Factory1 = D2D1CreateFactory(
                 D2D1_FACTORY_TYPE_SINGLE_THREADED,
                 Some(&D2D1_FACTORY_OPTIONS {
@@ -154,7 +157,6 @@ impl Gpu {
             Ok(Self {
                 d3d,
                 ctx,
-                dxgi_factory,
                 d2d_factory,
                 dc,
                 dcomp,
@@ -164,45 +166,114 @@ impl Gpu {
                 gel: std::cell::OnceCell::new(),
                 wallpaper: RefCell::new(Vec::new()),
                 target: RefCell::new(None),
+                turn: std::cell::Cell::new(0),
             })
         }
     }
 
-    /// A swap chain shown in `hwnd`, sized `width`×`height` physical pixels.
-    pub fn surface(&self, hwnd: HWND, width: u32, height: u32) -> Result<Surface> {
-        let desc = DXGI_SWAP_CHAIN_DESC1 {
-            Width: width.max(1),
-            Height: height.max(1),
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-            BufferCount: 2,
-            Scaling: DXGI_SCALING_STRETCH,
-            SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-            AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-            ..Default::default()
+    fn composed(&self, width: u32, height: u32) -> Result<IDCompositionSurface> {
+        // SAFETY: A plain call to the device.
+        unsafe {
+            Ok(self.dcomp.CreateSurface(
+                width,
+                height,
+                DXGI_FORMAT_B8G8R8A8_UNORM,
+                DXGI_ALPHA_MODE_PREMULTIPLIED,
+            )?)
+        }
+    }
+
+    /// Waits for Windows to show what was sent, if `surface` already sent a
+    /// frame since the last time: no surface draws more frames than the
+    /// screen shows, and several of them wait only once.
+    fn pace(&self, surface: &Surface) {
+        if surface.sent == Some(self.turn.get()) {
+            // SAFETY: Waits for our own device's last commit.
+            let _ = unsafe { self.dcomp.WaitForCommitCompletion() };
+            self.turn.set(self.turn.get().wrapping_add(1));
+        }
+    }
+
+    /// Hands the frame drawn (or only `parts` of it) to Windows.
+    fn show(&self, surface: &mut Surface, parts: Option<&[RECT]>) -> Result<()> {
+        if !cfg!(test) {
+            self.pace(surface);
+        }
+        let all = [RECT {
+            left: 0,
+            top: 0,
+            right: surface.width as i32,
+            bottom: surface.height as i32,
+        }];
+        // The first frame has to fill the surface.
+        let rects = parts.filter(|_| !surface.whole).unwrap_or(&all);
+        let Some(views) = &surface.views else {
+            return Ok(());
         };
-        // SAFETY: The device, window and descriptor are valid; the
+        for rect in rects {
+            let rect = RECT {
+                left: rect.left.max(0),
+                top: rect.top.max(0),
+                right: rect.right.min(all[0].right),
+                bottom: rect.bottom.min(all[0].bottom),
+            };
+            if rect.right <= rect.left || rect.bottom <= rect.top {
+                continue;
+            }
+            // SAFETY: The part is within both textures, which are of the
+            // same device and format; every begun draw is ended.
+            unsafe {
+                let mut at = POINT::default();
+                let into: ID3D11Texture2D = surface.shown.BeginDraw(Some(&rect), &mut at)?;
+                self.ctx.CopySubresourceRegion(
+                    &into,
+                    0,
+                    at.x as u32,
+                    at.y as u32,
+                    0,
+                    &views.texture,
+                    0,
+                    Some(&D3D11_BOX {
+                        left: rect.left as u32,
+                        top: rect.top as u32,
+                        front: 0,
+                        right: rect.right as u32,
+                        bottom: rect.bottom as u32,
+                        back: 1,
+                    }),
+                );
+                drop(into);
+                surface.shown.EndDraw()?;
+            }
+        }
+        // SAFETY: Sends what was just drawn.
+        unsafe { self.dcomp.Commit()? };
+        surface.whole = false;
+        surface.sent = Some(self.turn.get());
+        Ok(())
+    }
+
+    /// A surface shown in `hwnd`, sized `width`×`height` physical pixels.
+    pub fn surface(&self, hwnd: HWND, width: u32, height: u32) -> Result<Surface> {
+        let (width, height) = (width.max(1), height.max(1));
+        // SAFETY: The device and window are valid; the
         // composition objects are kept alive by the returned surface.
         unsafe {
-            let swapchain = self
-                .dxgi_factory
-                .CreateSwapChainForComposition(&self.d3d, &desc, None)?;
             let target = self.dcomp.CreateTargetForHwnd(hwnd, true)?;
             let visual = self.dcomp.CreateVisual()?;
-            visual.SetContent(&swapchain)?;
+            let shown = self.composed(width, height)?;
+            visual.SetContent(&shown)?;
             target.SetRoot(&visual)?;
             self.dcomp.Commit()?;
             let mut surface = Surface {
-                swapchain,
+                shown,
                 _target: target,
-                _visual: visual,
+                visual,
                 views: None,
-                width: desc.Width,
-                height: desc.Height,
+                whole: true,
+                sent: None,
+                width,
+                height,
                 steady: 0,
                 parts: Vec::new(),
                 steady_at: std::time::Instant::now(),
@@ -280,7 +351,7 @@ impl Gpu {
             None => {}
         }
         // SAFETY: The target bitmap belongs to this device; it is unset
-        // before the swap chain can be resized.
+        // before the surface can be resized.
         unsafe {
             self.dc.SetTarget(&views.target);
             self.dc.SetDpi(dpi, dpi);
@@ -294,25 +365,10 @@ impl Gpu {
         *self.target.borrow_mut() = None;
         // SAFETY: Ends the draw begun above.
         let drawn = unsafe { self.dc.EndDraw(None, None) };
-        // SAFETY: Releases the target so ResizeBuffers can succeed.
+        // SAFETY: Releases the target.
         unsafe { self.dc.SetTarget(None) };
         drawn.context("Direct2D could not draw")?;
-        let sync = u32::from(!cfg!(test));
-        let shown = match parts {
-            Some(parts) => {
-                let mut rects = parts.to_vec();
-                let changed = DXGI_PRESENT_PARAMETERS {
-                    DirtyRectsCount: rects.len() as u32,
-                    pDirtyRects: rects.as_mut_ptr(),
-                    ..Default::default()
-                };
-                // SAFETY: The rectangles outlive the call.
-                unsafe { surface.swapchain.Present1(sync, DXGI_PRESENT(0), &changed) }
-            }
-            // SAFETY: Presents the frame just drawn.
-            None => unsafe { surface.swapchain.Present(sync, DXGI_PRESENT(0)) },
-        };
-        shown.ok().context("could not present")?;
+        self.show(surface, parts).context("could not present")?;
         Ok(())
     }
 
@@ -439,16 +495,22 @@ impl Gpu {
 }
 
 struct Views {
+    /// What frames are drawn on; it keeps the last one.
+    texture: ID3D11Texture2D,
     rtv: ID3D11RenderTargetView,
     target: ID2D1Bitmap1,
 }
 
-/// One screen's swap chain.
+/// What one window shows.
 pub struct Surface {
-    swapchain: IDXGISwapChain1,
+    shown: IDCompositionSurface,
     _target: IDCompositionTarget,
-    _visual: IDCompositionVisual,
+    visual: IDCompositionVisual,
     views: Option<Views>,
+    /// Nothing was sent to `shown` yet: the next frame goes whole.
+    whole: bool,
+    /// The turn its last frame was sent in (see `Gpu::pace`).
+    sent: Option<u32>,
     pub width: u32,
     pub height: u32,
     /// How many whole frames in a row hold the same still content, the
@@ -460,9 +522,8 @@ pub struct Surface {
 
 impl Surface {
     /// Whether the next frame can draw only `parts`, the rest being what
-    /// it was. `fresh`: something else changed too. There are two buffers,
-    /// used in turns: both must hold the still content first, drawn at
-    /// nearly the same moment.
+    /// it was. `fresh`: something else changed too. The still content is
+    /// drawn whole twice first, at nearly the same moment.
     pub fn in_parts(&mut self, fresh: bool, parts: &[RECT]) -> bool {
         let now = std::time::Instant::now();
         if fresh || parts.is_empty() || self.parts != parts {
@@ -481,10 +542,26 @@ impl Surface {
     }
 
     fn create_views(&mut self, gpu: &Gpu) -> Result<()> {
-        // SAFETY: Buffer 0 of a flip-model swap chain is always the current
-        // back buffer in Direct3D 11; the views keep it alive.
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: self.width,
+            Height: self.height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            ..Default::default()
+        };
+        // SAFETY: The descriptor and out-pointers are valid; the views keep
+        // the texture alive.
         unsafe {
-            let texture: ID3D11Texture2D = self.swapchain.GetBuffer(0)?;
+            let mut texture = None;
+            gpu.d3d.CreateTexture2D(&desc, None, Some(&mut texture))?;
+            let texture = texture.context("no texture to draw on")?;
             let mut rtv = None;
             gpu.d3d
                 .CreateRenderTargetView(&texture, None, Some(&mut rtv))?;
@@ -503,6 +580,7 @@ impl Surface {
                 }),
             )?;
             self.views = Some(Views {
+                texture,
                 rtv: rtv.context("no render target view")?,
                 target,
             });
@@ -514,13 +592,12 @@ impl Surface {
     #[cfg(test)]
     pub fn pixels(&self, gpu: &Gpu) -> Result<IconImage> {
         use windows::Win32::Graphics::Direct3D11::{
-            D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC,
-            D3D11_USAGE_STAGING,
+            D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_USAGE_STAGING,
         };
         // SAFETY: Copies our own back buffer to a texture the processor can
         // read, and reads each row within its pitch.
         unsafe {
-            let buffer: ID3D11Texture2D = self.swapchain.GetBuffer(0)?;
+            let buffer = &self.views.as_ref().context("nothing drawn")?.texture;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             buffer.GetDesc(&mut desc);
             desc.Usage = D3D11_USAGE_STAGING;
@@ -530,7 +607,7 @@ impl Surface {
             let mut staging = None;
             gpu.d3d.CreateTexture2D(&desc, None, Some(&mut staging))?;
             let staging = staging.context("no staging texture")?;
-            gpu.ctx.CopyResource(&staging, &buffer);
+            gpu.ctx.CopyResource(&staging, buffer);
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             gpu.ctx
                 .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
@@ -561,14 +638,11 @@ impl Surface {
         // SAFETY: Every view of the old buffers was just released.
         unsafe {
             gpu.ctx.ClearState();
-            self.swapchain.ResizeBuffers(
-                0,
-                width,
-                height,
-                DXGI_FORMAT_UNKNOWN,
-                DXGI_SWAP_CHAIN_FLAG(0),
-            )?;
         }
+        self.shown = gpu.composed(width, height)?;
+        // SAFETY: Our own visual; the next frame's commit shows the change.
+        unsafe { self.visual.SetContent(&self.shown)? };
+        self.whole = true;
         self.width = width;
         self.height = height;
         self.create_views(gpu)

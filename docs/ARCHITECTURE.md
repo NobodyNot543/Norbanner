@@ -56,7 +56,7 @@ liquid.
 - **`screen.rs`** — one per monitor: a topmost, layered, `WS_EX_TRANSPARENT`
   popup covering the monitor. Transparency to the mouse is switched off only
   while the cursor is over the surface or a clickable region.
-- **`render/`** — Direct3D 11 + DirectComposition swap chain per screen;
+- **`render/`** — Direct3D 11 + DirectComposition surface per screen;
   `blob.rs` draws the surface shader, `paint.rs` draws content with
   Direct2D/DirectWrite in logical pixels, `fonts.rs` loads the embedded
   Rubik and Material Symbols Rounded (variable axes: weight and FILL).

@@ -509,7 +509,7 @@ impl Screen {
                 None,
             )?;
             // Layered (needed for click-through) at full opacity: what
-            // shows is the composition swap chain's own alpha.
+            // shows is the composition surface's own alpha.
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
             not_a_full_screen_app(hwnd);
             hwnd
