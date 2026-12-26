@@ -307,12 +307,32 @@ impl DesktopLayer {
         self.raised
     }
 
-    /// Takes the mouse wherever the desktop is what shows (it is the whole
-    /// desktop: wallpaper, icons and widgets); lets it through to the
-    /// applications everywhere else.
-    pub fn update_transparency(&mut self, cursor: Option<(f32, f32)>, screen_point: POINT) {
-        let over = cursor.is_some();
-        let interactive = over && (self.raised || self.desktop_shows_at(screen_point));
+    /// Whether the logical point `(x, y)` sits over any Norbanner desktop
+    /// element (a clickable region, widget, icon, or category fence).
+    fn element_at(&self, (x, y): (f32, f32)) -> bool {
+        self.hits.iter().any(|h| h.rect.contains(x, y))
+            || self.placed.iter().any(|(_, r)| r.contains(x, y))
+            || self.icons.iter().any(|(_, r)| r.contains(x, y))
+            || self.fences.iter().any(|(_, r)| r.contains(x, y))
+    }
+
+    /// Takes the mouse only when editing, dragging, or hovering a Norbanner
+    /// desktop element (widget, icon, fence, or control) where the desktop
+    /// itself is showing; lets clicks pass through empty desktop space so
+    /// interactive wallpapers (Wallpaper Engine) keep receiving them.
+    pub fn update_transparency(
+        &mut self,
+        cursor: Option<(f32, f32)>,
+        screen_point: POINT,
+        busy: bool,
+    ) {
+        let interactive = match cursor {
+            Some(at) => {
+                self.raised
+                    || (self.desktop_shows_at(screen_point) && (busy || self.element_at(at)))
+            }
+            None => false,
+        };
         let transparent = !interactive && self.drag.is_none();
         if transparent != self.transparent {
             self.transparent = transparent;

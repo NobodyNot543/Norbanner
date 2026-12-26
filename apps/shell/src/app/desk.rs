@@ -1182,7 +1182,11 @@ impl App {
                 desk.dirty = true;
             }
             desk.pointer = logical;
-            desk.update_transparency(logical, point);
+            let busy = self.desk_editing
+                || self.desk_icon_drag.is_some()
+                || self.desk_band.is_some()
+                || self.desk_note.is_some();
+            desk.update_transparency(logical, point, busy);
         }
         // Which item the pointer rests on, for the hover effect.
         let dragging = self.desk_icon_drag.is_some() || self.desk_band.is_some();
