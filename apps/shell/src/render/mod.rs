@@ -364,16 +364,17 @@ impl Gpu {
         })
     }
 
-    /// Gives back what Direct2D and the driver keep only to be quicker next
+    /// Gives back what the shell and the driver keep only to be quicker next
     /// time. The next frame makes again the little it needs.
+    ///
+    /// Direct2D keeps its own: after `ID2D1Device::ClearResources`, an AMD
+    /// Radeon 780M was often lost (`DXGI_ERROR_DEVICE_HUNG`), even when idle
+    /// before the call, and the whole shell had to start again.
     pub fn rest(&self) {
         paint::with_cache(paint::Cache::rest);
         // SAFETY: Between frames, on the thread that draws; nothing is bound
         // after `ClearState`, and every frame binds what it uses.
         unsafe {
-            if let Ok(device) = self.dc.GetDevice() {
-                device.ClearResources(0);
-            }
             self.ctx.ClearState();
             self.ctx.Flush();
             if let Ok(device) = self.d3d.cast::<IDXGIDevice3>() {
@@ -447,8 +448,13 @@ impl Gpu {
 
     /// Whether the device still works (it is lost when the driver resets).
     pub fn is_lost(&self) -> bool {
+        self.lost_reason().is_some()
+    }
+
+    /// Why the graphics card was lost, if it was.
+    pub fn lost_reason(&self) -> Option<windows::core::Error> {
         // SAFETY: Read-only status query.
-        unsafe { self.d3d.GetDeviceRemovedReason() }.is_err()
+        unsafe { self.d3d.GetDeviceRemovedReason() }.err()
     }
 }
 

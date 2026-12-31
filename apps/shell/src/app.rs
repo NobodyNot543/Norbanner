@@ -8702,10 +8702,16 @@ impl App {
     /// stopped answering): nothing can be drawn with the old device, so the
     /// guard is asked for a fresh shell.
     fn check_gpu(&mut self) {
-        if self.gpu_lost || self.quit || !self.gpu.is_lost() {
+        if self.gpu_lost || self.quit {
             return;
         }
-        norbanner_shell::log::line("the graphics card was lost; starting again");
+        let Some(reason) = self.gpu.lost_reason() else {
+            return;
+        };
+        norbanner_shell::log::line(&format!(
+            "the graphics card was lost ({:#010X}); starting again",
+            reason.code().0
+        ));
         match crate::guard::request_restart(std::process::id()) {
             Ok(()) => self.gpu_lost = true,
             Err(error) => norbanner_shell::log::line(&format!("no restart: {error:#}")),
